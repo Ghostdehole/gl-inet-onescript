@@ -8,7 +8,7 @@ light_magenta() { echo -e "\033[95m\033[01m$1\033[0m"; }
 light_yellow() { echo -e "\033[93m\033[01m$1\033[0m"; }
 cyan() { echo -e "\033[38;2;0;255;255m$1\033[0m"; }
 third_party_source="https://istore.linkease.com/repo/all/nas_luci"
-HTTP_HOST="https://mt3000.netlify.app"
+HTTP_HOST="https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main"
 setup_base_init() {
 	#添加出处信息
 	add_author_info
