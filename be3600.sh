@@ -72,9 +72,9 @@ do_quickstart() {
 	green "正在更新到最新版iStoreOS首页风格 "
 	TMPATH=/tmp/qstart
 	mkdir -p ${TMPATH}
-	app_aarch64='quickstart_0.11.7-1_aarch64_cortex-a53.ipk'
-	app_ui='luci-app-quickstart_0.11.7-r1_all.ipk'
-	app_lng='luci-i18n-quickstart-zh-cn_git-25.283.23675-635149e_all.ipk'
+	app_aarch64='quickstart_0.11.13-r1_aarch64_generic.ipk'
+	app_ui='luci-app-quickstart_0.12.4-r1_all.ipk'
+	app_lng='luci-i18n-quickstart-zh-cn_25.090.31208-f5bf244_all.ipk'
 	wget $HTTP_HOST/newquickstart/$app_aarch64 -O ${TMPATH}/$app_aarch64
 	wget $HTTP_HOST/newquickstart/$app_ui -O ${TMPATH}/$app_ui
 	wget $HTTP_HOST/newquickstart/$app_lng -O ${TMPATH}/$app_lng
