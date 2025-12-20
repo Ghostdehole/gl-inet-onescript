@@ -19,8 +19,6 @@ setup_base_init() {
 	uci set system.@system[0].timezone='CST-8'
 	uci commit system
 	/etc/init.d/system reload
-	green "安装完毕！请使用8080端口访问luci界面：http://192.168.8.1:8080"
-	green "作者更多动态务必收藏：https://tvhelper.cpolar.cn/"
 }
 
 ## 安装应用商店和主题
@@ -78,6 +76,8 @@ do_quickstart() {
 	opkg install ${TMPATH}/*.ipk
 	rm -rf ${TMPATH}
 	hide_ui_elements
+	#安装高级卸载
+	advanced_uninstall
 	green "首页风格安装完毕！请使用8080端口访问luci界面：http://192.168.8.1:8080"
 	green "作者更多动态务必收藏：https://tvhelper.cpolar.cn/"
 }
@@ -402,8 +402,6 @@ while true; do
 		setup_base_init
 		#安装iStore商店
 		do_istore
-		#高级卸载插件
-		advanced_uninstall
 		#安装首页和网络向导
 		do_quickstart
 		;;
