@@ -356,8 +356,6 @@ do_auto_install_ui_helper() {
 
   opkg update
   opkg install "$ipk_file"
-  echo "✅ 初始化个性化登陆页..."
-  wget -O /etc/config/glinjector $HTTP_HOST/ui/glinjector
 }
 
 #高级卸载
