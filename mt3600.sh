@@ -78,6 +78,7 @@ do_quickstart() {
 	hide_ui_elements
 	#安装高级卸载
 	advanced_uninstall
+	do_auto_install_ui_helper
 	green "首页风格安装完毕！请使用8080端口访问luci界面：http://192.168.8.1:8080"
 	green "作者更多动态务必收藏：https://tvhelper.cpolar.cn/"
 }
@@ -316,14 +317,17 @@ set_glfan_temp() {
 
 # 安装[官方辅助UI]插件 by 论坛 iBelieve
 do_install_ui_helper() {
-
   echo "⚠️ 请您确保当前固件版本大于 4.7.2，若低于此版本建议先升级。"
   read -p "👉 如果您已确认，请按 [回车] 继续；否则按 Ctrl+C 或输入任意内容后回车退出：" user_input
-
   if [ -n "$user_input" ]; then
     echo "🚫 用户取消安装。"
     return 1
   fi
+  do_auto_install_ui_helper
+}
+
+#自动安装[官方辅助UI]
+do_auto_install_ui_helper() {
 
   local ipk_file="/tmp/glinjector_3.0.5-6_all.ipk"
   local sha_file="${ipk_file}.sha256"
@@ -352,6 +356,8 @@ do_install_ui_helper() {
 
   opkg update
   opkg install "$ipk_file"
+  echo "✅ 初始化个性化登陆页..."
+  wget -O /etc/config/glinjector $HTTP_HOST/ui/glinjector
 }
 
 #高级卸载
