@@ -7,7 +7,7 @@ sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet.sh
 
 ```
 
-### MT3000 原厂4.8.3-op24 固件软件源 替换为阿里云
+### MT3000 如果你升级到 原厂4.8.3-op24 强烈建议把默认软件源 替换为阿里云 因为op官网的源容易下载失败 影响任何软件的安装
 ```
 src/gz core https://fw.gl-inet.cn/releases/v24.x/24.10.4/mediatek/filogic
 src/gz base https://mirrors.aliyun.com/openwrt/releases/24.10.4/packages/aarch64_cortex-a53/base
