@@ -424,8 +424,6 @@ while true; do
 	echo
 	light_magenta " 4. 隐藏首页格式化按钮"
 	echo
-	light_magenta " 5. 自定义风扇启动温度"
-	echo
 	light_magenta " 6. 启用或关闭AdGuardHome广告拦截"
 	echo
 	light_magenta " 7. 安装个性化UI辅助插件(by VMatrices)"

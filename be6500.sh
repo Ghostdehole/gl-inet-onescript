@@ -428,8 +428,6 @@ while true; do
 	echo
 	light_magenta " 4. 隐藏首页无用元素"
 	echo
-	light_magenta " 5. 自定义风扇启动温度"
-	echo
 	light_magenta " 6. 安装个性化UI辅助插件(by VMatrices)"
 	echo
 	light_magenta " 7. 安装高级卸载插件"
