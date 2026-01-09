@@ -559,14 +559,13 @@ while true; do
 	result=$(echo "$result" | sed 's/ like iStoreOS//')
 	echo "***********************************************************************"
 	echo "*      一键安装工具箱(for gl-inet Router)"
-	echo "*      20251118 by @wukongdaily        "
+	echo "*      20260109 by @wukongdaily        "
 	echo "**********************************************************************"
 	echo "*      当前的路由器型号: "$gl_name | sed 's/ like iStoreOS//'
 	echo
-	echo "*******支持的机型列表****************************************************"
-	green "*******GL-iNet MT-2500A"
-	green "*******GL-iNet MT-3000 "
-	green "*******GL-iNet MT-6000 "
+	echo "********仅支持op24固件的机型*********************************************"
+	green "*******GL-iNet MT-3000 op24 "
+	green "*******GL-iNet MT-6000 op24"
 	echo "******************下次调用 直接输入快捷键 g  *****************************"
 	echo
 	light_magenta " 1. $result"
