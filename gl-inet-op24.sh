@@ -597,6 +597,8 @@ while true; do
 		update_luci_app_quickstart
 		#基础必备设置
 		setup_base_init
+		advanced_uninstall
+		do_install_ui_helper
 		;;
 	2)
 		case "$gl_name" in
