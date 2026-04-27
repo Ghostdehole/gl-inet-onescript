@@ -449,8 +449,8 @@ while true; do
 		setup_base_init
 		#安装iStore商店
 		do_istore
-		#安装首页和网络向导
-		do_quickstart
+		#安装首页和网络向导 不适合6500和9300 因为mdadm组件不兼容
+		#do_quickstart
 		;;
 	2)
 		do_install_argon_skin
