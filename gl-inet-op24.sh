@@ -551,8 +551,9 @@ do_install_ui_helper() {
 #高级卸载
 advanced_uninstall(){
 	echo "📥 正在下载 高级卸载插件..."
-	wget -O /tmp/advanced_uninstall.run $HTTP_HOST/luci-app-uninstall.run && chmod +x /tmp/advanced_uninstall.run
-	sh /tmp/advanced_uninstall.run
+	wget -O /tmp/advanced_uninstall.ipk $HTTP_HOST/uninstall/advanced_uninstall.ipk
+	opkg update
+	opkg install /tmp/advanced_uninstall.ipk
 }
 
 while true; do
