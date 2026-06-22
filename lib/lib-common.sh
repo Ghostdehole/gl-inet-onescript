@@ -308,18 +308,10 @@ do_install_new_quickstart() {
 # UI 辅助插件安装
 # ============================================================================
 do_install_ui_helper() {
-    echo "⚠️ 请您确保当前固件版本大于 4.7.2，若低于此版本建议先升级。"
-    read -p "👉 如果您已确认，请按 [回车] 继续；否则按 Ctrl+C 或输入任意内容后回车退出：" user_input
-    
-    if [ -n "$user_input" ]; then
-        echo "🚫 用户取消安装。"
-        return 1
-    fi
-    
     local ipk_file="/tmp/glinjector_3.0.5-6_all.ipk"
     local sha_file="${ipk_file}.sha256"
     
-    echo "📥 正在下载 IPK 及 SHA256 校验文件..."
+    echo "📥 正在下载 UI辅助插件..."
     wget -O "$sha_file" "$HTTP_HOST/ui/glinjector_3.0.5-6_all.ipk.sha256" || {
         echo "❌ 下载 SHA256 文件失败"
         return 1
