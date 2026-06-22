@@ -237,6 +237,9 @@ while true; do
         install_istore_os_style
         update_luci_app_quickstart
         setup_base_init
+        advanced_uninstall
+        do_install_ui_helper
+        show_completion_message
         ;;
     2)
         add_custom_feed

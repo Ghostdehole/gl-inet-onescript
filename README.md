@@ -9,8 +9,9 @@ sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/main.sh)"
 ```
 
 主脚本支持自动检测以下机型：
-- GL-iNet BE-6500 / BE-3600
+- GL-iNet BE-6500 / BE-9300 / BE-3600
 - GL-iNet MT-5000 / MT-3600
+- GL-iNet Mudi 7 (GL-E5800)
 - GL-iNet MT-2500A / MT-3000 / MT-6000
 - OP24 固件专用脚本
 
@@ -33,6 +34,11 @@ sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet-op
 sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be6500.sh)"
 ```
 
+#### BE9300
+```bash
+sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be9300.sh)"
+```
+
 #### BE3600
 ```bash
 sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be3600.sh)"
@@ -41,6 +47,11 @@ sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be3600.sh)
 #### MT-3600BE
 ```bash
 sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt3600.sh)"
+```
+
+#### Mudi 7 (GL-E5800)
+```bash
+sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mudi7.sh)"
 ```
 
 #### MT-5000
@@ -78,9 +89,11 @@ gl/
 ├── lib/
 │   └── lib-common.sh    # 公共函数库
 ├── be6500.sh            # BE6500专用脚本
+├── be9300.sh            # BE9300专用脚本
 ├── be3600.sh            # BE3600专用脚本
 ├── mt5000.sh            # MT5000专用脚本
 ├── mt3600.sh            # MT3600专用脚本
+├── mudi7.sh             # Mudi 7 (GL-E5800)专用脚本
 ├── gl-inet.sh           # MT2500/3000/6000通用脚本
 ├── gl-inet-op24.sh      # OP24固件专用脚本
 └── mt-3000/

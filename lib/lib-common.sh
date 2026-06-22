@@ -113,6 +113,9 @@ setup_base_init() {
     uci set system.@system[0].timezone='CST-8'
     uci commit system
     /etc/init.d/system reload
+}
+
+show_completion_message() {
     green "安装完毕！请使用8080端口访问luci界面：http://192.168.8.1:8080"
     green "作者更多动态务必收藏：https://tvhelper.cpolar.cn/"
 }

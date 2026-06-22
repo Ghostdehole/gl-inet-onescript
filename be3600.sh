@@ -90,6 +90,9 @@ while true; do
         setup_base_init
         do_istore
         do_quickstart
+        advanced_uninstall
+        do_install_ui_helper
+        show_completion_message
         ;;
     2)
         do_install_argon_skin
