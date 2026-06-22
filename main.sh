@@ -96,7 +96,6 @@ select_model() {
     green " 9. GL-iNet MT-6000 (OP24固件)"
     echo
     green "10. MT-3000 换分区助手 (U盘扩容)"
-    green "11. MT-3000 Docker安装"
     echo
     echo " Q. 退出"
     echo
@@ -123,9 +122,6 @@ select_model() {
         ;;
         10)
             download_and_run_script "mt-3000/mt3000.sh"
-        ;;
-        11)
-            download_and_run_script "docker/do_docker.sh"
         ;;
         q | Q)
             echo "退出"
