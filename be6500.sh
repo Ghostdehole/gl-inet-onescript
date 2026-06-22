@@ -86,6 +86,7 @@ while true; do
 
     case $choice in
     1)
+        add_arch_64bit
         install_istore_os_style
         setup_base_init
         do_istore
