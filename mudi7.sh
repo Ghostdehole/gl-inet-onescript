@@ -66,9 +66,27 @@ do_install_ui_helper_silent() {
 }
 
 # ============================================================================
+# 一键执行函数
+# ============================================================================
+run_quick_install() {
+    add_arch
+    install_istore_os_style
+    setup_base_init
+    do_istore
+    do_quickstart
+    show_completion_message
+}
+
+# ============================================================================
 # 主程序
 # ============================================================================
 load_common_lib
+
+# 检查是否传入 --quick 参数
+if [ "$1" = "--quick" ] || [ "$1" = "-q" ]; then
+    run_quick_install
+    exit 0
+fi
 
 while true; do
     clear
@@ -101,12 +119,7 @@ while true; do
 
     case $choice in
     1)
-        add_arch
-        install_istore_os_style
-        setup_base_init
-        do_istore
-        do_quickstart
-        show_completion_message
+        run_quick_install
         ;;
     2)
         do_install_argon_skin

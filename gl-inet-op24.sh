@@ -97,9 +97,33 @@ do_install_filemanager() {
 }
 
 # ============================================================================
+# 一键执行函数
+# ============================================================================
+run_quick_install() {
+    add_arch
+    change_opkg_source
+    if [[ "$gl_name" == *3000* ]]; then
+        setup_cpu_fans
+    fi
+    do_istore_generic
+    install_istore_os_style
+    update_luci_app_quickstart
+    setup_base_init
+    advanced_uninstall
+    do_install_ui_helper
+    show_completion_message
+}
+
+# ============================================================================
 # 主程序
 # ============================================================================
 load_common_lib
+
+# 检查是否传入 --quick 参数
+if [ "$1" = "--quick" ] || [ "$1" = "-q" ]; then
+    run_quick_install
+    exit 0
+fi
 
 while true; do
     clear
@@ -132,18 +156,7 @@ while true; do
 
     case $choice in
     1)
-        add_arch
-        change_opkg_source
-        if [[ "$gl_name" == *3000* ]]; then
-            setup_cpu_fans
-        fi
-        do_istore_generic
-        install_istore_os_style
-        update_luci_app_quickstart
-        setup_base_init
-        advanced_uninstall
-        do_install_ui_helper
-        show_completion_message
+        run_quick_install
         ;;
     2)
         case "$gl_name" in
