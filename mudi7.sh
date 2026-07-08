@@ -43,7 +43,6 @@ do_quickstart() {
     download_luci_quickstart
     opkg install /tmp/ipk_downloads/*.ipk
     do_install_new_quickstart
-    advanced_uninstall
     do_install_ui_helper_silent
 }
 

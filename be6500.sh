@@ -54,7 +54,6 @@ run_quick_install() {
     setup_base_init
     do_istore
     do_quickstart
-    advanced_uninstall
     do_install_ui_helper
     show_completion_message
 }

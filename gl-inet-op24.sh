@@ -109,7 +109,6 @@ run_quick_install() {
     install_istore_os_style
     update_luci_app_quickstart
     setup_base_init
-    advanced_uninstall
     do_install_ui_helper
     show_completion_message
 }
