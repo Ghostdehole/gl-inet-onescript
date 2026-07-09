@@ -7,12 +7,11 @@ LIB_COMMON="/tmp/lib-common.sh"
 
 # 下载并加载公共库
 load_common_lib() {
-    if [ ! -f "$LIB_COMMON" ]; then
-        wget -O "$LIB_COMMON" "$HTTP_HOST/lib/lib-common.sh" 2>/dev/null || {
-            echo "下载公共库失败"
-            exit 1
-        }
-    fi
+    rm -f "$LIB_COMMON"
+    wget -O "$LIB_COMMON" "$HTTP_HOST/lib/lib-common.sh" 2>/dev/null || {
+        echo "下载公共库失败"
+        exit 1
+    }
     . "$LIB_COMMON"
 }
 
