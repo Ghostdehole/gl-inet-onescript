@@ -132,14 +132,6 @@ update_opkg_config() {
     esac
 }
 
-# 安装 WireGuard
-do_luci_app_wireguard() {
-    setup_software_source 0
-    opkg install luci-app-wireguard
-    opkg install luci-i18n-wireguard-zh-cn
-    echo "请访问 http://$(uci get network.lan.ipaddr)/cgi-bin/luci/admin/status/wireguard 查看状态"
-}
-
 # 更新首页风格
 update_luci_app_quickstart() {
     if [ -f "/bin/is-opkg" ]; then
@@ -233,15 +225,13 @@ while true; do
     echo " 4. 设置风扇开始工作的温度(仅限MT3000)"
     echo " 5. 恢复原厂OPKG配置软件包"
     echo
-    echo " 6. 启用/关闭原厂adguardhome"
-    echo " 7. 安装luci-app-wireguard"
-    echo " 8. 更新luci-app-quickstart"
-    echo " 9. 安装Argon紫色主题"
-    echo "10. 安装文件管理器"
-    light_magenta "11. MT3000一键更换分区"
-    light_magenta "12. 隐藏首页非必要UI元素"
-    light_magenta "13. 安装个性化UI辅助插件(by VMatrices)"
-    light_magenta "14. 更新脚本"
+    echo " 6. 更新luci-app-quickstart"
+    echo " 7. 安装Argon紫色主题"
+    echo " 8. 安装文件管理器"
+    light_magenta " 9. MT3000一键更换分区"
+    light_magenta "10. 隐藏首页非必要UI元素"
+    light_magenta "11. 安装个性化UI辅助插件(by VMatrices)"
+    light_magenta "12. 更新脚本"
     echo
     echo " Q. 退出本程序"
     echo
@@ -272,30 +262,24 @@ while true; do
         recovery_opkg_settings
         ;;
     6)
-        toggle_adguardhome
-        ;;
-    7)
-        do_luci_app_wireguard
-        ;;
-    8)
         update_luci_app_quickstart
         ;;
-    9)
+    7)
         do_install_argon_skin
         ;;
-    10)
+    8)
         do_install_filemanager
         ;;
-    11)
+    9)
         mt3000_overlay_changed
         ;;
-    12)
+    10)
         hide_ui_elements
         ;;
-    13)
+    11)
         do_install_ui_helper
         ;;
-    14)
+    12)
         update_myself
         ;;
     q | Q)
