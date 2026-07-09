@@ -146,7 +146,6 @@ while true; do
     echo " 4. 安装文件管理器"
     light_magenta " 5. 隐藏首页非必要UI元素"
     light_magenta " 6. 安装个性化UI辅助插件(by VMatrices)"
-    light_magenta " 7. 安装高级卸载插件"
     echo
     echo " Q. 退出本程序"
     echo
@@ -178,9 +177,6 @@ while true; do
         ;;
     6)
         do_install_ui_helper
-        ;;
-    7)
-        advanced_uninstall
         ;;
     q | Q)
         echo "退出"

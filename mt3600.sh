@@ -109,9 +109,7 @@ while true; do
     echo
     light_magenta " 6. 安装个性化UI辅助插件(by VMatrices)"
     echo
-    light_magenta " 7. 安装高级卸载插件"
-    echo
-    light_magenta " 8. 恢复出厂设置/重置路由器"
+    light_magenta " 7. 恢复出厂设置/重置路由器"
     echo
     echo " Q. 退出本程序"
     echo
@@ -137,9 +135,6 @@ while true; do
             do_install_ui_helper
         ;;
         7)
-            advanced_uninstall
-        ;;
-        8)
             recovery
         ;;
         q | Q)
