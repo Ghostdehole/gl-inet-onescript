@@ -99,6 +99,7 @@ do_install_filemanager() {
 # 一键执行函数
 # ============================================================================
 run_quick_install() {
+    sh /usr/bin/init_luci.sh web
     add_arch
     change_opkg_source
     if [[ "$gl_name" == *3000* ]]; then

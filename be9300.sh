@@ -48,6 +48,7 @@ do_quickstart() {
 # 一键执行函数
 # ============================================================================
 run_quick_install() {
+    sh /usr/bin/init_luci.sh web
     add_arch_64bit
     install_istore_os_style
     setup_base_init

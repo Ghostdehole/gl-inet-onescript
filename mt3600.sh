@@ -67,6 +67,7 @@ do_install_ui_helper_silent() {
 # 一键执行函数
 # ============================================================================
 run_quick_install() {
+    sh /usr/bin/init_luci.sh web
     add_arch
     install_istore_os_style
     setup_base_init

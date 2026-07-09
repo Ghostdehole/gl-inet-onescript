@@ -176,6 +176,7 @@ mt3000_overlay_changed() {
 # 一键执行函数
 # ============================================================================
 run_quick_install() {
+    sh /usr/bin/init_luci.sh web
     add_arch
     if [[ "$gl_name" == *3000* ]]; then
         setup_cpu_fans
