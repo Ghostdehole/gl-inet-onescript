@@ -101,6 +101,10 @@ add_author_info() {
     uci set system.@system[0].notes='文档说明:
     https://tvhelper.cpolar.cn/'
     uci commit system
+
+    sed -i "s/boardinfo.kernel,_('Local Time')/boardinfo.kernel,'脚本美化','wukongdaily',_('Local Time')/" /www/luci-static/resources/view/status/include/10_system.js
+    rm -rf /tmp/luci-*
+    /etc/init.d/uhttpd restart
 }
 
 # ============================================================================
