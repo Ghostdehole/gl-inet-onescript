@@ -90,6 +90,7 @@ EOF
     do_install_istore
     do_install_quickstart
     add_author_info
+    do_install_ui_helper_apk
     echo "安装完毕！请使用8080端口访问luci界面：http://192.168.8.1:8080"
 }
 
