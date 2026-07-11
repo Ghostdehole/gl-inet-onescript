@@ -34,6 +34,7 @@ do_install_istore() {
     wget -O /tmp/istore.run "$HTTP_HOST/theme/25-luci-app-store.run"
     sh /tmp/istore.run
     echo "iStore商店安装完成"
+    do_install_needs
 }
 
 # 安装首页和网络向导
@@ -63,6 +64,11 @@ do_install_ui_helper_apk() {
     wget -O /tmp/uihelper.apk "$HTTP_HOST/theme/apk/uihelper/uihelper.apk"
     apk add --allow-untrusted /tmp/uihelper.apk
     echo "UI助手APK安装完成"
+}
+
+do_install_needs() {
+    is-opkg install luci-i18n-ttyd-zh-cn
+    is-opkg install app-meta-sftp
 }
 
 # ============================================================================
