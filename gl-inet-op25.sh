@@ -104,6 +104,7 @@ while true; do
     echo " 2. 安装Argon紫色主题"
     echo " 3. 安装iStore商店"
     echo " 4. 安装首页和网络向导"
+    echo " 5. 安装个性化辅助UI"
     echo
     echo " Q. 退出本程序"
     echo
