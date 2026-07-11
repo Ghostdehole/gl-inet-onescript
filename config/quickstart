@@ -1,0 +1,5 @@
+config quickstart 'main'
+
+config disabledisplay 'modules'
+        list module 'networkConnection'
+        list module 'diskInfo'
