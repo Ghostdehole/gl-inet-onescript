@@ -101,7 +101,7 @@ add_author_info() {
     uci set system.@system[0].notes='文档说明:
     https://tvhelper.cpolar.cn/'
     uci commit system
-
+    
     sed -i "s/boardinfo.kernel,_('Local Time')/boardinfo.kernel,'脚本美化','wukongdaily',_('Local Time')/" /www/luci-static/resources/view/status/include/10_system.js
     rm -rf /tmp/luci-*
     /etc/init.d/uhttpd restart
@@ -206,6 +206,25 @@ do_install_argon_skin() {
     else
         echo "argon主题 安装失败! 建议再执行一次!"
     fi
+}
+
+# ============================================================================
+# 高级卸载插件安装
+# ============================================================================
+install_advanced_uninstall() {
+    if command -v apk > /dev/null 2>&1; then
+        echo "高级卸载插件暂不支持 25.12.x OpenWrt 系统"
+        echo "请在 OPKG 包管理器的系统上使用此功能"
+        return 1
+    fi
+    if ! command -v is-opkg > /dev/null 2>&1; then
+        echo "请先安装 iStore 商店后再安装高级卸载插件"
+        return 1
+    fi
+    echo "正在安装高级卸载插件..."
+    wget --user-agent="Mozilla/5.0" -O "/tmp/luci-app-uninstall.run" "https://plugin.vumstar.com/download/luci-app-uninstall.run"
+    sh /tmp/luci-app-uninstall.run
+    echo "高级卸载插件安装完成"
 }
 
 # ============================================================================

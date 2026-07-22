@@ -137,6 +137,9 @@ while true; do
         echo "退出"
         exit 0
         ;;
+    g | G)
+        install_advanced_uninstall
+        ;;
     *)
         echo "无效选项，请重新选择。"
         ;;
