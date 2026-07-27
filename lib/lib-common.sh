@@ -212,13 +212,18 @@ do_install_argon_skin() {
 # 高级卸载插件安装
 # ============================================================================
 install_advanced_uninstall() {
+    gl_name=$(get_router_name)
+    if echo "$gl_name" | grep -qi "mt6000"; then
+        return 0
+    fi
     if command -v apk > /dev/null 2>&1; then
-        echo "高级卸载插件暂不支持 25.12.x OpenWrt 系统"
+        echo "高级卸载插件暂不支持 APK 包管理器的 OpenWrt 系统"
         echo "请在 OPKG 包管理器的系统上使用此功能"
         return 1
     fi
     if ! command -v is-opkg > /dev/null 2>&1; then
         echo "请先安装 iStore 商店后再安装高级卸载插件"
+        echo "执行一键安装风格化即可自动安装 iStore 商店"
         return 1
     fi
     echo "正在安装高级卸载插件..."
