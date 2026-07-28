@@ -325,16 +325,16 @@ do_install_new_quickstart() {
 # UI 辅助插件安装
 # ============================================================================
 do_install_ui_helper() {
-    local ipk_file="/tmp/glinjector_3.0.5-6_all.ipk"
+    local ipk_file="/tmp/glinjector_3.0.6-7_all.ipk"
     local sha_file="${ipk_file}.sha256"
     
     echo "📥 正在下载 UI辅助插件..."
-    wget -O "$sha_file" "$HTTP_HOST/ui/glinjector_3.0.5-6_all.ipk.sha256" || {
+    wget -O "$sha_file" "$HTTP_HOST/ui/glinjector_3.0.6-7_all.ipk.sha256" || {
         echo "❌ 下载 SHA256 文件失败"
         return 1
     }
     
-    wget --user-agent="Mozilla/5.0" -O "$ipk_file" "$HTTP_HOST/ui/glinjector_3.0.5-6_all.ipk" || {
+    wget --user-agent="Mozilla/5.0" -O "$ipk_file" "$HTTP_HOST/ui/glinjector_3.0.6-7_all.ipk" || {
         echo "❌ 下载 IPK 文件失败"
         return 1
     }
