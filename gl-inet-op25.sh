@@ -116,6 +116,7 @@ while true; do
     echo
     green "*******GL-iNet MT-3000 op25"
     green "*******GL-iNet MT-6000 op25"
+    green "*******GL-iNet MT-3600BE op25"
     echo
     light_magenta " 1. 一键安装风格化"
     echo

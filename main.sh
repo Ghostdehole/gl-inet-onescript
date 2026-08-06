@@ -61,8 +61,12 @@ auto_detect_and_run() {
         *MT5000* | *mt5000*)
             download_and_run_script "mt5000.sh"
         ;;
-        *MT3600* | *mt3600*)
-            download_and_run_script "mt3600.sh"
+        *MT3600* | *mt3600* | *mt3600be* | *MT3600BE*)
+            if echo "$gl_name" | grep -qi "mt3600be" && grep -q "25\." /etc/openwrt_release 2>/dev/null; then
+                download_and_run_script "gl-inet-op25.sh"
+            else
+                download_and_run_script "mt3600.sh"
+            fi
         ;;
         *E5800* | *e5800* | *Mudi* | *mudi*)
             download_and_run_script "mudi7.sh"
@@ -117,6 +121,7 @@ select_model() {
     green "12. GL-iNet MT-3000/MT-6000 (OP25固件)"
     echo
     green "13. MT-3000 换分区助手 (U盘扩容)"
+    green "14. GL-iNet MT-3600BE (OP25固件)"
     echo
     echo " Q. 退出"
     echo
@@ -152,6 +157,13 @@ select_model() {
         ;;
         13)
             download_and_run_script "mt-3000/mt3000.sh"
+        ;;
+        14)
+            if grep -q "25\." /etc/openwrt_release 2>/dev/null; then
+                download_and_run_script "gl-inet-op25.sh"
+            else
+                download_and_run_script "mt3600.sh"
+            fi
         ;;
         q | Q)
             echo "退出"
