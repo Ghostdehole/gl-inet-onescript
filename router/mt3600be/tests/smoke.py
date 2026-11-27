@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as folder:
     db = write("sandbox/lib/apk/db/installed", "P:libc\nA:aarch64_cortex-a53\n")
     write("bin/id", "#!/bin/sh\necho 0\n")
     write("bin/flock", "#!/bin/sh\nexit 0\n")
-    write("bin/uci", "#!/bin/sh\necho ${LUCI:-1}\n")
+    write("bin/uci", "#!/bin/sh\nif [ \"$1\" = changes ]; then printf '%s' \"$PENDING\"; else echo ${LUCI:-1}; fi\n")
     write("bin/apk", '''#!/bin/sh
 printf '%s\n' "$*" >>"$FIXTURE/calls"
 case "$*" in
@@ -103,6 +103,7 @@ esac
     assert " add " not in run(["check"], False)
     arch.write_text("aarch64_cortex-a53\ncustom_arch\n")
     assert " add " not in run(["check"])
+    assert " add " not in run(["istore"], False, PENDING="network.lan.proto='static'")
     assert " add " not in run(["argon"], False, LUCI="0")
     write("assets/" + assets[-1], "tampered!")
     assert " add " not in run(["all"], False)

@@ -1,4 +1,9 @@
 #!/bin/sh
+if grep -Eiq mt3600be /proc/gl-hw-info/model /tmp/sysinfo/board_name /tmp/sysinfo/model 2>/dev/null &&
+    grep -Eq "^DISTRIB_RELEASE=['\"]?25\." /etc/openwrt_release; then
+    echo '此菜单用于旧机型。MT3600BE OP25 请使用此 fork 的 main.sh 或压缩包内的 mt3600be/install.sh。' >&2
+    exit 2
+fi
 # 定义颜色输出函数
 red() { echo -e "\033[31m\033[01m$1\033[0m"; }
 green() { echo -e "\033[32m\033[01m$1\033[0m"; }

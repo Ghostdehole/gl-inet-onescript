@@ -26,6 +26,7 @@ GL-MT3600BE · OpenWrt 25
 6  check        只读检查型号、系统、LuCI 和已安装组件
 0  quit         退出
 请先在 GL 原厂管理界面的“系统 → 高级设置”启用 LuCI（单装 GL 面板助手可跳过）。
+QuickStart 会启动后台服务，监听网络事件。已有校园网认证时，安装后保留现行 WAN 设置即可。
 软件包可重新加载自己的服务；本安装器不重启路由器。
 MENU
 }
@@ -217,6 +218,9 @@ target
 command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
 [ "$(id -u)" = 0 ] || die '请在路由器的 root 终端安装。'
+pending=$(uci changes) || die '无法检查待提交的 UCI 设置。'
+[ -z "$pending" ] || die '当前有待提交的 UCI 设置，请先保存或撤销对应的管理页改动，再安装组件。'
+case "$action" in all|quickstart) echo 'QuickStart 将安装网络向导并启动监听网络事件的服务。';; esac
 if [ "$action" != glinjector ]; then
     luci_ready || die '请先通过 GL 原厂管理页“系统 → 高级设置”安装并打开 LuCI，再重新运行。'
 fi

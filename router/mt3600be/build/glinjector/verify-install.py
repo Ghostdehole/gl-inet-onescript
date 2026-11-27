@@ -38,8 +38,8 @@ with tempfile.TemporaryDirectory() as temp:
             "arch:noarch", "--info", "description:isolated dependency fixture", "--output", package)
         fixtures.append(package)
     packages = [assets / name for name in (*ARGON.keys(), NAME)]
-    base = (apk, "--root", root, "--allow-untrusted", "--no-network", "--no-scripts")
-    run(*base, "--initdb", "add", *fixtures, *packages)
+    base = (apk, "--root", root, "--allow-untrusted", "--no-network")
+    run(*base, "--initdb", "add", "--no-scripts", *fixtures, *packages)
     run(*base, "info", "--installed", "glinjector", "luci-theme-argon", "luci-app-argon-config",
         "luci-i18n-argon-config-zh-cn")
     actual = (root / "usr/lib/oui-httpd/rpc/glinjector").read_bytes()

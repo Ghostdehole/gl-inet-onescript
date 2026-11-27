@@ -27,6 +27,8 @@ jobs:
         run: sudo python3 router/mt3600be/build/glinjector/verify-install.py
       - name: Exercise installer retries and input validation
         run: python3 router/mt3600be/tests/smoke.py
+      - name: Recreate the release and verify the downloader
+        run: python3 router/mt3600be/tests/release.py
   firmware:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15

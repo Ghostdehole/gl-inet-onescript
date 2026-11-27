@@ -31,7 +31,19 @@
 
 ## 🚀 快速上手 
 
-### 一键安装 (推荐)
+### GL-MT3600BE 原厂 4.11.0 beta2（OpenWrt 25）
+
+此 fork 为 Beryl 7 提供独立入口。首次可以只检查系统。需要安装组件时，从交互菜单选择原厂页面美化、LuCI 主题、iStore、QuickStart 或全套。请先按自己的升级计划完成最后一次恢复出厂，若使用校园网络，再恢复认证以便路由器访问软件源。
+
+```sh
+curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.0.0/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
+```
+
+检查通过后，运行 `sh /tmp/gl-onescript.sh` 打开菜单。完整包可先在电脑上下载，再经局域网传入路由器。安装 iStore、QuickStart 或缺少的固件依赖时需要软件源连通。
+
+[安装、恢复和验证说明](router/mt3600be/README.md) · [发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.0.0) · [上游与 fork 清单](UPSTREAMS.md)
+
+### 其他机型及旧固件的原作者入口
 
 下载并运行主脚本，会自动检测路由器型号：
 
@@ -81,7 +93,7 @@ sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be3600.sh)
 
 ```
 ---
-#### ❤️新增 MT-3600BE脚本 (GL-MT3600BE) Wi-Fi 7
+#### GL-MT3600BE 旧版 OP21 / IPK 固件（4.11.0 beta2 请使用上方 OP25 入口）
 ```bash
 sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt3600.sh)"
 
@@ -117,7 +129,9 @@ https://github.com/wukongdaily/HowToUseSSH
 
 ## 常见问题 https://github.com/wukongdaily/gl-inet-onescript/discussions/53 如8080端口提示拒绝访问
 ## 新增：❤️如何使用内网版本的脚本 👉 https://github.com/wukongdaily/gl-inet-onescript/discussions/44
-### 新增：❤️如何下载run格式安装包 👉 [#45](https://github.com/wkccd/CloudRunFilesBuilder/releases)
+### 旧版 .run 打包工具
+
+原链接的 CloudRunFilesBuilder 当前返回 404，其父项目仍公开。[RunFilesBuilder](https://github.com/wukongdaily/RunFilesBuilder)
 ### 注意⚠️4.7.0以上版本。如何访问luci界面？
 http://192.168.8.1:8080
 
