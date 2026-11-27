@@ -1,6 +1,6 @@
 # 上游与 fork 清单
 
-核对日期为 2026-11-27。表中提交是当次检查的默认分支快照；路由器实际安装的版本、软件源和校验方式列在表后。快照涵盖两个脚本仓库、引用的组件、旧版打包工具和配套教程。
+核对开始于 2026-11-27（北京时间）。表中提交是各仓库在检查时的默认分支快照。路由器实际安装的版本、软件源和校验方式列在表后。快照涵盖两个脚本仓库、引用的组件、旧版打包工具和配套教程。
 
 | 用途 | 上游仓库 | 核对的上游提交 | 个人仓库 |
 | --- | --- | --- | --- |
@@ -14,17 +14,17 @@
 | QuickStart 及 iStore 后端软件包 | [linkease/nas-packages](https://github.com/linkease/nas-packages) | [`fc1560b93`](https://github.com/linkease/nas-packages/commit/fc1560b939c09dd80789278614bb497b4f04f68d) | [Ghostdehole/nas-packages](https://github.com/Ghostdehole/nas-packages) |
 | iStore 的 LuCI 软件包 | [linkease/nas-packages-luci](https://github.com/linkease/nas-packages-luci) | [`91e2a8ed7`](https://github.com/linkease/nas-packages-luci/commit/91e2a8ed7ae1845bc41730ceb3e8d458f39a8405) | [Ghostdehole/nas-packages-luci](https://github.com/Ghostdehole/nas-packages-luci) |
 | 引用的 iStoreOS 固件 | [istoreos/istoreos](https://github.com/istoreos/istoreos) | [`111a98054`](https://github.com/istoreos/istoreos/commit/111a9805445a88833c40d38b628fa0dfd02060c8) | [Ghostdehole/istoreos](https://github.com/Ghostdehole/istoreos) |
-| LuCI 与 ttyd 页面 | [openwrt/luci](https://github.com/openwrt/luci) | [`feb38d73d`](https://github.com/openwrt/luci/commit/feb38d73d307ce663f8911ff75cf1cf361db7460) | 待 GitHub 接受 fork |
-| 原上游可选网页终端 | [tsl0922/ttyd](https://github.com/tsl0922/ttyd) | [`2922cb89f`](https://github.com/tsl0922/ttyd/commit/2922cb89f518bae4d0fcf4d757a7419638fc71fc) | 待 GitHub 接受 fork |
-| 原上游可选 SFTP 服务 | [openssh/openssh-portable](https://github.com/openssh/openssh-portable) | [`8038f615a`](https://github.com/openssh/openssh-portable/commit/8038f615a4165344135918f2e0f2efe4d8ee0f11) | 待 GitHub 接受 fork |
-| 旧机型 Docker Compose 下载源 | [docker/compose](https://github.com/docker/compose) | [`60046ef60`](https://github.com/docker/compose/commit/60046ef6022f64924562cb01806aaee0353ea5a1) | 待 GitHub 接受 fork |
-| glibox 内网文件服务器组件 | [sigoden/dufs](https://github.com/sigoden/dufs) | [`77291a230`](https://github.com/sigoden/dufs/commit/77291a230565ca090a1d7751d07db82ac418906d) | 待 GitHub 接受 fork |
-| 旧机型打包的 lsblk 与 script-utils | [util-linux/util-linux](https://github.com/util-linux/util-linux) | [`e57914591`](https://github.com/util-linux/util-linux/commit/e57914591653c66e616716ac2d3db8d702bf4b1c) | 待 GitHub 接受 fork |
-| 旧机型打包的 mdadm | [md-raid-utilities/mdadm](https://github.com/md-raid-utilities/mdadm) | [`2a52d0baa`](https://github.com/md-raid-utilities/mdadm/commit/2a52d0baa827e8b8c9249db6991a267bec018dc2) | 待 GitHub 接受 fork |
-| 旧机型打包的 OpenSSL | [openssl/openssl](https://github.com/openssl/openssl) | [`2c112b259`](https://github.com/openssl/openssl/commit/2c112b259312115ff6a880cf6a3cf47acc7f8b8d) | 待 GitHub 接受 fork |
-| 原项目链接的 SSH 配套教程 | [wukongdaily/HowToUseSSH](https://github.com/wukongdaily/HowToUseSSH) | [`d78b35009`](https://github.com/wukongdaily/HowToUseSSH/commit/d78b3500998fc3efcba619a7a4fd1eab30b4990f) | 待 GitHub 接受 fork |
+| LuCI 与 ttyd 页面 | [openwrt/luci](https://github.com/openwrt/luci) | [`feb38d73d`](https://github.com/openwrt/luci/commit/feb38d73d307ce663f8911ff75cf1cf361db7460) | [Ghostdehole/luci](https://github.com/Ghostdehole/luci) |
+| 原上游可选网页终端 | [tsl0922/ttyd](https://github.com/tsl0922/ttyd) | [`2922cb89f`](https://github.com/tsl0922/ttyd/commit/2922cb89f518bae4d0fcf4d757a7419638fc71fc) | [Ghostdehole/ttyd](https://github.com/Ghostdehole/ttyd) |
+| 原上游可选 SFTP 服务 | [openssh/openssh-portable](https://github.com/openssh/openssh-portable) | [`8038f615a`](https://github.com/openssh/openssh-portable/commit/8038f615a4165344135918f2e0f2efe4d8ee0f11) | [Ghostdehole/openssh-portable](https://github.com/Ghostdehole/openssh-portable) |
+| 旧机型 Docker Compose 下载源 | [docker/compose](https://github.com/docker/compose) | [`60046ef60`](https://github.com/docker/compose/commit/60046ef6022f64924562cb01806aaee0353ea5a1) | [Ghostdehole/compose](https://github.com/Ghostdehole/compose) |
+| glibox 内网文件服务器组件 | [sigoden/dufs](https://github.com/sigoden/dufs) | [`77291a230`](https://github.com/sigoden/dufs/commit/77291a230565ca090a1d7751d07db82ac418906d) | [Ghostdehole/dufs](https://github.com/Ghostdehole/dufs) |
+| 旧机型打包的 lsblk 与 script-utils | [util-linux/util-linux](https://github.com/util-linux/util-linux) | [`e57914591`](https://github.com/util-linux/util-linux/commit/e57914591653c66e616716ac2d3db8d702bf4b1c) | [Ghostdehole/util-linux](https://github.com/Ghostdehole/util-linux) |
+| 旧机型打包的 mdadm | [md-raid-utilities/mdadm](https://github.com/md-raid-utilities/mdadm) | [`2a52d0baa`](https://github.com/md-raid-utilities/mdadm/commit/2a52d0baa827e8b8c9249db6991a267bec018dc2) | [Ghostdehole/mdadm](https://github.com/Ghostdehole/mdadm) |
+| 旧机型打包的 OpenSSL | [openssl/openssl](https://github.com/openssl/openssl) | [`2c112b259`](https://github.com/openssl/openssl/commit/2c112b259312115ff6a880cf6a3cf47acc7f8b8d) | [Ghostdehole/openssl](https://github.com/Ghostdehole/openssl) |
+| 原项目链接的 SSH 配套教程 | [wukongdaily/HowToUseSSH](https://github.com/wukongdaily/HowToUseSSH) | [`d78b35009`](https://github.com/wukongdaily/HowToUseSSH/commit/d78b3500998fc3efcba619a7a4fd1eab30b4990f) | [Ghostdehole/HowToUseSSH](https://github.com/Ghostdehole/HowToUseSSH) |
 | 原项目链接的 run 包构建器 | [wkccd/CloudRunFilesBuilder](https://github.com/wkccd/CloudRunFilesBuilder) | — | 原地址目前返回 404 |
-| 原项目链接的 MT3000 开关配套项目 | [parentalclash/gl-inet-mt3000-openclash-switch](https://github.com/parentalclash/gl-inet-mt3000-openclash-switch) | [`22634f68b`](https://github.com/parentalclash/gl-inet-mt3000-openclash-switch/commit/22634f68bd128d1d7e6eb9b85d52ae677555e3f6) | 待 GitHub 接受 fork |
+| 原项目链接的 MT3000 开关配套项目 | [parentalclash/gl-inet-mt3000-openclash-switch](https://github.com/parentalclash/gl-inet-mt3000-openclash-switch) | [`22634f68b`](https://github.com/parentalclash/gl-inet-mt3000-openclash-switch/commit/22634f68bd128d1d7e6eb9b85d52ae677555e3f6) | [Ghostdehole/gl-inet-mt3000-openclash-switch](https://github.com/Ghostdehole/gl-inet-mt3000-openclash-switch) |
 | 历史分发仓 CloudRunFilesBuilder 的父项目 | [wukongdaily/RunFilesBuilder](https://github.com/wukongdaily/RunFilesBuilder) | [`382b1fd06`](https://github.com/wukongdaily/RunFilesBuilder/commit/382b1fd06a7d1879c0c4f81543c654bec4cd0036) | 待 GitHub 接受 fork |
 | 原项目使用的 .run 自解压格式工具 | [megastep/makeself](https://github.com/megastep/makeself) | [`cd849d647`](https://github.com/megastep/makeself/commit/cd849d647af860bee3f39bc81916d15738dce92e) | 待 GitHub 接受 fork |
 | APK 打包工具的 GitHub 上游镜像 | [alpinelinux/apk-tools](https://github.com/alpinelinux/apk-tools) | [`84f46aecf`](https://github.com/alpinelinux/apk-tools/commit/84f46aecf4100b943c55eeab327da9ba28aff1d1) | 待 GitHub 接受 fork |
