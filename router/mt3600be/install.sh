@@ -10,6 +10,9 @@ store_url=https://istore.istoreos.com/repo-apk
 argon_version=3.2.0-r1
 injector_version=3.0.7-r9
 work=''
+arch_stage=''
+keep_arch=0
+committing_quickstart=0
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
 menu() {
@@ -152,25 +155,30 @@ PEM
 }
 
 signed_apk() {
-    local mode=$1 arch_args
+    local mode=$1
     shift
     if [ "$mode" = quickstart ]; then
-        # Keep all current architectures in their original order. apk 3.0.5's
-        # add applet accepts --arch only with an explicit --root. apk persists
-        # that list when committing, which also makes future upgrades possible.
-        arch_args=$(awk 'NF {
-            if (NF != 1 || $1 ~ /[^a-zA-Z0-9_.-]/) exit 1
-            print "--arch", $1; if ($1 == "aarch64_generic") found=1
-        } END {if (!found) print "--arch aarch64_generic"}' /etc/apk/arch) ||
-            die 'APK 架构文件含无法保留的设置。'
-        case "$1" in add) set -- --root / "$@" ;; esac
-        # All expansion words were validated above.
-        set -- $arch_args \
-            --repository "$store_url/all/nas_luci/packages.adb" \
+        set -- --repository "$store_url/all/nas_luci/packages.adb" \
             --repository "$store_url/aarch64_generic/nas/packages.adb" "$@"
     fi
     apk --cache-dir "$work/cache" --keys-dir "$work/keys" --repositories-file "$stock_feeds" \
         --repository "$store_url/all/store/packages.adb" "$@"
+}
+
+enable_quickstart_arch() {
+    # apk 3.0.5 add ignores --arch when operating on the system root, including --root /.
+    # iStore's archlist for Cortex-A53 explicitly lists aarch64_generic for userspace packages.
+    grep -Fxq aarch64_generic /etc/apk/arch && return 0
+    [ -f /etc/apk/arch ] && [ ! -L /etc/apk/arch ] || die '无法安全更新 APK 架构清单。'
+    arch_stage=$(mktemp -d /etc/apk/.gl-mt3600be-arch.XXXXXXXX)
+    cp -p /etc/apk/arch "$arch_stage/original"
+    cp -p "$arch_stage/original" "$arch_stage/expected"
+    if [ -n "$(tail -c 1 "$arch_stage/original")" ]; then printf '\n' >> "$arch_stage/expected"; fi
+    printf 'aarch64_generic\n' >> "$arch_stage/expected"
+    cp -p "$arch_stage/expected" "$arch_stage/new"
+    cmp -s /etc/apk/arch "$arch_stage/original" || die 'APK 架构设置已被其他进程更改，请重试。'
+    mv "$arch_stage/new" /etc/apk/arch
+    echo '已向现有 APK 架构列表追加 aarch64_generic，供 QuickStart 及其后续更新使用。'
 }
 
 install_store_packages() {
@@ -179,8 +187,11 @@ install_store_packages() {
     if ! apk info -e "$@" >/dev/null 2>&1; then
         prepare_store_keys
         signed_apk "$group" update || die "$group 签名索引更新失败。"
-        signed_apk "$group" add --simulate "$@" && signed_apk "$group" add "$@" ||
-            die "$group 的签名校验、依赖计算或安装失败。"
+        if [ "$group" = quickstart ]; then enable_quickstart_arch; fi
+        signed_apk "$group" add --simulate "$@" || die "$group 的签名或依赖检查失败。"
+        if [ "$group" = quickstart ]; then committing_quickstart=1; fi
+        signed_apk "$group" add "$@" || die "$group 安装失败。"
+        if [ "$group" = quickstart ]; then keep_arch=1; fi
     fi
     apk info -e "$@" >/dev/null || die "$group 安装状态异常。"
     printf '%s 已安装。\n' "$group"
@@ -214,6 +225,20 @@ case "$action" in
 esac
 work=$(mktemp -d /tmp/gl-mt3600be.XXXXXXXX) || die '无法创建临时目录。'
 cleanup() {
+    if [ -n "$arch_stage" ]; then
+        if [ "$committing_quickstart" = 1 ] && { [ ! -r /lib/apk/db/installed ] || grep -Fxq 'A:aarch64_generic' /lib/apk/db/installed; }; then
+            keep_arch=1
+        fi
+        # Restore only our exact file if the solve failed. Respect concurrent edits,
+        # and retain a required architecture if APK already installed a generic package.
+        if [ "$keep_arch" = 0 ] && [ -f "$arch_stage/expected" ] && [ -f "$arch_stage/original" ] &&
+            cmp -s /etc/apk/arch "$arch_stage/expected"; then
+            mv "$arch_stage/original" /etc/apk/arch
+            echo '已恢复安装前的 APK 架构清单。' >&2
+        fi
+        rm -f "$arch_stage/original" "$arch_stage/expected" "$arch_stage/new"
+        rmdir "$arch_stage"
+    fi
     case "$work" in /tmp/gl-mt3600be.????????) rm -rf -- "$work" ;; esac
 }
 trap cleanup EXIT

@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as folder:
     write("sandbox/etc/apk/keys/stock.pem", "mock\n")
     for path in ("sandbox/rom/www/gl_home.html", "sandbox/www/gl_home.html", "sandbox/www/cgi-bin/luci"):
         write(path, "#!/bin/sh\nexit 0\n")
-    (root / "sandbox/lib/apk").mkdir(parents=True)
+    db = write("sandbox/lib/apk/db/installed", "P:libc\nA:aarch64_cortex-a53\n")
     write("bin/id", "#!/bin/sh\necho 0\n")
     write("bin/flock", "#!/bin/sh\nexit 0\n")
     write("bin/uci", "#!/bin/sh\necho ${LUCI:-1}\n")
@@ -56,12 +56,21 @@ case "$*" in *"--allow-untrusted"*)
     if [ "${NEEDS_WGET:-0}" = 1 ] && ! grep -Fxq wget-ssl "$FIXTURE/state"; then exit 97; fi
 esac
 case "$*" in
+    *" add "*"quickstart"*)
+        # Model the actual beta2 solver: add ignores --arch for the system root.
+        grep -Fxq aarch64_generic "$FIXTURE/sandbox/etc/apk/arch" || exit 96
+        case "$*" in *"--root /"*|*"--arch "*) exit 98;; esac
+        case "$*:${FAIL_STEP:-}" in
+            *" --simulate "*:solve) exit 1 ;;
+            *" --simulate "*) ;;
+            *:commit) exit 1 ;;
+            *:partial) echo A:aarch64_generic >> "$FIXTURE/sandbox/lib/apk/db/installed"; exit 1 ;;
+        esac ;;
+esac
+case "$*" in
     *" add --simulate "*) exit 0 ;;
     *" update") test "${FAIL_STEP:-}" != update; exit $? ;;
     *" add "*)
-        case "$*" in *"quickstart"*)
-            case "$*" in *"--arch aarch64_cortex-a53 --arch custom_arch --arch aarch64_generic "*"--root / add"*) ;; *) exit 96;; esac
-        esac
         while [ "$1" != add ]; do shift; done
         shift
         for pkg do
@@ -102,6 +111,14 @@ esac
     assert " add " not in run(["glinjector"], False, LEGACY_GL="1")
     write("state", "")
     assert " add " not in run(["istore"], False, FAIL_STEP="update")
+    original_arch = arch.read_bytes()
+    for failure in ["solve", "commit"]:
+        run(["quickstart"], False, FAIL_STEP=failure)
+        assert arch.read_bytes() == original_arch
+    run(["quickstart"], False, FAIL_STEP="partial")
+    assert arch.read_bytes() == original_arch + b"aarch64_generic\n"
+    db.write_bytes(b"P:libc\nA:aarch64_cortex-a53\n")
+    arch.write_bytes(original_arch)
     seq = run(["all"])
     assert "--repository https://istore.istoreos.com/repo-apk/all/nas_luci/packages.adb" in seq
     assert seq.count(" add ") == 8
@@ -109,5 +126,5 @@ esac
     write("state", "")
     seq = run(["argon"], NEEDS_WGET="1")
     assert any(" add " in s and "wget-ssl" in s and "distfeeds.list" in s and "--allow-untrusted" not in s for s in seq.splitlines())
-    assert arch.read_text() == "aarch64_cortex-a53\ncustom_arch\n"
-    print("PASS menu, model, read-only status, LuCI gate, tamper, standalone GL, legacy GL refusal, failed feed, all, idempotence, architecture flags, signed stock dependency resolution")
+    assert arch.read_bytes() == original_arch + b"aarch64_generic\n"
+    print("PASS menu, model, read-only status, LuCI gate, tamper, standalone GL, legacy GL refusal, failed feed, all, idempotence, real arch-file semantics and rollback, signed stock dependencies")

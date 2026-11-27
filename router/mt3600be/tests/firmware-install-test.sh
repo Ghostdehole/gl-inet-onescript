@@ -9,7 +9,7 @@ target() {
 }
 [[ $(target /bin/cat /etc/version.build) == 1204 ]]
 [[ $(target /bin/cat /tmp/sysinfo/board_name) == glinet,gl-mt3600be ]]
-target /bin/sh -c 'mkdir -p /tmp/personal-ci/bin /tmp/.uci /var/lock'
+target /bin/sh -c 'mkdir -p /tmp/personal-ci/bin /tmp/.uci /var/lock /var/run'
 # /etc/resolv.conf is an absolute symlink in the firmware. Use chroot for
 # setup as well, so no firmware link is followed from the host namespace.
 target /bin/sh -c 'rm -f /etc/resolv.conf && cat > /etc/resolv.conf' < /etc/resolv.conf
@@ -128,5 +128,16 @@ local js = assert(io.open("/www/js/glinjector-local.js", "rb"))
 assert(js:read("*a"):find("JSON.parse", 1, true))
 js:close()
 LUA
+upload_path=$(target /usr/bin/lua5.1 -e 'local api=dofile("/usr/lib/oui-httpd/rpc/glinjector"); print(api.prepare_upload({prefix="bg_home"}).path)')
+[[ "$upload_path" =~ ^/var/run/glinjector_bg_home_([0-9]+_[0-9]+)\.upload$ ]]
+upload_id=${BASH_REMATCH[1]}
+chroot --userspec=nobody:nogroup "$root" /bin/sh -c 'cat /www/upload/bg_example.jpg > "$1"' sh "$upload_path"
+target /usr/bin/lua5.1 - "$upload_id" <<'LUA'
+local api = dofile("/usr/lib/oui-httpd/rpc/glinjector")
+local result = api.upload_image({prefix = "bg_home", id = assert(arg[1])})
+assert(result.path:find("/upload/glinjector-bg_home.jpg?v=", 1, true) == 1)
+LUA
+target /bin/busybox cmp /www/upload/bg_example.jpg /www/upload/glinjector-bg_home.jpg
+target /bin/sh -c 'test ! -e "$1"' sh "$upload_path"
 echo 'PASS: signed online feeds, four individual installations, per-component retry and all idempotence, retained firmware settings, real Lua adapter apply.'
 echo 'The isolated apk shim disabled package and commit hooks. This check covers package resolution, installation, and the explicit UI apply, not live network/service restarts or browser rendering.'
