@@ -16,6 +16,10 @@ jobs:
           persist-credentials: false
       - name: Build and verify the pinned native packages
         run: sudo python3 router/mt3600be/build/glinjector/build.py
+      - name: Match the APKs in the repository with the rebuild
+        run: git diff --exit-code -- router/mt3600be/assets/
+      - name: Exercise installer retries and input validation
+        run: python3 router/mt3600be/tests/smoke.py
       - uses: actions/upload-artifact@v4
         with:
           name: mt3600be-assets
@@ -31,4 +35,4 @@ jobs:
       - name: Install SquashFS reader
         run: command -v unsquashfs || { sudo apt-get -qq update && sudo apt-get -qq install squashfs-tools; }
       - name: Read the verified GL firmware on an ARM64 runner
-        run: sudo env GITHUB_ACTIONS=true bash router/mt3600be/tests/firmware.sh --base
+        run: sudo env GITHUB_ACTIONS=true bash router/mt3600be/tests/firmware.sh

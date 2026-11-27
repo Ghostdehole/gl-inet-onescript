@@ -43,3 +43,4 @@ if target /bin/sh /tmp/personal/install.sh check; then echo 'Unexpected acceptan
 printf 'glinet,gl-mt3600be\n' > "$root/tmp/sysinfo/board_name"
 target /bin/sh -c 'cd /tmp/personal/assets && sha256sum -c SHA256SUMS'
 target /usr/bin/apk add --simulate --no-network --allow-untrusted --repositories-file /dev/null /tmp/personal/assets/glinjector-3.0.7-r9.apk
+bash "$component/tests/firmware-install-test.sh" "$root"
