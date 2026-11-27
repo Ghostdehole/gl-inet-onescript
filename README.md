@@ -43,6 +43,8 @@ curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt360
 
 [安装、恢复和验证说明](router/mt3600be/README.md) · [发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.0.0) · [上游与 fork 清单](UPSTREAMS.md)
 
+在官方 beta2 的 ARM64 根文件系统中，四个组件均已完成安装和重复运行。额外的首装测试在隔离网络中执行六个 UCI 初始化脚本，检查测试用校园网接口、防火墙和 DHCP 配置，再通过固件自带的 uhttpd 请求 GL 首页、Argon 和 QuickStart 的网页资源并对比原文件。实物路由器上的浏览器登录、无线、校园认证及 QuickStart 的网络事件仍需现场验证。[ARM64 首装和 HTTP 测试记录](https://github.com/Ghostdehole/gl-inet-onescript/actions/runs/46024733810)
+
 ### 其他机型及旧固件的原作者入口
 
 下载并运行主脚本，会自动检测路由器型号：

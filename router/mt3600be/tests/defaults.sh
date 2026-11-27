@@ -30,12 +30,13 @@ printf '02:00:00:00:00:01\n' > "$root/sys/class/net/eth0/address"
 mount -o remount,ro,nosuid,nodev,noexec "$root/sys"
 [[ $(ip -o link show | wc -l) -eq 1 ]] || fail "unexpected network interfaces in the new network namespace"
 ip link set lo up
-target() {
+target() (
     # Drop the capability bounding set before starting firmware code. capsh
     # itself retains its current capability for chroot(), then exec loses it.
-    capsh --drop=all --chroot="$root" --shell=/bin/sh -- -c \
+    cd -- "$root"
+    exec capsh --drop=all --chroot="$root" --shell=/bin/sh -- -c \
         'exec /bin/busybox env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"' firmware "$@"
-}
+)
 target /bin/sh -ec '
     [ "$(cat /etc/version.build)" = 1204 ]
     [ "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt3600be ]
