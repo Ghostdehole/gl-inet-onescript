@@ -28,7 +28,10 @@ printf 'glinet,gl-mt3600be\n' > "$root/tmp/sysinfo/board_name"
 target() { chroot "$root" /bin/busybox env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"; }
 target /bin/cat /etc/glversion
 target /usr/bin/apk --version
-test "$(target /usr/bin/apk --print-arch)" = aarch64_cortex-a53
+default_arch=$(target /usr/bin/apk --print-arch)
+printf 'APK compiled architecture: %s\n' "$default_arch"
+case "$default_arch" in aarch64|aarch64_cortex-a53) ;; *) exit 1 ;; esac
+test "$(target /bin/sed -n '1p' /etc/apk/arch)" = aarch64_cortex-a53
 test "$(target /bin/cat /etc/version.build)" = 1204
 if [[ ${1:-} == --base ]]; then exit 0; fi
 
