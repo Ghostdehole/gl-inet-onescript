@@ -46,3 +46,4 @@ cp "$component/build/glinjector/"{test-rpc.lua,rpc.lua} "$root/tmp/personal/"
 target /usr/bin/lua5.1 /tmp/personal/test-rpc.lua /tmp/personal/rpc.lua
 target /usr/bin/apk add --simulate --no-network --allow-untrusted --repositories-file /dev/null /tmp/personal/assets/glinjector-3.0.7-r9.apk
 bash "$component/tests/firmware-install-test.sh" "$root"
+bash "$component/tests/defaults.sh" "$root"
