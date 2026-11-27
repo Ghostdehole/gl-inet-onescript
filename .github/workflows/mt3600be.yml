@@ -1,0 +1,20 @@
+name: MT3600BE compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, build/mt3600be-op25]
+    paths: ['router/mt3600be/**', 'main.sh', '.github/workflows/mt3600be.yml']
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install SquashFS reader
+        run: command -v unsquashfs || { sudo apt-get -qq update && sudo apt-get -qq install squashfs-tools; }
+      - name: Read the verified GL firmware on an ARM64 runner
+        run: sudo env GITHUB_ACTIONS=true bash router/mt3600be/tests/firmware.sh --base
