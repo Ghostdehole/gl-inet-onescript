@@ -6,7 +6,17 @@ local fs = require "nixio.fs"
 local home = "/www/gl_home.html"
 local script = "/www/js/glinjector-local.js"
 local tag_pattern = '<script data%-glinjector="local" src="/js/glinjector%-local%.js%?v=[%d%-]+"></script>'
-local source = "/tmp/glinjector_upload"
+local slots = {bg_login = true, bg_home = true}
+
+local function slot(params)
+    assert(type(params) == "table" and slots[params.prefix], "Unknown background slot")
+    return params.prefix
+end
+
+local function upload_path(prefix, id)
+    assert(type(id) == "string" and #id <= 32 and id:match("^%d+_%d+$"), "Invalid upload ID")
+    return "/var/run/glinjector_" .. prefix .. "_" .. id .. ".upload"
+end
 
 local function read_file(path, limit)
     local file = assert(io.open(path, "rb"))
@@ -103,9 +113,41 @@ local function save(params)
     end)
 end
 
+local function prepare_upload(params)
+    local prefix = slot(params)
+    return locked(function()
+        local dir = assert(fs.stat("/var/run"))
+        assert(dir.type == "dir" and dir.uid == 0 and dir.modestr:sub(5, 5) ~= "w"
+            and dir.modestr:sub(8, 8) ~= "w", "Unsafe runtime directory")
+        local sec, usec = nixio.gettimeofday()
+        local pending = 0
+        for name in fs.dir("/var/run") do
+            if name:match("^glinjector_bg_login_%d+_%d+%.upload$") or
+                    name:match("^glinjector_bg_home_%d+_%d+%.upload$") then
+                local path = "/var/run/" .. name
+                local st = fs.lstat(path)
+                if st and st.uid == 0 and st.type == "reg" then
+                    if sec - st.mtime > 600 then os.remove(path) else pending = pending + 1 end
+                end
+            end
+        end
+        assert(pending < 8, "Too many pending uploads")
+        local id = string.format("%d_%d", sec, usec)
+        local path = upload_path(prefix, id)
+        local fd = assert(nixio.open(path, nixio.open_flags("creat", "excl", "wronly"), "rw-------"))
+        fd:close()
+        -- On beta2 Nginx writes uploads as nobody:nogroup. Other users cannot
+        -- replace files in /var/run. The RPC stays the owner and checks the fd.
+        if not fs.chown(path, 0, "nogroup") or not fs.chmod(path, "rw--w----") then
+            os.remove(path); error("Cannot prepare upload")
+        end
+        return {path = path, id = id}
+    end)
+end
+
 local function upload(params)
-    local names = {bg_login = true, bg_home = true}
-    assert(type(params) == "table" and names[params.prefix], "Unknown background slot")
+    local prefix = slot(params)
+    local source = upload_path(prefix, params.id)
     return locked(function()
         -- O_NONBLOCK avoids waiting on a FIFO, and fd/path identity rejects symlinks.
         local expected = assert(fs.lstat(source))
@@ -131,7 +173,7 @@ local function upload(params)
         elseif data:sub(1, 3) == "\255\216\255" then ext = "jpg"
         elseif data:sub(1, 6) == "GIF87a" or data:sub(1, 6) == "GIF89a" then ext = "gif" end
         assert(ext, "Expected JPEG, PNG, APNG or GIF data")
-        local path = "/upload/glinjector-" .. params.prefix .. "." .. ext
+        local path = "/upload/glinjector-" .. prefix .. "." .. ext
         replace("/www" .. path, data)
         os.remove(source)
         return {path = path .. "?v=" .. os.time()}
@@ -141,5 +183,6 @@ end
 return {
     get_config = function() return {json = uci.cursor():get("glinjector", "config", "json") or "{}"} end,
     set_config = save,
+    prepare_upload = prepare_upload,
     upload_image = upload
 }

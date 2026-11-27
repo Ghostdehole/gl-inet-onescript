@@ -60,12 +60,16 @@ def fixed_core(data):
     text = data.decode()
     changes = [
         ('x=e=>fetch(w+"?luci_username="+encodeURIComponent(b.vm.form.username)+"&luci_password="+encodeURIComponent(b.vm.form.password)).then(i=>e&&e(i))',
-         'x=()=>{let target=new URL("/cgi-bin/luci/",location.origin);target.port=target.protocol==="https:"?"8443":"8080";location.assign(target.href)}'),
+         'nativeLuci=path=>{let target=new URL(path,location.origin);target.port=target.protocol==="https:"?"8443":"8080";return target.href},x=()=>location.assign(nativeLuci("/cgi-bin/luci/"))'),
         ('let i=e.login;e.login=n=>{i.call(e,n),x()},b={vm:e,method:e.login}', 'b={vm:e}'),
         ('o.onclick=l=>{setTimeout(g=>n.login=e.glLogin.method,1e3),n.login=g=>x(r=>{n.isLoading=!1,r.status==200?location.href=w+"/":(n.$message.closeAll(),n.$message.error(n.$t("login.err_msg")))}),n.handleLogin()}',
          'o.onclick=l=>{l.preventDefault();x()}'),
         ('{name:"Auto refresh LuCI cookies",condition:()=>!location.hash.match("login"),delayCondition:()=>document.querySelector(".home-wrapper"),complete:()=>_,process(){_=setInterval(()=>fetch(w+"/"),1e5)}},', ''),
         ('r.innerHTML=g,document.body.append(r)', 'r.textContent=g,document.body.append(r)'),
+        ('let s=l(r.link,r.icon);e.switchElm.prepend(s)',
+         'let native=r.link==="/cgi-bin/luci"||r.link.startsWith("/cgi-bin/luci/"),s=l(native?nativeLuci(r.link):r.link,r.icon);if(native){s.target="_blank";s.rel="noopener noreferrer";e.switchElm.prepend(s);h.bind(s,r.name);continue}e.switchElm.prepend(s)'),
+        ('n.onload=()=>f("",\'[href="/cgi-bin/luci/admin/logout"]{display:none !important}\',n.contentDocument),n.onload(),',
+         ''),
         ('d.href=r,d.innerHTML=\'<span class="gli-btn-icon \'+s+\'">\',d',
          'd.href=r;let icon=document.createElement("span");icon.className="gli-btn-icon "+s;d.appendChild(icon);return d'),
     ]
@@ -82,6 +86,25 @@ def fixed_core(data):
     return text.encode()
 
 
+def fixed_view(data):
+    text = gzip.decompress(data).decode()
+    changes = [
+        ("on:{click:function(n){t.uploadDialog=!0}}", 'on:{click:async function(){try{let slot=await t.rpc("prepare_upload",{prefix:t.imgPrefix});t.uploadPath=slot.path;t.uploadId=slot.id;t.uploadDialog=!0}catch(err){t.$message.error("Cannot prepare image upload")}}}'),
+        ('path:"/tmp/glinjector_upload"', "path:t.uploadPath"),
+        ("wallpapers:Lt,uploadDialog:!1", 'wallpapers:Lt,uploadDialog:!1,uploadPath:"",uploadId:""'),
+        ('this.rpc("upload_image",{prefix:this.imgPrefix,ext:t.replace(/^.+?\\./,"")})',
+         'this.rpc("upload_image",{prefix:this.imgPrefix,id:this.uploadId})'),
+    ]
+    for before, after in changes:
+        if text.count(before) != 1:
+            raise RuntimeError("Unexpected upstream upload view")
+        text = text.replace(before, after)
+    output = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
+        compressed.write(text.encode())
+    return output.getvalue()
+
+
 def prepare(root, inputs):
     with tarfile.open(fileobj=io.BytesIO(source(IPK, inputs))) as outer:
         with tarfile.open(fileobj=outer.extractfile("./data.tar.gz")) as inner:
@@ -92,6 +115,12 @@ def prepare(root, inputs):
                 data = inner.extractfile(member).read()
                 if name == "etc/glinjector/core.js":
                     data = fixed_core(data)
+                elif name == "www/views/gl-sdk4-ui-glinjector.common.js.gz":
+                    data = fixed_view(data)
+                elif name == "usr/share/gl-upload.d/glinjector":
+                    data = b"".join(
+                        ("/var/run/glinjector_" + slot + "_%d+_%d+%.upload$\n").encode()
+                        for slot in ("bg_login", "bg_home"))
                 elif name == "lib/upgrade/keep.d/glinjector":
                     data = b"".join(
                         ("/www/upload/glinjector-" + slot + "." + ext + "\n").encode()
