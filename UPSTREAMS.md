@@ -32,7 +32,7 @@
 ## Gitea 实际分发仓库
 
 原作者在 Gitea 发布交互菜单、OP25 脚本及若干早期二进制包。同步时的 `main` 为 `ff7ddd1e4059506e42679722e7d9d8b886ea593a`。
-[分发仓库固定版本](https://cafe.cpolar.cn/wkdaily/gl/src/commit/ff7ddd1e4059506e42679722e7d9d8b886ea593a)
+[分发仓库固定版本](https://cafe.cpolar.cn/wkdaily/gl/src/commit/ff7ddd1e4059506e42679722e7d9d8b886ea593a) · [主 fork 中保留完整原始历史的上游分支](https://github.com/Ghostdehole/gl-inet-onescript/tree/upstream/gitea-main)
 
 ## 本机型安装时的实际来源
 

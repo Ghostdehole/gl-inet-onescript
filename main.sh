@@ -46,7 +46,7 @@ fetch() {
     curl -q -fLsS --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 2 "$1" -o "$2"
 }
 if [ "$mode" = legacy ]; then
-    fetch "https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript-distribution/$upstream/main.sh" "$stage/launcher" ||
+    fetch "https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/$upstream/main.sh" "$stage/launcher" ||
         fetch "https://cafe.cpolar.cn/wkdaily/gl/raw/commit/$upstream/main.sh" "$stage/launcher"
     (cd "$stage" && printf '%s  launcher\n' "$upstream_sha" | sha256sum -c -)
     sh "$stage/launcher"
