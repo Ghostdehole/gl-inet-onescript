@@ -100,6 +100,29 @@ if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
     target /bin/sh /tmp/personal/interfaces-fix/install.sh uninstall
     target /bin/sh /tmp/personal/channel-fix/install.sh uninstall
     cp -R "$root/www/luci-static/resources" "$fixture/www/luci-static/"
+    # Exercise the actual installed footers, including each one's is_login
+    # argument to page_scripts.ut, with the firmware's own template engine.
+    for part in footer footer_login; do
+        output=argon-menu.html
+        if [[ $part == footer_login ]]; then output=argon-login.html; fi
+        target /usr/bin/ucode -e '
+            const prefix = "/usr/share/ucode/luci/template/";
+            const options = { raw_mode: false };
+            const scope = {
+                theme: "argon", ctx: { path: ["admin","quickstart"] },
+                version: { luciname:"LuCI", luciversion:"fixture", distname:"OpenWrt",
+                    distversion:"fixture", distrevision:"1", disturl:"/" },
+                entityencode: s => s,
+                include: (name, args) => {
+                    assert(name == "themes/argon/page_scripts");
+                    const child = loadfile(prefix + name + ".ut", options);
+                    print(render(call, child, null, { ctx: {path:["admin","quickstart"]}, is_login:args.is_login }));
+                }
+            };
+            const parent = loadfile(prefix + "themes/argon/" + ARGV[0] + ".ut", options);
+            print(render(call, parent, null, scope));
+        ' "$part" > "$fixture/$output"
+    done
     cp "$root/www/luci-static/bootstrap/cascade.css" "$fixture/www/luci-static/bootstrap/"
     target /bin/sh /tmp/personal/interfaces-fix/install.sh install
     install -m 0644 "$root/www/luci-static/resources/view/network/interfaces.js" "$fixture/patched.js"

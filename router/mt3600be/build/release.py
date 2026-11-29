@@ -8,7 +8,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.2.1.tar.gz"
+ARCHIVE = "mt3600be-op25-1.2.2.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):
@@ -31,6 +31,8 @@ def build(output):
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as archive:
             for name, mode in (("install.sh", 0o755), ("README.md", 0o644),
                                ("quickstart-fix/install.sh", 0o755), ("quickstart-fix/curl", 0o755),
+                               ("quickstart-menu-fix/install.sh", 0o755),
+                               ("quickstart-menu-fix/sidebar.js", 0o644),
                                ("view-cache-fix/install.sh", 0o755), ("view-cache-fix/view.ut", 0o644)):
                 add_file(archive, name, (ROOT / name).read_text("utf-8").encode(), mode)
             for directory in ("interfaces-fix", "channel-fix", "firewall-view-fix"):

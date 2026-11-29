@@ -113,6 +113,32 @@ transactions=$(target /bin/cat /tmp/personal-ci/add-calls)
 for action in glinjector argon istore quickstart passwall2 all; do run_component "$action"; done
 [[ "$(target /bin/cat /tmp/personal-ci/add-calls)" == "$transactions" ]]
 
+# Build the same menu before and after the backend starts, using LuCI's real
+# Lua route loader. Keep the generated tree across the simulated transition.
+menu_patch=/tmp/personal/quickstart-menu-fix/install.sh
+controller=/usr/lib/lua/luci/controller/quickstart.lua
+dispatcher=/usr/lib/lua/luci/dispatcher.lua
+footer=/usr/share/ucode/luci/template/themes/argon/footer.ut
+login_footer=/usr/share/ucode/luci/template/themes/argon/footer_login.ut
+page_scripts=/usr/share/ucode/luci/template/themes/argon/page_scripts.ut
+renderer=/www/luci-static/resources/menu-argon.js
+sidebar=/www/luci-static/resources/mt3600be-quickstart-menu-v1.js
+menu_test="$(dirname "$0")/quickstart-menu.lua"
+target /bin/sh "$menu_patch" uninstall
+before_menu=$(target sha256sum "$controller" "$page_scripts")
+theme_files=$(target sha256sum "$footer" "$login_footer" "$renderer")
+target /usr/bin/lua5.1 - original "$controller" "$dispatcher" < "$menu_test"
+target /bin/sh "$menu_patch" install
+target /bin/sh "$menu_patch" install
+target /bin/sh "$menu_patch" check
+[[ "$(target sha256sum "$footer" "$login_footer" "$renderer")" == "$theme_files" ]]
+target /usr/bin/lua5.1 - patched "$controller" "$dispatcher" < "$menu_test"
+target /bin/sh /usr/libexec/mt3600be-quickstart-menu/install.sh uninstall
+[[ "$(target sha256sum "$controller" "$page_scripts")" == "$before_menu" ]]
+[[ "$(target sha256sum "$footer" "$login_footer" "$renderer")" == "$theme_files" ]]
+target /bin/sh -c 'test ! -e "$1"' sh "$sidebar"
+target /bin/sh "$menu_patch" install
+
 # Apply via the installed adapter using the firmware's real Lua/UCI/nixio
 # libraries. No HTTP listener or procd service is started.
 target /usr/bin/lua5.1 - <<'LUA'

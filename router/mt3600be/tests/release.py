@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as directory:
     test(True,"passwall2")
     test(True,"all")
     test(True, "luci-fixes")
-    for patch in ("interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix"):
+    for patch in ("interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix", "quickstart-menu-fix"):
         test(True, patch)
         test(True, "uninstall-" + patch)
     test(False,"legacy")

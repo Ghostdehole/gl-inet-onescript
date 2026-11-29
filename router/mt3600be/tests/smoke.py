@@ -19,15 +19,16 @@ with tempfile.TemporaryDirectory() as folder:
         path.chmod(0o755)
         return path
 
-    for prefix in ["/proc/gl-hw-info", "/tmp/sysinfo", "/etc/", "/lib/apk", "/rom/www", "/www/", "/tmp/gl-mt3600be."]:
+    for prefix in ["/proc/gl-hw-info", "/tmp/sysinfo", "/etc/", "/lib/apk", "/rom/www", "/www/", "/tmp/gl-mt3600be.", "/usr/lib/lua/luci/controller/"]:
         script = script.replace(prefix, "./sandbox" + prefix)
     # /rom/www and /www/ overlap during replacement.
     script = script.replace("./sandbox/rom./sandbox/www/", "./sandbox/rom/www/")
     write("install.sh", script)
     write("quickstart-fix/install.sh", '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE/quickstart-fix-calls"\n')
     write("quickstart-fix/curl", "#!/bin/sh\nexit 0\n")
+    write("quickstart-menu-fix/sidebar.js", "// fixture\n")
     view_patches = ("interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix")
-    for patch in view_patches:
+    for patch in (*view_patches, "quickstart-menu-fix"):
         write(patch + "/install.sh", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE/' + patch + '-calls"\n')
     model = write("sandbox/tmp/sysinfo/board_name", "glinet,gl-mt3600be\n")
     write("sandbox/etc/glversion", "4.11.0\n")
@@ -126,7 +127,17 @@ esac
     db.write_bytes(b"P:libc\nA:aarch64_cortex-a53\n")
     arch.write_bytes(original_arch)
     seq = run(["all"])
+    menu_calls = root / "quickstart-menu-fix-calls"
+    assert menu_calls.read_text().splitlines()[-1] == "install"
+    menu_calls.write_bytes(b"")
     assert " add " not in run(["luci-fixes"])
+    assert not menu_calls.read_bytes()
+    write("sandbox/usr/lib/lua/luci/controller/quickstart.lua", "fixture\n")
+    assert " add " not in run(["luci-fixes"])
+    assert menu_calls.read_text().splitlines() == ["install"]
+    for action, operation in [("quickstart-menu-fix", "install"), ("uninstall-quickstart-menu-fix", "uninstall")]:
+        assert " add " not in run([action])
+        assert menu_calls.read_text().splitlines()[-1] == operation
     for patch in view_patches:
         calls = root / (patch + "-calls")
         assert calls.read_text().splitlines()[-1] == "install"

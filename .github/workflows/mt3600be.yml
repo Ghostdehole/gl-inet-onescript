@@ -51,7 +51,7 @@ jobs:
         run: command -v unsquashfs || { sudo apt-get -qq update && sudo apt-get -qq install squashfs-tools; }
       - name: Read the verified GL firmware on an ARM64 runner
         run: sudo env GITHUB_ACTIONS=true LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
-      - name: Verify interfaces, WAN saving, channels and cached LuCI modules in Chromium
+      - name: Verify interfaces, WAN saving, channels, cached LuCI modules and QuickStart navigation in Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/luci-browser" --no-audit --no-fund --ignore-scripts playwright@1.62.1
           "$RUNNER_TEMP/luci-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
@@ -61,3 +61,8 @@ jobs:
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/channel-patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/view-cache-fix/browser-test.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www"
+          NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/quickstart-sidebar.cjs \
+            "$RUNNER_TEMP/luci-ui-fixture/www" \
+            "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/menu-argon.js" \
+            "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/mt3600be-quickstart-menu-v1.js" \
+            "$RUNNER_TEMP/luci-ui-fixture/argon-menu.html" "$RUNNER_TEMP/luci-ui-fixture/argon-login.html"

@@ -2,9 +2,9 @@
 # Download and verify the pinned release for this device.
 set -eu
 umask 077
-release=mt3600be-op25-v1.2.1
-archive=mt3600be-op25-1.2.1.tar.gz
-archive_sha=c7eac9e8a349238045f877f14d02d1925ff3a0db93a404a7584ba8c9e82ac484
+release=mt3600be-op25-v1.2.2
+archive=mt3600be-op25-1.2.2.tar.gz
+archive_sha=cb036a1f0bba02e9907bb132e4b49310a5146e6261290bc38fa3c347b432257f
 upstream=ff7ddd1e4059506e42679722e7d9d8b886ea593a
 upstream_sha=b62f28f137586bb20cf1066a20d83dddf8256047257fd273b5ee3f8b215911be
 repo=https://github.com/Ghostdehole/gl-inet-onescript
@@ -12,8 +12,8 @@ mode=${1:-menu}
 die() { printf '%s\n' "$*" >&2; exit 1; }
 [ "$#" -le 1 ] || die '用法：sh main.sh [check|all|luci-fixes|组件名|uninstall-页面补丁名|legacy]'
 case "$mode" in
-    menu|check|argon|glinjector|istore|quickstart|passwall2|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|all|legacy) ;;
-    uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix) ;;
+    menu|check|argon|glinjector|istore|quickstart|quickstart-menu-fix|passwall2|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|all|legacy) ;;
+    uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
     *) die '未知选项。' ;;
 esac
 

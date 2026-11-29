@@ -30,6 +30,7 @@ GL-MT3600BE · OpenWrt 25
 10 luci-fixes      只安装适配版 LuCI 页面及资源缓存修复
    firewall-view-fix   防火墙状态页识别原厂 MAC 黑名单规则
    view-cache-fix      更新 LuCI 页面脚本的缓存标识
+   quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
    uninstall-补丁名    单独卸载相应补丁
 0  quit         退出
 请先在 GL 原厂管理界面的“系统 → 高级设置”启用 LuCI（单装 GL 面板助手可跳过）。
@@ -67,7 +68,7 @@ status() {
     for pkg in luci-theme-argon luci-app-store luci-app-quickstart quickstart glinjector luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box; do
         if apk info -e "$pkg" >/dev/null 2>&1; then apk list --installed "$pkg"; else printf '%s 尚未安装\n' "$pkg"; fi
     done
-    for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
+    for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix quickstart-menu-fix; do
         if [ -f "$base/$patch/install.sh" ]; then
             sh "$base/$patch/install.sh" status || :
         fi
@@ -244,6 +245,7 @@ install_store_packages() {
 install_quickstart() {
     install_store_packages quickstart luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart
     sh "$base/quickstart-fix/install.sh" install
+    install_supported_view quickstart-menu-fix
 }
 
 passwall_apk() {
@@ -350,8 +352,8 @@ case "$action" in
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
     8) action=interfaces-fix ;; 9) action=channel-fix ;; 10) action=luci-fixes ;;
-    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix) ;;
-    uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix) ;;
+    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix) ;;
+    uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
 target
@@ -362,11 +364,14 @@ case "$action" in
         for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
             sh "$base/$patch/install.sh" install
         done
+        if [ -f /usr/lib/lua/luci/controller/quickstart.lua ]; then
+            install_supported_view quickstart-menu-fix
+        fi
         exit 0 ;;
     interfaces-fix|channel-fix|firewall-view-fix)
         sh "$base/$action/install.sh" install
         exec sh "$base/view-cache-fix/install.sh" install ;;
-    view-cache-fix) exec sh "$base/$action/install.sh" install ;;
+    view-cache-fix|quickstart-menu-fix) exec sh "$base/$action/install.sh" install ;;
     uninstall-*) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
 esac
 case "$action" in
@@ -374,8 +379,9 @@ case "$action" in
         die '本版 PassWall2 签名源仅适配 OpenWrt 25.12。';;
 esac
 case "$action" in
-    all|quickstart) [ -f "$base/quickstart-fix/install.sh" ] && [ -f "$base/quickstart-fix/curl" ] ||
-        die '缺少 QuickStart 软件源探测修复，请完整解压同一版本的发行包。';;
+    all|quickstart) [ -f "$base/quickstart-fix/install.sh" ] && [ -f "$base/quickstart-fix/curl" ] &&
+        [ -f "$base/quickstart-menu-fix/install.sh" ] && [ -f "$base/quickstart-menu-fix/sidebar.js" ] ||
+        die '缺少 QuickStart 补丁文件，请完整解压同一版本的发行包。';;
 esac
 [ "$(id -u)" = 0 ] || die '请在路由器的 root 终端安装。'
 pending=$(uci changes) || die '无法检查待提交的 UCI 设置。'
@@ -423,7 +429,11 @@ case "$action" in
         for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
             install_supported_view "$patch"
         done ;;
-    argon) install_argon ;;
+    argon)
+        install_argon
+        if [ -f /usr/libexec/mt3600be-quickstart-menu/install.sh ] && [ -f /usr/lib/lua/luci/controller/quickstart.lua ]; then
+            install_supported_view quickstart-menu-fix
+        fi ;;
     istore) install_store_packages istore luci-app-store ;;
     quickstart) install_quickstart ;;
     glinjector) install_injector ;;
