@@ -7,12 +7,15 @@
 | 命令 | 用途 |
 | --- | --- |
 | `check` | 只读检查机型、GL 版本、APK 架构、LuCI 和组件状态。 |
+| `interfaces-fix` | 打开 LuCI「网络 → 接口」时保留两项原厂蜂窝 IPv6 绑定，状态以只读方式显示。 |
+| `channel-fix` | 在「状态 → 信道分析」显示本机无线接口、频率和信道。手动点击「重新扫描」才查询附近网络。 |
+| `uninstall-interfaces-fix`、`uninstall-channel-fix` | 分别恢复相应的原厂 LuCI 页面。 |
 | `glinjector` | 美化 GL 原厂管理页面。安装后在「系统 → 个性化」应用配置。LuCI 快捷入口使用 LuCI 自己的登录流程。 |
 | `argon` | 在 LuCI 安装 Argon 3.2.0、同版设置兼容包和简体中文。 |
 | `istore` | 从签名源安装 iStore 应用商店。 |
 | `quickstart` | 安装 QuickStart 首页和网络向导，并修正 GL 软件源检测。保留首页的网络和磁盘卡片以及已有布局设置。 |
 | `passwall2` | 安装 PassWall2、简体中文和 sing-box。首次安装后可在 LuCI → 服务 → PassWall2 添加自己的节点。透明代理初始关闭。 |
-| `all` | 安装 GlInjector、Argon、iStore、QuickStart，以及 PassWall2 + sing-box。已有 v1.0.0 的用户可直接运行这一项升级。 |
+| `all` | 安装 GlInjector、Argon、iStore、QuickStart、PassWall2 + sing-box，并为已验证版本的 LuCI 安装两项页面补丁。已装 v1.1.0 时可只运行两个页面补丁。 |
 
 使用 LuCI 的选项需要先通过 GL 原厂后台的「系统 → 高级设置」启用 LuCI。单独使用 GlInjector 可以跳过这一步。已有其他版本 GlInjector 的设备会得到版本冲突提示。
 
@@ -20,17 +23,30 @@
 
 ## 从电脑传入发行包
 
-1. 在电脑上下载 `mt3600be-op25-1.1.0.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.1.0.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
+1. 在电脑上下载 `mt3600be-op25-1.2.0.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.2.0.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
 2. 在路由器的 SSH 终端依次执行以下命令。选择安装操作需要 root。
 
 ```sh
 cd /tmp
-tar -xzf mt3600be-op25-1.1.0.tar.gz
+tar -xzf mt3600be-op25-1.2.0.tar.gz
 sh mt3600be/install.sh check
 sh mt3600be/install.sh
 ```
 
-[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.1.0)
+[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.2.0)
+
+## 接口与信道页面
+
+这两项适配按 GL-MT3600BE build 1204 和各自原厂页面的 SHA-256 匹配。可以独立安装或卸载，刷新时使用 Ctrl+F5。安装器在替换前保存原厂页面，单独恢复无需联网。
+
+```sh
+sh /usr/libexec/mt3600be-interfaces/install.sh uninstall
+sh /usr/libexec/mt3600be-channel/install.sh uninstall
+```
+
+在「网络 → 接口」中，原厂两个蜂窝 DHCPv6 接口以只读方式显示。识别条件包括具体接口名称、指向相应父接口的 `ifname` 和缺省的 `device`。普通接口和旧网桥沿用 LuCI 的迁移判断。
+
+在「状态 → 信道分析」中，本机信道来自 `iwinfo info`，驱动支持的频率来自 `freqlist`。两个主无线接口为 `ra0` 和 `rai0`。进入页面和切换频段只读本机状态。点击「重新扫描」才会向驱动请求附近网络。
 
 ## 软件来源和实际改动
 

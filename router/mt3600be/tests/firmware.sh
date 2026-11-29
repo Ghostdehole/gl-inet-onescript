@@ -49,3 +49,18 @@ target /usr/bin/lua5.1 /tmp/personal/test-rpc.lua /tmp/personal/rpc.lua
 target /usr/bin/apk add --simulate --no-network --allow-untrusted --repositories-file /dev/null /tmp/personal/assets/glinjector-3.0.7-r9.apk
 bash "$component/tests/firmware-install-test.sh" "$root"
 bash "$component/tests/defaults.sh" "$root"
+
+# Pass only the public LuCI resources to an unprivileged browser on the runner.
+if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
+    fixture=$LUCI_BROWSER_FIXTURE
+    mkdir -m 0755 "$fixture"
+    mkdir -p "$fixture/www/luci-static/bootstrap"
+    target /bin/sh /tmp/personal/interfaces-fix/install.sh uninstall
+    target /bin/sh /tmp/personal/channel-fix/install.sh uninstall
+    cp -R "$root/www/luci-static/resources" "$fixture/www/luci-static/"
+    cp "$root/www/luci-static/bootstrap/cascade.css" "$fixture/www/luci-static/bootstrap/"
+    target /bin/sh /tmp/personal/interfaces-fix/install.sh install
+    install -m 0644 "$root/www/luci-static/resources/view/network/interfaces.js" "$fixture/patched.js"
+    target /bin/sh /tmp/personal/channel-fix/install.sh install
+    install -m 0644 "$root/www/luci-static/resources/view/status/channel_analysis.js" "$fixture/channel-patched.js"
+fi

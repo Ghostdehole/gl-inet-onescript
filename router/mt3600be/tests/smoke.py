@@ -26,6 +26,8 @@ with tempfile.TemporaryDirectory() as folder:
     write("install.sh", script)
     write("quickstart-fix/install.sh", '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE/quickstart-fix-calls"\n')
     write("quickstart-fix/curl", "#!/bin/sh\nexit 0\n")
+    for patch in ("interfaces-fix", "channel-fix"):
+        write(patch + "/install.sh", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE/' + patch + '-calls"\n')
     model = write("sandbox/tmp/sysinfo/board_name", "glinet,gl-mt3600be\n")
     write("sandbox/etc/glversion", "4.11.0\n")
     write("sandbox/etc/openwrt_release", "DISTRIB_RELEASE='25.12-SNAPSHOT'\n")
@@ -123,6 +125,11 @@ esac
     db.write_bytes(b"P:libc\nA:aarch64_cortex-a53\n")
     arch.write_bytes(original_arch)
     seq = run(["all"])
+    for patch in ("interfaces-fix", "channel-fix"):
+        calls = root / (patch + "-calls")
+        assert calls.read_text().splitlines()[-1] == "install"
+        assert " add " not in run(["uninstall-" + patch])
+        assert calls.read_text().splitlines()[-1] == "uninstall"
     assert "--repository https://istore.istoreos.com/repo-apk/all/nas_luci/packages.adb" in seq
     assert "luci-app-passwall2@passwall" in seq and "sing-box@passwall" in seq
     assert seq.count(" add ") == 10

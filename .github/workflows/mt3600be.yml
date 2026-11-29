@@ -48,4 +48,12 @@ jobs:
       - name: Install SquashFS reader
         run: command -v unsquashfs || { sudo apt-get -qq update && sudo apt-get -qq install squashfs-tools; }
       - name: Read the verified GL firmware on an ARM64 runner
-        run: sudo env GITHUB_ACTIONS=true bash router/mt3600be/tests/firmware.sh
+        run: sudo env GITHUB_ACTIONS=true LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
+      - name: Verify interfaces, WAN saving and channel analysis in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/luci-browser" --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          "$RUNNER_TEMP/luci-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/interfaces-browser.cjs \
+            "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
+          NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \
+            "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/channel-patched.js"

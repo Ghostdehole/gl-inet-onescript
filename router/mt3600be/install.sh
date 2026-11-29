@@ -25,6 +25,9 @@ GL-MT3600BE · OpenWrt 25
 5  glinjector   原厂 GL 面板的个性化助手
 6  check        只读检查型号、系统、LuCI 和已安装组件
 7  passwall2    PassWall2、中文界面、sing-box 和地理规则库
+8  interfaces-fix  LuCI 接口页保留原厂蜂窝 IPv6 绑定
+9  channel-fix     LuCI 信道分析适配原厂无线接口
+   uninstall-interfaces-fix / uninstall-channel-fix  单独卸载相应页面补丁
 0  quit         退出
 请先在 GL 原厂管理界面的“系统 → 高级设置”启用 LuCI（单装 GL 面板助手可跳过）。
 QuickStart 会启动后台服务，监听网络事件。已有校园网认证时，安装后保留现行 WAN 设置即可。
@@ -60,6 +63,11 @@ status() {
     if luci_ready; then echo 'LuCI 已初始化并启用'; else echo 'LuCI 尚未在 GL 管理界面启用'; fi
     for pkg in luci-theme-argon luci-app-store luci-app-quickstart quickstart glinjector luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box; do
         if apk info -e "$pkg" >/dev/null 2>&1; then apk list --installed "$pkg"; else printf '%s 尚未安装\n' "$pkg"; fi
+    done
+    for patch in interfaces-fix channel-fix; do
+        if [ -f "$base/$patch/install.sh" ]; then
+            sh "$base/$patch/install.sh" status || :
+        fi
     done
     if [ -f /etc/config/passwall2 ]; then
         printf 'PassWall2 总开关=%s，SOCKS=%s，ACL=%s\n' \
@@ -318,7 +326,14 @@ PEM
     echo 'PassWall2、中文界面和 sing-box 已安装。'
 }
 
-[ "$#" -le 1 ] || die '用法：sh install.sh [all|argon|istore|quickstart|glinjector|passwall2|check]'
+install_supported_view() {
+    local rc
+    if sh "$base/$1/install.sh" install; then return 0; else rc=$?; fi
+    [ "$rc" = 3 ] || return "$rc"
+    printf '%s：当前页面版本不在适配范围，已跳过。\n' "$1"
+}
+
+[ "$#" -le 1 ] || die '用法见 sh install.sh --help'
 action=${1:-menu}
 if [ "$action" = menu ]; then
     menu
@@ -331,12 +346,17 @@ case "$action" in
     -h|--help) menu; exit 0 ;;
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
-    all|argon|istore|quickstart|glinjector|passwall2|check) ;;
+    8) action=interfaces-fix ;; 9) action=channel-fix ;;
+    all|argon|istore|quickstart|glinjector|passwall2|check|interfaces-fix|channel-fix|uninstall-interfaces-fix|uninstall-channel-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
 target
 command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
+case "$action" in
+    interfaces-fix|channel-fix) exec sh "$base/$action/install.sh" install ;;
+    uninstall-interfaces-fix|uninstall-channel-fix) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
+esac
 case "$action" in
     all|passwall2) grep -Eq "^DISTRIB_RELEASE=['\"]?25\.12([.'\"-]|$)" /etc/openwrt_release ||
         die '本版 PassWall2 签名源仅适配 OpenWrt 25.12。';;
@@ -387,7 +407,9 @@ case "$action" in
         install_store_packages istore luci-app-store
         install_quickstart
         install_injector
-        install_passwall ;;
+        install_passwall
+        install_supported_view interfaces-fix
+        install_supported_view channel-fix ;;
     argon) install_argon ;;
     istore) install_store_packages istore luci-app-store ;;
     quickstart) install_quickstart ;;
