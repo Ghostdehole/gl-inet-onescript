@@ -27,11 +27,20 @@ jobs:
         run: sudo python3 router/mt3600be/build/glinjector/verify-install.py
       - name: Exercise installer retries and input validation
         run: python3 router/mt3600be/tests/smoke.py
+      - name: Test QuickStart repository checks against valid and failed indexes
+        run: python3 router/mt3600be/quickstart-fix/test.py
       - name: Recreate the release and verify the downloader
         run: python3 router/mt3600be/tests/release.py
+      - name: Build the downloadable router bundle
+        run: python3 router/mt3600be/build/release.py "$RUNNER_TEMP/mt3600be-release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mt3600be-release
+          path: ${{ runner.temp }}/mt3600be-release/
+          if-no-files-found: error
   firmware:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

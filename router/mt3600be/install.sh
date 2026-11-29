@@ -18,15 +18,17 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 menu() {
     cat <<'MENU'
 GL-MT3600BE · OpenWrt 25
-1  all          安装以下四项，按顺序执行，已有组件可重复检查
+1  all          安装四个界面组件和 PassWall2 + sing-box
 2  argon        LuCI 的 Argon 主题、设置与简体中文
 3  istore       iStore 软件商店
 4  quickstart   LuCI 的 iStoreOS 首页与网络向导（含 iStore 依赖）
 5  glinjector   原厂 GL 面板的个性化助手
 6  check        只读检查型号、系统、LuCI 和已安装组件
+7  passwall2    PassWall2、中文界面、sing-box 和地理规则库
 0  quit         退出
 请先在 GL 原厂管理界面的“系统 → 高级设置”启用 LuCI（单装 GL 面板助手可跳过）。
 QuickStart 会启动后台服务，监听网络事件。已有校园网认证时，安装后保留现行 WAN 设置即可。
+PassWall2 全新安装后代理保持关闭；已有的节点、开关和 DNS 设置由原配置管理。
 软件包可重新加载自己的服务；本安装器不重启路由器。
 MENU
 }
@@ -56,9 +58,15 @@ luci_ready() {
 status() {
     printf '设备 GL-MT3600BE，GL 固件 %s，APK 主架构 %s\n' "$(cat /etc/glversion)" "$(sed -n '1p' /etc/apk/arch)"
     if luci_ready; then echo 'LuCI 已初始化并启用'; else echo 'LuCI 尚未在 GL 管理界面启用'; fi
-    for pkg in luci-theme-argon luci-app-store luci-app-quickstart glinjector; do
+    for pkg in luci-theme-argon luci-app-store luci-app-quickstart quickstart glinjector luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box; do
         if apk info -e "$pkg" >/dev/null 2>&1; then apk list --installed "$pkg"; else printf '%s 尚未安装\n' "$pkg"; fi
     done
+    if [ -f /etc/config/passwall2 ]; then
+        printf 'PassWall2 总开关=%s，SOCKS=%s，ACL=%s\n' \
+            "$(uci -q get 'passwall2.@global[0].enabled' || echo unspecified)" \
+            "$(uci -q get 'passwall2.@global[0].socks_enabled' || echo unspecified)" \
+            "$(uci -q get 'passwall2.@global[0].acl_enable' || echo unspecified)"
+    fi
 }
 
 # Copy selected release files before verification. APK never reads a mutable shared upload afterwards.
@@ -91,8 +99,32 @@ check_injector() {
 
 stock_apk() { apk --repositories-file "$stock_feeds" "$@"; }
 
-# --allow-untrusted is limited to the files from the checked release. No cached or online feed participates.
-local_apk() { apk --no-network --no-cache --repositories-file /dev/null --allow-untrusted "$@"; }
+# apk 3 checks that every tag in world has a loaded index, even for an offline
+# add of an unrelated package. The private empty index satisfies that check
+# without allowing the unsigned local install to select any other packages.
+prepare_tagged_world() {
+    local tags file
+    local_repos=/dev/null
+    [ -s /etc/apk/world ] || return 0
+    tags=$(sed -n 's/^[^@[:space:]]*@\([[:alnum:]_+.-]*\).*/@\1/p' /etc/apk/world | sort -u)
+    [ -n "$tags" ] || return 0
+    : > "$work/APKINDEX"
+    tar -czf "$work/APKINDEX.tar.gz" -C "$work" APKINDEX
+    local_repos="$work/local.list"
+    printf '%s\n' "$tags" | awk -v idx="$work/APKINDEX.tar.gz" '{print $1, idx}' > "$local_repos"
+
+    # Only tagged entries accompany the vendor feeds for signed transactions.
+    cat "$stock_feeds" > "$work/stock-with-tags.list"
+    printf '\n' >> "$work/stock-with-tags.list"
+    for file in /etc/apk/repositories /etc/apk/repositories.d/*.list; do
+        [ -f "$file" ] && [ "$file" != "$stock_feeds" ] || continue
+        awk '$1 ~ /^@[[:alnum:]_+.-]+$/ {print}' "$file" >> "$work/stock-with-tags.list"
+    done
+    stock_feeds="$work/stock-with-tags.list"
+}
+
+# No cached or online feed participates in the digest-checked local installation.
+local_apk() { apk --no-network --no-cache --repositories-file "$local_repos" --allow-untrusted "$@"; }
 
 install_local() {
     local group=$1 dependencies=$2 pkg missing=''
@@ -144,7 +176,7 @@ prepare_store_keys() {
     local key
     mkdir -p "$work/keys" "$work/cache"
     [ -s "$stock_feeds" ] || die '找不到 GL 固件的 APK 源清单。'
-    for key in /etc/apk/keys/*.pem; do [ ! -f "$key" ] || cp "$key" "$work/keys/"; done
+    for key in /etc/apk/keys/*.pem /etc/apk/keys/*.pub; do [ ! -f "$key" ] || cp "$key" "$work/keys/"; done
     cat > "$work/keys/istore.pem" <<'PEM'
 -----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEybK5eaXsrK06Thc1dbA3FC45Tlp8
@@ -198,7 +230,95 @@ install_store_packages() {
     printf '%s 已安装。\n' "$group"
 }
 
-[ "$#" -le 1 ] || die '用法：sh install.sh [all|argon|istore|quickstart|glinjector|check]'
+install_quickstart() {
+    install_store_packages quickstart luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart
+    sh "$base/quickstart-fix/install.sh" install
+}
+
+passwall_apk() {
+    LC_ALL=C apk --timeout 30 --keys-dir "$work/pw-keys" --repositories-file "$work/pw-repos.list" "$@"
+}
+
+check_feed_file() {
+    if [ -e "$2" ] || [ -L "$2" ]; then
+        [ -f "$2" ] && [ ! -L "$2" ] && cmp -s "$1" "$2" ||
+            die "$2 已存在不同内容，请核对后重试。"
+    fi
+}
+
+# Publish fully written files on the same filesystem. A different pre-existing
+# or concurrently created key/feed belongs to its administrator.
+add_feed_file() {
+    local source=$1 target=$2 tmp
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        tmp=$(mktemp "${target%/*}/.mt3600be-pw.XXXXXXXX")
+        if ! cat "$source" > "$tmp" || ! chmod 644 "$tmp"; then
+            rm -f "$tmp"; die "无法准备 $target。"
+        fi
+        ln "$tmp" "$target" 2>/dev/null || :
+        rm -f "$tmp"
+    fi
+    [ -f "$target" ] || die "无法创建 $target。"
+    check_feed_file "$source" "$target"
+}
+
+install_passwall() {
+    local key=/etc/apk/keys/passwall.pub feed=/etc/apk/repositories.d/passwall2.list
+    local url pk fresh=0 enabled opt
+    mkdir -p "$work/pw-keys"
+    # Official openwrt-passwall-build/files/apk.pub, verified in the tested release.
+    cat > "$work/pw-keys/passwall.pub" <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOmXHYLJGWFQCtbWqDqlxMvcAvkZZ
+Owy7UzzBIOxrGSAiu1blMeX96Q55Q9PH5GyjPwYiT4nrrwRgIttggGK62w==
+-----END PUBLIC KEY-----
+PEM
+    (cd "$work/pw-keys" && printf '%s  passwall.pub\n' '52802b143489214e13b78f96599a147a638205cc22d9dd6d71229504e38ddc00' | sha256sum -c -) ||
+        die 'PassWall 公钥摘要不符。'
+    url=https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-25.12/aarch64_cortex-a53
+    printf '@passwall %s/passwall_packages/packages.adb\n@passwall %s/passwall2/packages.adb\n' "$url" "$url" > "$work/pw-feed.list"
+    check_feed_file "$work/pw-keys/passwall.pub" "$key"
+    check_feed_file "$work/pw-feed.list" "$feed"
+    if [ -f "$key" ] && [ -f "$feed" ] &&
+        apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box v2ray-geoip v2ray-geosite >/dev/null 2>&1; then
+        echo 'PassWall2、中文界面、sing-box、规则库和签名源已安装。'; return 0
+    fi
+    if [ ! -e /etc/config/passwall2 ] && ! apk info -e luci-app-passwall2 >/dev/null 2>&1; then fresh=1; fi
+    for pk in /etc/apk/keys/*; do
+        [ -f "$pk" ] && [ "$pk" != "$key" ] || continue
+        cp "$pk" "$work/pw-keys/"
+    done
+    cat "$stock_feeds" > "$work/pw-repos.list"
+    printf '\n' >> "$work/pw-repos.list"
+    cat "$work/pw-feed.list" >> "$work/pw-repos.list"
+    passwall_apk update || die 'PassWall2 或所需 GL 签名索引更新失败。'
+    set -- luci-app-passwall2@passwall luci-i18n-passwall2-zh-cn@passwall sing-box@passwall v2ray-geoip@passwall v2ray-geosite@passwall
+    passwall_apk add --simulate "$@" > "$work/pw-plan" || die 'PassWall2 依赖求解失败。'
+    cat "$work/pw-plan"
+    # Package versions in the upstream feed change over time. Allow installation
+    # of missing dependencies, never remove/replace installed firmware packages
+    # or obtain a kernel/module from the third-party repository.
+    awk '/^\([[:space:]]*[0-9]+\/[0-9]+\)/ &&
+        ($0 !~ /\) Installing / || $0 ~ /\) Installing (kernel|kmod-[^ ]+)@passwall /) {exit 1}' "$work/pw-plan" ||
+        die '预演需要变更已有软件，或从第三方源安装内核模块，已停止。'
+    add_feed_file "$work/pw-keys/passwall.pub" "$key"
+    add_feed_file "$work/pw-feed.list" "$feed"
+    passwall_apk add "$@" || die 'PassWall2 安装未完成，签名源已保留供重试。'
+    apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box v2ray-geoip v2ray-geosite >/dev/null ||
+        die 'PassWall2 组件安装状态异常。'
+    if [ "$fresh" = 1 ] && [ -f /etc/config/passwall2 ]; then
+        enabled=0
+        for opt in enabled socks_enabled acl_enable; do
+            if [ "$(uci -q get "passwall2.@global[0].$opt")" = 1 ]; then
+                uci set "passwall2.@global[0].$opt=0"; enabled=1
+            fi
+        done
+        if [ "$enabled" = 1 ]; then uci commit passwall2; /etc/init.d/passwall2 stop; fi
+    fi
+    echo 'PassWall2、中文界面和 sing-box 已安装。'
+}
+
+[ "$#" -le 1 ] || die '用法：sh install.sh [all|argon|istore|quickstart|glinjector|passwall2|check]'
 action=${1:-menu}
 if [ "$action" = menu ]; then
     menu
@@ -210,13 +330,21 @@ case "$action" in
     0|q|Q|quit|'') exit 0 ;;
     -h|--help) menu; exit 0 ;;
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
-    5) action=glinjector ;; 6) action=check ;;
-    all|argon|istore|quickstart|glinjector|check) ;;
+    5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
+    all|argon|istore|quickstart|glinjector|passwall2|check) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
 target
 command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
+case "$action" in
+    all|passwall2) grep -Eq "^DISTRIB_RELEASE=['\"]?25\.12([.'\"-]|$)" /etc/openwrt_release ||
+        die '本版 PassWall2 签名源仅适配 OpenWrt 25.12。';;
+esac
+case "$action" in
+    all|quickstart) [ -f "$base/quickstart-fix/install.sh" ] && [ -f "$base/quickstart-fix/curl" ] ||
+        die '缺少 QuickStart 软件源探测修复，请完整解压同一版本的发行包。';;
+esac
 [ "$(id -u)" = 0 ] || die '请在路由器的 root 终端安装。'
 pending=$(uci changes) || die '无法检查待提交的 UCI 设置。'
 [ -z "$pending" ] || die '当前有待提交的 UCI 设置，请先保存或撤销对应的管理页改动，再安装组件。'
@@ -249,17 +377,20 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 exec 9</lib/apk
 flock -n 9 || die '另一个安装器正在运行。请稍后重试。'
+prepare_tagged_world
 case "$action" in all|argon) for file in $(argon_packages); do stage_apk "$file"; done ;; esac
 case "$action" in all|glinjector) stage_apk "glinjector-$injector_version.apk" ;; esac
 case "$action" in
     all)
-        echo '完整安装将配置 Argon、签名 iStore 与 QuickStart，并安装 GL 面板助手。失败后可修复原因并重试。'
+        echo '完整安装将配置 Argon、iStore、QuickStart、GL 面板助手、PassWall2 和 sing-box。'
         install_argon
         install_store_packages istore luci-app-store
-        install_store_packages quickstart luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart
-        install_injector ;;
+        install_quickstart
+        install_injector
+        install_passwall ;;
     argon) install_argon ;;
     istore) install_store_packages istore luci-app-store ;;
-    quickstart) install_store_packages quickstart luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart ;;
+    quickstart) install_quickstart ;;
     glinjector) install_injector ;;
+    passwall2) install_passwall ;;
 esac

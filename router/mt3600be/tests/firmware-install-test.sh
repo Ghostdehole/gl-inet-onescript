@@ -70,6 +70,8 @@ before=$(snapshot)
 run_component glinjector
 target /usr/bin/apk info -e 'glinjector=3.0.7-r9'
 [[ "$(snapshot)" == "$before" ]]
+# Exercise a later, genuine offline local install with @passwall entries in apk world.
+target /usr/bin/apk --no-network del --no-scripts --no-commit-hooks glinjector
 
 # Install exactly the LuCI APKs embedded in the authenticated image, as GL's
 # init_luci.sh does. Mark it initialised without starting rpcd/uhttpd on CI.
@@ -90,11 +92,14 @@ target /bin/sh -c '
 before=$(snapshot)
 webcfg=$(target /bin/sh -c 'uci export uhttpd')
 original_arch=$(target /bin/cat /etc/apk/arch)
-for action in argon istore quickstart; do run_component "$action"; done
+for action in argon istore quickstart passwall2 glinjector; do run_component "$action"; done
 target /bin/sh -c '
     set -eu
     apk info -e luci-theme-argon=3.2.0-r1 luci-app-argon-config=3.2.0-r1 luci-i18n-argon-config-zh-cn=3.2.0-r1 \
-        luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart glinjector=3.0.7-r9
+        luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart glinjector=3.0.7-r9 \
+        luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box
+    /bin/sh /tmp/personal/quickstart-fix/install.sh check
+    sing-box version
     test -s /www/luci-static/resources/view/argon-config.js || test -d /www/luci-static/argon
     test -x /bin/is-opkg
     test -s /etc/glinjector/core.js
@@ -105,7 +110,7 @@ target /bin/sh -c '
 while IFS= read -r arch; do [[ -z "$arch" ]] || target /bin/grep -Fxq "$arch" /etc/apk/arch; done <<<"$original_arch"
 [[ "$(snapshot)" == "$before" && "$(target /bin/sh -c 'uci export uhttpd')" == "$webcfg" ]]
 transactions=$(target /bin/cat /tmp/personal-ci/add-calls)
-for action in glinjector argon istore quickstart all; do run_component "$action"; done
+for action in glinjector argon istore quickstart passwall2 all; do run_component "$action"; done
 [[ "$(target /bin/cat /tmp/personal-ci/add-calls)" == "$transactions" ]]
 
 # Apply via the installed adapter using the firmware's real Lua/UCI/nixio
@@ -139,5 +144,5 @@ assert(result.path:find("/upload/glinjector-bg_home.jpg?v=", 1, true) == 1)
 LUA
 target /bin/busybox cmp /www/upload/bg_example.jpg /www/upload/glinjector-bg_home.jpg
 target /bin/sh -c 'test ! -e "$1"' sh "$upload_path"
-echo 'PASS: signed online feeds, four individual installations, per-component retry and all idempotence, retained firmware settings, real Lua adapter apply.'
+echo 'PASS: signed online feeds, QuickStart feed fix, PassWall2 + sing-box, repeat installation, retained firmware settings, real Lua adapter apply.'
 echo 'The isolated apk shim disabled package and commit hooks. This check covers package resolution, installation, and the explicit UI apply, not live network/service restarts or browser rendering.'

@@ -12,10 +12,13 @@ release = runpy.run_path(str(component/"build/release.py"))
 bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else "/bin/bash"
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
-    release["build"](root)
+    archive = release["build"](root)
+    assert archive.read_bytes() == release["build"](root/"repeat").read_bytes(), "Archive is not reproducible"
     compiled = (repository/"main.sh").read_text("utf-8")
     digest = (root/"SHA256SUMS").read_text().split()[0]
-    assert f"archive_sha={digest}\n" in compiled, "Downloader hash differs from the archive"
+    version = release["ARCHIVE"].removeprefix("mt3600be-op25-").removesuffix(".tar.gz")
+    for assignment in (f"release=mt3600be-op25-v{version}", "archive=" + release["ARCHIVE"], "archive_sha=" + digest):
+        assert assignment in compiled.splitlines(), "Downloader and release differ"
     for name in ["/etc/openwrt_release", "/proc/gl-hw-info/model", "/tmp/sysinfo/board_name",
                  "/tmp/sysinfo/model", "/tmp/gl-onescript."]:
         compiled = compiled.replace(name,"./fixture"+name)
@@ -32,7 +35,7 @@ with tempfile.TemporaryDirectory() as directory:
     fetch.write_bytes(b'#!/bin/sh\nfor last do :; done\ncp "$FIXTURE/$ARCHIVE" "$last"\n')
     fetch.chmod(0o755)
     dispatch = tools/"sh"
-    dispatch.write_bytes(b'#!/bin/sh\ntest -f "$1" && test "$2" = check || exit 5\nprintf "%s\\n" "$2" > "$FIXTURE/called"\n')
+    dispatch.write_bytes(b'#!/bin/sh\ntest -f "$1" || exit 5\nprintf "%s\\n" "$2" > "$FIXTURE/called"\n')
     dispatch.chmod(0o755)
     def test(ok, option="check"):
         marker = root/"called"
@@ -40,8 +43,12 @@ with tempfile.TemporaryDirectory() as directory:
         result = subprocess.run([bash, "-c", 'export FIXTURE="$PWD" PATH="$PWD/bin:/usr/bin:/bin"; /bin/sh ./bootstrap "$1"', "_", option],
                                 cwd=root, env=dict(os.environ,ARCHIVE=release["ARCHIVE"]), capture_output=True)
         assert (result.returncode==0)==ok and marker.exists()==ok,(result.stdout,result.stderr)
+        if ok:
+            assert marker.read_text().strip() == option
         assert not list((root/"fixture/tmp").glob("gl-onescript.*"))
     test(True)
+    test(True,"passwall2")
+    test(True,"all")
     test(False,"legacy")
     with (root/release["ARCHIVE"]).open("ab") as archive:
         archive.write(b"corrupt")

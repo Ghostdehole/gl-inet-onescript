@@ -36,7 +36,9 @@ test "$(target /bin/cat /etc/version.build)" = 1204
 if [[ ${1:-} == --base ]]; then exit 0; fi
 
 mkdir -p "$root/tmp/personal"
-cp -R "$component"/{install.sh,assets} "$root/tmp/personal/"
+python3 "$component/build/release.py" "$stage/release"
+(cd "$stage/release" && sha256sum -c SHA256SUMS)
+tar -xzf "$stage"/release/mt3600be-op25-*.tar.gz -C "$root/tmp/personal" --strip-components=1
 target /bin/sh /tmp/personal/install.sh check
 printf 'glinet,gl-mt6000\n' > "$root/tmp/sysinfo/board_name"
 if target /bin/sh /tmp/personal/install.sh check; then echo 'Unexpected acceptance of the wrong router' >&2; exit 1; fi

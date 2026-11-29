@@ -36,6 +36,8 @@
 
 ## 本机型安装时的实际来源
 
+- **PassWall2 + sing-box**。从机型适配版 v1.1.0 开始，`all` 或 `passwall2` 会通过 PassWall 的 OpenWrt 25.12 签名仓库安装代理管理器与核心，匹配固件的内核依赖由 GL 提供。[PassWall2 官方安装说明](https://github.com/Openwrt-Passwall/openwrt-passwall2#-add-passwall2-apk-repository-recommended)
+
 - **原厂页面与 LuCI 主题**。GlInjector 的基础版本是 3.0.7，此项目的 OP25 适配包是 3.0.7-r9。Argon 主题、配置兼容包及简体中文均取自 3.2.0 发布版。发行包随附四个 APK 的 SHA-256。[构建与校验](router/mt3600be/build/README.md)
 - **iStore 和 QuickStart**。安装时 APK 从 GL 固件指定的软件源和 iStore 官方签名索引解析兼容的包。每个源码 fork 的默认分支与发布包的构建版本可以不同。[iStore 签名源](https://istore.istoreos.com/repo-apk/) · [安装脚本](router/mt3600be/install.sh)
 - **原作者旧包与服务**。glibox 以 Docker Hub 镜像分发，文件服务采用 dufs。高级卸载和旧文件传输插件以分发仓库中的现成文件保留。历史分支 CloudRunFilesBuilder 的原链接目前不可访问，其父项目是悟空的 RunFilesBuilder。上游的二进制发布资产、Docker 镜像和签名软件源各自独立发布。[glibox 镜像](https://hub.docker.com/r/wukongdaily/glibox) · [RunFilesBuilder](https://github.com/wukongdaily/RunFilesBuilder)

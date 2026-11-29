@@ -1,0 +1,32 @@
+#!/bin/sh
+# mt3600be-quickstart-feed-v1 (private to the QuickStart procd instance)
+set -eu
+feeds=/etc/apk/repositories.d/distfeeds.list
+real_curl=/usr/bin/curl
+
+# QuickStart 0.13 checks an optional detached signature using this exact argv.
+# Leave other downloads, release metadata, and OPKG signature probes untouched.
+if [ "$#" -ne 9 ] || [ "$1" != --fail ] || [ "$2" != --show-error ] ||
+   [ "$3" != --max-time ] || [ "$4" != 5 ] || [ "$5" != -o ] ||
+   [ "$6" != /dev/null ] || [ "$7" != -s ] || [ "$8" != -L ]; then
+    exec "$real_curl" "$@"
+fi
+case "$9" in
+    https://*/base/packages.adb.asc) index_url=${9%.asc} ;;
+    *) exec "$real_curl" "$@" ;;
+esac
+if ! grep -Fqx -- "$index_url" "$feeds"; then
+    exec "$real_curl" "$@"
+fi
+
+umask 077
+work=$(mktemp -d /tmp/mt3600be-quickstart-index.XXXXXXXX)
+trap 'rm -f "$work/packages.adb"; rmdir "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+"$real_curl" --fail --show-error --silent --location --max-time 5 \
+    --proto '=https' --proto-redir '=https' --max-filesize 16777216 \
+    --output "$work/packages.adb" -- "$index_url"
+apk --no-network --repositories-file /dev/null verify "$work/packages.adb" >/dev/null
+# apk verify accepts both signed APKs and signed indexes. Require the index schema.
+schema=$(apk adbdump "$work/packages.adb" | head -n 1)
+[ "$schema" = '#%SCHEMA: 78646E69' ]

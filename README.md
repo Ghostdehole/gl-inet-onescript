@@ -33,17 +33,17 @@
 
 ### GL-MT3600BE 原厂 4.11.0 beta2（OpenWrt 25）
 
-此 fork 为 Beryl 7 提供独立入口。首次可以只检查系统。需要安装组件时，从交互菜单选择原厂页面美化、LuCI 主题、iStore、QuickStart 或全套。请先按自己的升级计划完成最后一次恢复出厂，若使用校园网络，再恢复认证以便路由器访问软件源。
+此 fork 为 Beryl 7 提供独立入口。v1.1.0 的全套包括 GlInjector、Argon、iStore、QuickStart 和 PassWall2 + sing-box。QuickStart 保留网络和磁盘卡片，并按 GL 实际使用的 APK 索引检查软件源。已有 v1.0.0 可以原地更新。首次安装代理组件后，透明代理保持关闭，供机主自行配置节点。
 
 ```sh
-curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.0.0/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
+curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.1.0/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
 ```
 
-检查通过后，运行 `sh /tmp/gl-onescript.sh` 打开菜单。完整包可先在电脑上下载，再经局域网传入路由器。安装 iStore、QuickStart 或缺少的固件依赖时需要软件源连通。
+检查通过后，运行 `sh /tmp/gl-onescript.sh` 打开菜单，或运行 `sh /tmp/gl-onescript.sh all` 安装全套。发行包也可以从电脑传入路由器。iStore、QuickStart、PassWall2、sing-box 和缺少的固件依赖在安装时从软件源获取。
 
-[安装、恢复和验证说明](router/mt3600be/README.md) · [发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.0.0) · [上游与 fork 清单](UPSTREAMS.md)
+[安装、恢复和验证说明](router/mt3600be/README.md) · [v1.1.0 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.1.0) · [上游与 fork 清单](UPSTREAMS.md)
 
-在官方 beta2 的 ARM64 根文件系统中，四个组件均已完成安装和重复运行。额外的首装测试在隔离网络中执行六个 UCI 初始化脚本，检查测试用校园网接口、防火墙和 DHCP 配置，再通过固件自带的 uhttpd 请求 GL 首页、Argon 和 QuickStart 的网页资源并对比原文件。实物路由器上的浏览器登录、无线、校园认证及 QuickStart 的网络事件仍需现场验证。[查看 master 的 ARM64 首装和 HTTP 测试记录](https://github.com/Ghostdehole/gl-inet-onescript/actions/workflows/mt3600be.yml?query=branch%3Amaster)
+在 4.11.0 beta2 实机升级后，已登录 LuCI 验证「网络连接和 IP 地址」与「磁盘信息」两张卡片都可见，网络卡片随签名索引验证成功显示「网络连接正常」。安装器提供独立的回退入口：在发行包的 `mt3600be` 目录运行 `sh quickstart-fix/install.sh remove` 可撤销 QuickStart 专用探测。以后升级 QuickStart 软件包，如其服务脚本替换了适配设置，可运行 `sh quickstart-fix/install.sh check` 检查，再运行 `sh install.sh quickstart` 恢复。[查看 ARM64 首装和 HTTP 测试](https://github.com/Ghostdehole/gl-inet-onescript/actions/workflows/mt3600be.yml?query=branch%3Amaster)
 
 ### 其他机型及旧固件的原作者入口
 

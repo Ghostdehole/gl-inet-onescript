@@ -2,16 +2,16 @@
 # Download and verify the pinned release for this device.
 set -eu
 umask 077
-release=mt3600be-op25-v1.0.0
-archive=mt3600be-op25-1.0.0.tar.gz
-archive_sha=ba085955790063ccb176c27b8f373d31ddec2242ce6fd07b367e8cca6d1e6123
+release=mt3600be-op25-v1.1.0
+archive=mt3600be-op25-1.1.0.tar.gz
+archive_sha=9615c5532e1af2b98420ad9bd0d528475cd7e448546587a4313b258b15d49398
 upstream=ff7ddd1e4059506e42679722e7d9d8b886ea593a
 upstream_sha=b62f28f137586bb20cf1066a20d83dddf8256047257fd273b5ee3f8b215911be
 repo=https://github.com/Ghostdehole/gl-inet-onescript
 mode=${1:-menu}
 die() { printf '%s\n' "$*" >&2; exit 1; }
-[ "$#" -le 1 ] || die '用法：sh main.sh [check|argon|glinjector|istore|quickstart|all|legacy]'
-case "$mode" in menu|check|argon|glinjector|istore|quickstart|all|legacy) ;; *) die '未知选项。' ;; esac
+[ "$#" -le 1 ] || die '用法：sh main.sh [check|argon|glinjector|istore|quickstart|passwall2|all|legacy]'
+case "$mode" in menu|check|argon|glinjector|istore|quickstart|passwall2|all|legacy) ;; *) die '未知选项。' ;; esac
 
 model=''
 for path in /proc/gl-hw-info/model /tmp/sysinfo/board_name /tmp/sysinfo/model; do

@@ -8,7 +8,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.0.0.tar.gz"
+ARCHIVE = "mt3600be-op25-1.1.0.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):
@@ -27,16 +27,18 @@ def build(output):
         raise ValueError("APK checksums or asset set do not match")
     output.mkdir(parents=True, exist_ok=True)
     path = output / ARCHIVE
-    with path.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0) as gz:
+    with path.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0, compresslevel=9) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-            for name in ("install.sh", "README.md"):
-                add_file(archive, name, (ROOT / name).read_text("utf-8").encode(), 0o755 if name.endswith(".sh") else 0o644)
+            for name, mode in (("install.sh", 0o755), ("README.md", 0o644),
+                               ("quickstart-fix/install.sh", 0o755), ("quickstart-fix/curl", 0o755)):
+                add_file(archive, name, (ROOT / name).read_text("utf-8").encode(), mode)
             for name, data in sorted(blobs.items()):
                 add_file(archive, "assets/" + name, data)
             add_file(archive, "assets/SHA256SUMS", ("\n".join(checks)+"\n").encode())
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     (output/"SHA256SUMS").write_bytes(f"{digest}  {ARCHIVE}\n".encode())
     print(digest, ARCHIVE)
+    return path
 
 
 if __name__ == "__main__":

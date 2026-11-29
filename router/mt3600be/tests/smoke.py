@@ -24,6 +24,8 @@ with tempfile.TemporaryDirectory() as folder:
     # /rom/www and /www/ overlap during replacement.
     script = script.replace("./sandbox/rom./sandbox/www/", "./sandbox/rom/www/")
     write("install.sh", script)
+    write("quickstart-fix/install.sh", '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE/quickstart-fix-calls"\n')
+    write("quickstart-fix/curl", "#!/bin/sh\nexit 0\n")
     model = write("sandbox/tmp/sysinfo/board_name", "glinet,gl-mt3600be\n")
     write("sandbox/etc/glversion", "4.11.0\n")
     write("sandbox/etc/openwrt_release", "DISTRIB_RELEASE='25.12-SNAPSHOT'\n")
@@ -74,7 +76,7 @@ case "$*" in
         while [ "$1" != add ]; do shift; done
         shift
         for pkg do
-            name=${pkg##*/}; name=${name%-3.2.0-r1.apk}; name=${name%-3.0.7-r9.apk}
+            name=${pkg##*/}; name=${name%@passwall}; name=${name%-3.2.0-r1.apk}; name=${name%-3.0.7-r9.apk}
             printf '%s\n' "$name" >>"$FIXTURE/state"
         done
         exit 0 ;;
@@ -122,7 +124,8 @@ esac
     arch.write_bytes(original_arch)
     seq = run(["all"])
     assert "--repository https://istore.istoreos.com/repo-apk/all/nas_luci/packages.adb" in seq
-    assert seq.count(" add ") == 8
+    assert "luci-app-passwall2@passwall" in seq and "sing-box@passwall" in seq
+    assert seq.count(" add ") == 10
     assert " add " not in run(["all"])
     write("state", "")
     seq = run(["argon"], NEEDS_WGET="1")
