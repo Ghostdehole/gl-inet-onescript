@@ -27,7 +27,10 @@ GL-MT3600BE · OpenWrt 25
 7  passwall2    PassWall2、中文界面、sing-box 和地理规则库
 8  interfaces-fix  LuCI 接口页保留原厂蜂窝 IPv6 绑定
 9  channel-fix     LuCI 信道分析适配原厂无线接口
-   uninstall-interfaces-fix / uninstall-channel-fix  单独卸载相应页面补丁
+10 luci-fixes      只安装适配版 LuCI 页面及资源缓存修复
+   firewall-view-fix   防火墙状态页识别原厂 MAC 黑名单规则
+   view-cache-fix      更新 LuCI 页面脚本的缓存标识
+   uninstall-补丁名    单独卸载相应补丁
 0  quit         退出
 请先在 GL 原厂管理界面的“系统 → 高级设置”启用 LuCI（单装 GL 面板助手可跳过）。
 QuickStart 会启动后台服务，监听网络事件。已有校园网认证时，安装后保留现行 WAN 设置即可。
@@ -64,7 +67,7 @@ status() {
     for pkg in luci-theme-argon luci-app-store luci-app-quickstart quickstart glinjector luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box; do
         if apk info -e "$pkg" >/dev/null 2>&1; then apk list --installed "$pkg"; else printf '%s 尚未安装\n' "$pkg"; fi
     done
-    for patch in interfaces-fix channel-fix; do
+    for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
         if [ -f "$base/$patch/install.sh" ]; then
             sh "$base/$patch/install.sh" status || :
         fi
@@ -346,16 +349,25 @@ case "$action" in
     -h|--help) menu; exit 0 ;;
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
-    8) action=interfaces-fix ;; 9) action=channel-fix ;;
-    all|argon|istore|quickstart|glinjector|passwall2|check|interfaces-fix|channel-fix|uninstall-interfaces-fix|uninstall-channel-fix) ;;
+    8) action=interfaces-fix ;; 9) action=channel-fix ;; 10) action=luci-fixes ;;
+    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix) ;;
+    uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
 target
 command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
 case "$action" in
-    interfaces-fix|channel-fix) exec sh "$base/$action/install.sh" install ;;
-    uninstall-interfaces-fix|uninstall-channel-fix) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
+    luci-fixes)
+        for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
+            sh "$base/$patch/install.sh" install
+        done
+        exit 0 ;;
+    interfaces-fix|channel-fix|firewall-view-fix)
+        sh "$base/$action/install.sh" install
+        exec sh "$base/view-cache-fix/install.sh" install ;;
+    view-cache-fix) exec sh "$base/$action/install.sh" install ;;
+    uninstall-*) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
 esac
 case "$action" in
     all|passwall2) grep -Eq "^DISTRIB_RELEASE=['\"]?25\.12([.'\"-]|$)" /etc/openwrt_release ||
@@ -408,8 +420,9 @@ case "$action" in
         install_quickstart
         install_injector
         install_passwall
-        install_supported_view interfaces-fix
-        install_supported_view channel-fix ;;
+        for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
+            install_supported_view "$patch"
+        done ;;
     argon) install_argon ;;
     istore) install_store_packages istore luci-app-store ;;
     quickstart) install_quickstart ;;

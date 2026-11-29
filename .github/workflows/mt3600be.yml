@@ -29,6 +29,8 @@ jobs:
         run: python3 router/mt3600be/tests/smoke.py
       - name: Test QuickStart repository checks against valid and failed indexes
         run: python3 router/mt3600be/quickstart-fix/test.py
+      - name: Check firewall warning decisions against synthetic rule snapshots
+        run: node router/mt3600be/firewall-view-fix/test.cjs
       - name: Recreate the release and verify the downloader
         run: python3 router/mt3600be/tests/release.py
       - name: Build the downloadable router bundle
@@ -49,7 +51,7 @@ jobs:
         run: command -v unsquashfs || { sudo apt-get -qq update && sudo apt-get -qq install squashfs-tools; }
       - name: Read the verified GL firmware on an ARM64 runner
         run: sudo env GITHUB_ACTIONS=true LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
-      - name: Verify interfaces, WAN saving and channel analysis in Chromium
+      - name: Verify interfaces, WAN saving, channels and cached LuCI modules in Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/luci-browser" --no-audit --no-fund --ignore-scripts playwright@1.62.1
           "$RUNNER_TEMP/luci-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
@@ -57,3 +59,5 @@ jobs:
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/channel-patched.js"
+          NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/view-cache-fix/browser-test.cjs \
+            "$RUNNER_TEMP/luci-ui-fixture/www"

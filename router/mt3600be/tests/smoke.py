@@ -26,7 +26,8 @@ with tempfile.TemporaryDirectory() as folder:
     write("install.sh", script)
     write("quickstart-fix/install.sh", '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE/quickstart-fix-calls"\n')
     write("quickstart-fix/curl", "#!/bin/sh\nexit 0\n")
-    for patch in ("interfaces-fix", "channel-fix"):
+    view_patches = ("interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix")
+    for patch in view_patches:
         write(patch + "/install.sh", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE/' + patch + '-calls"\n')
     model = write("sandbox/tmp/sysinfo/board_name", "glinet,gl-mt3600be\n")
     write("sandbox/etc/glversion", "4.11.0\n")
@@ -125,7 +126,8 @@ esac
     db.write_bytes(b"P:libc\nA:aarch64_cortex-a53\n")
     arch.write_bytes(original_arch)
     seq = run(["all"])
-    for patch in ("interfaces-fix", "channel-fix"):
+    assert " add " not in run(["luci-fixes"])
+    for patch in view_patches:
         calls = root / (patch + "-calls")
         assert calls.read_text().splitlines()[-1] == "install"
         assert " add " not in run(["uninstall-" + patch])

@@ -1,0 +1,91 @@
+#!/bin/sh
+# Scoped, reversible adaptation of the server-rendered LuCI module cache key.
+set -eu
+umask 077
+here=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd)
+view=/usr/share/ucode/luci/template/view.ut
+state=/usr/libexec/mt3600be-view-cache
+original=$state/view.ut.orig
+control=$state/install.sh
+stock=785bf7d4cceb5cdd9f113cbede0bde5b69e35b69cc1b51d2e498665d50091d62
+patched=e86c76115e96a83e12f59365c928fe571bc818376d87fadfe8c338c651a61f32
+fail() { echo "$*" >&2; exit 1; }
+unsupported() { echo "$*" >&2; exit 3; }
+regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
+present() { [ -e "$1" ] || [ -L "$1" ]; }
+digest() { value=$(sha256sum "$1") || return 1; printf '%s\n' "${value%% *}"; }
+
+action=${1:-status}
+[ "$#" -le 1 ] || fail 'usage: install.sh install|status|uninstall'
+case "$action" in
+    install|status|check) ;;
+    uninstall|remove) action=uninstall ;;
+    *) fail 'usage: install.sh install|status|uninstall' ;;
+esac
+[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = 'glinet,gl-mt3600be' ] &&
+    [ "$(cat /etc/version.build 2>/dev/null)" = '1204' ] || unsupported 'Unsupported board or firmware build'
+regular "$view" || unsupported 'LuCI view template is unavailable'
+if present "$state"; then [ -d "$state" ] && [ ! -L "$state" ] || fail 'Unexpected state directory'; fi
+if [ "$action" = install ] || [ "$action" = uninstall ]; then
+    [ "$(id -u)" = 0 ] || fail 'Root required'
+    exec 8< "${view%/*}"
+    flock -n 8 || fail 'Another view template installer is running'
+fi
+current=$(digest "$view")
+case "$current" in "$stock"|"$patched") ;; *) unsupported 'Unrecognized view template checksum';; esac
+if present "$original"; then regular "$original" && [ "$(digest "$original")" = "$stock" ] || fail 'Invalid view template backup'; fi
+if present "$control"; then regular "$control" && cmp -s "$here/install.sh" "$control" || fail 'Unexpected standalone uninstaller'; fi
+case "$action:$current" in
+    status:"$stock") echo 'Original LuCI view template'; exit 0 ;;
+    check:"$stock") echo 'Original LuCI view template'; exit 1 ;;
+    status:"$patched"|check:"$patched"|install:"$patched")
+        regular "$original" && regular "$control" || fail 'Missing template backup or uninstaller'
+        echo 'Installed: per-view module cache keys'; exit 0 ;;
+esac
+tmp=''
+saved=''
+cleanup() {
+    [ -z "$tmp" ] || rm -f "$tmp"
+    [ -z "$saved" ] || rm -f "$saved"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ "$action" = install ]; then
+    regular "$here/view.ut" || fail 'Missing template patch'
+    tmp=$(mktemp "${view%/*}/.mt3600be-view-cache.XXXXXXXX")
+    cp -p "$view" "$tmp"
+    cat "$here/view.ut" > "$tmp"
+    [ "$(digest "$tmp")" = "$patched" ] || fail 'Patched view template checksum mismatch'
+    ucode -e 'if (type(loadfile(ARGV[0], { raw_mode: false })) != "function") die("Invalid template");' "$tmp" ||
+        fail 'Template compilation failed'
+    if [ ! -d "$state" ]; then mkdir -m 700 "$state"; fi
+    if [ ! -f "$original" ]; then
+        saved=$(mktemp "$state/.original.XXXXXXXX")
+        cp -p "$view" "$saved"
+        [ "$(digest "$saved")" = "$stock" ] || fail 'View changed during backup'
+        mv -f "$saved" "$original"
+        saved=''
+    fi
+    if [ ! -f "$control" ]; then
+        saved=$(mktemp "$state/.control.XXXXXXXX")
+        cp "$here/install.sh" "$saved"
+        chmod 700 "$saved"
+        mv -f "$saved" "$control"
+        saved=''
+    fi
+    [ "$(digest "$view")" = "$stock" ] || fail 'View changed during installation'
+    mv -f "$tmp" "$view"
+    tmp=''
+    echo 'View cache keys installed. Reopen the LuCI page.'
+else
+    if [ "$current" = "$patched" ]; then
+        regular "$original" || fail 'Missing original view template backup'
+        tmp=$(mktemp "${view%/*}/.mt3600be-view-cache.XXXXXXXX")
+        cp -p "$original" "$tmp"
+        [ "$(digest "$tmp")" = "$stock" ] && [ "$(digest "$view")" = "$patched" ] || fail 'View or backup changed'
+        mv -f "$tmp" "$view"
+        tmp=''
+    fi
+    if [ -d "$state" ]; then rm -f "$original" "$control"; rmdir "$state" || fail 'Unrecognized state retained'; fi
+    echo 'Original LuCI view template restored.'
+fi

@@ -50,6 +50,48 @@ target /usr/bin/apk add --simulate --no-network --allow-untrusted --repositories
 bash "$component/tests/firmware-install-test.sh" "$root"
 bash "$component/tests/defaults.sh" "$root"
 
+# Check the actual vendor firewall view while keeping the router firewall offline.
+firewall_view=$root/www/luci-static/resources/view/status/nftables.js
+target /bin/sh /tmp/personal/firewall-view-fix/install.sh uninstall
+before_firewall=$(sha256sum "$firewall_view")
+target /bin/sh /tmp/personal/firewall-view-fix/install.sh install
+target /bin/sh /tmp/personal/firewall-view-fix/install.sh check
+node --check "$firewall_view"
+node "$component/firewall-view-fix/test.cjs" "$firewall_view"
+target /bin/sh /tmp/personal/firewall-view-fix/install.sh uninstall
+[[ $(sha256sum "$firewall_view") == "$before_firewall" ]]
+
+cache_control=/tmp/personal/view-cache-fix/install.sh
+view_template=$root/usr/share/ucode/luci/template/view.ut
+target /bin/sh "$cache_control" uninstall
+before_template=$(sha256sum "$view_template")
+target /bin/sh "$cache_control" install
+render_template() {
+    target /usr/bin/ucode -e '
+        const scope = { include: () => {}, _: s => s, view: ARGV[0] };
+        const template = loadfile(ARGV[1], { raw_mode: false });
+        print(render(call, template, null, scope));
+    ' "$1" "${2:-/usr/share/ucode/luci/template/view.ut}"
+}
+for view in network/interfaces status/channel_analysis status/nftables; do
+    page=$(render_template "$view")
+    [[ $page == *-glui1-* ]]
+done
+# Render synthetic legacy-table states through the same firmware interpreter.
+# Substitute only the proc path in a test copy; the host kernel is never touched.
+fixture_dir=/tmp/personal-ci/legacy-tables
+target /bin/mkdir "$fixture_dir"
+target /bin/sh -c 'sed "s|/proc/net/|$1/|g" /usr/share/ucode/luci/template/view.ut > "$1/view.ut"' sh "$fixture_dir"
+marker='data-gl-legacy-tables="empty"'
+[[ $(render_template status/nftables "$fixture_dir/view.ut") != *"$marker"* ]]
+target /bin/sh -c ': > "$1/ip_tables_names"; : > "$1/ip6_tables_names"' sh "$fixture_dir"
+[[ $(render_template status/nftables "$fixture_dir/view.ut") == *"$marker"* ]]
+[[ $(render_template network/interfaces "$fixture_dir/view.ut") != *"$marker"* ]]
+target /bin/sh -c 'echo filter > "$1/ip6_tables_names"' sh "$fixture_dir"
+[[ $(render_template status/nftables "$fixture_dir/view.ut") != *"$marker"* ]]
+target /bin/sh "$cache_control" uninstall
+[[ $(sha256sum "$view_template") == "$before_template" ]]
+
 # Pass only the public LuCI resources to an unprivileged browser on the runner.
 if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
     fixture=$LUCI_BROWSER_FIXTURE

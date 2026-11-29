@@ -1,0 +1,36 @@
+{% include('header') %}
+{%
+    import { readfile, stat } from 'fs';
+
+    // These three modules can change independently of the LuCI APK revision.
+    let asset;
+    if (view == 'network/interfaces' || view == 'status/channel_analysis' || view == 'status/nftables')
+        asset = stat('/www/luci-static/resources/view/' + view + '.js');
+
+    // A missing or unreadable proc entry returns null. Publish only positive evidence.
+    const empty_legacy_tables = view == 'status/nftables' &&
+        readfile('/proc/net/ip_tables_names') === '' &&
+        readfile('/proc/net/ip6_tables_names') === '';
+%}
+
+<div id="view"{% if (empty_legacy_tables): %} data-gl-legacy-tables="empty"{% endif %}>
+	<div class="spinning">{{ _('Loading view…') }}</div>
+	<script>
+		L.require('ui').then(function(ui) {
+{% if (asset): %}
+			// instantiateView calls L.require synchronously to construct this module's URL.
+			const original = L.env.resource_version;
+			L.env.resource_version = (original || '') + '-glui1-{{ +asset.inode }}-{{ +asset.size }}-{{ +asset.mtime }}-{{ +asset.ctime }}';
+			try {
+				return ui.instantiateView('{{ view }}');
+			} finally {
+				L.env.resource_version = original;
+			}
+{% else %}
+			ui.instantiateView('{{ view }}');
+{% endif %}
+		});
+	</script>
+</div>
+
+{% include('footer') %}
