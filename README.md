@@ -33,15 +33,15 @@
 
 ### GL-MT3600BE 原厂 4.11.0 beta2（OpenWrt 25）
 
-此 fork 为 Beryl 7 提供独立入口。v1.2.2 修复了开机后 QuickStart「首页」跳到「状态」的问题，并整理了 LuCI 侧栏。此前的蜂窝 IPv6 接口、信道分析和防火墙状态页适配也包含在此版。全套包括 GlInjector、Argon、iStore、QuickStart 和 PassWall2 + sing-box。首次安装代理组件后，透明代理保持关闭，供机主自行配置节点。
+此 fork 为 Beryl 7 提供独立入口。v1.3.0 新增平台出站目录、规则订阅、主机名映射、DNS 优化和随包代理核心，保留 QuickStart 首页与侧栏修复。此前的蜂窝 IPv6 接口、信道分析和防火墙状态页适配也包含在此版。全套包括 GlInjector、Argon、iStore、QuickStart 和 PassWall2 + sing-box。首次安装代理组件后，透明代理保持关闭，供机主自行配置节点。
 
 ```sh
-curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.2.2/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
+curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.3.0/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
 ```
 
 已经装好 QuickStart 的用户可运行 `sh /tmp/gl-onescript.sh quickstart-menu-fix`，只更新首页入口和侧栏。运行 `sh /tmp/gl-onescript.sh` 打开菜单，或运行 `sh /tmp/gl-onescript.sh all` 安装全套。发行包也可以从电脑传入路由器。iStore、QuickStart、PassWall2、sing-box 和缺少的固件依赖在初次安装时从软件源获取。
 
-[安装、恢复和验证说明](router/mt3600be/README.md) · [v1.2.2 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.2.2) · [上游与 fork 清单](UPSTREAMS.md)
+[安装、恢复和验证说明](router/mt3600be/README.md) · [v1.3.0 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.3.0) · [上游与 fork 清单](UPSTREAMS.md)
 
 在 4.11.0 beta2 实机升级后，已登录 LuCI 验证「网络连接和 IP 地址」与「磁盘信息」两张卡片都可见，网络卡片随签名索引验证成功显示「网络连接正常」。安装器提供独立的回退入口：在发行包的 `mt3600be` 目录运行 `sh quickstart-fix/install.sh remove` 可撤销 QuickStart 专用探测。以后升级 QuickStart 软件包，如其服务脚本替换了适配设置，可运行 `sh quickstart-fix/install.sh check` 检查，再运行 `sh install.sh quickstart` 恢复。[查看 ARM64 首装和 HTTP 测试](https://github.com/Ghostdehole/gl-inet-onescript/actions/workflows/mt3600be.yml?query=branch%3Amaster)
 

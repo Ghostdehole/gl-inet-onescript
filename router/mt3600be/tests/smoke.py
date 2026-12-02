@@ -27,7 +27,14 @@ with tempfile.TemporaryDirectory() as folder:
     write("quickstart-fix/install.sh", '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE/quickstart-fix-calls"\n')
     write("quickstart-fix/curl", "#!/bin/sh\nexit 0\n")
     write("quickstart-menu-fix/sidebar.js", "// fixture\n")
-    view_patches = ("interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix")
+    view_patches = ("interfaces-fix", "channel-fix", "firewall-view-fix", "hosts-fix", "view-cache-fix")
+    write("personal/pinned-packages.sh", """install_pinned_payload() {
+for p in geoview luci-app-passwall2 luci-i18n-passwall2-zh-cn; do printf '%s\\n' "$p" >> "$FIXTURE/state"; done
+}
+""")
+    write("personal/rule-tools.sh", "#!/bin/sh\nexit 0\n")
+    write("personal/dns-kit.sh", "#!/bin/sh\nexit 0\n")
+    write("sandbox/etc/version.build", "1204\n")
     for patch in (*view_patches, "quickstart-menu-fix"):
         write(patch + "/install.sh", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE/' + patch + '-calls"\n')
     model = write("sandbox/tmp/sysinfo/board_name", "glinet,gl-mt3600be\n")
@@ -144,7 +151,7 @@ esac
         assert " add " not in run(["uninstall-" + patch])
         assert calls.read_text().splitlines()[-1] == "uninstall"
     assert "--repository https://istore.istoreos.com/repo-apk/all/nas_luci/packages.adb" in seq
-    assert "luci-app-passwall2@passwall" in seq and "sing-box@passwall" in seq
+    assert "tcping@passwall" in seq and "sing-box@passwall" in seq
     assert seq.count(" add ") == 10
     assert " add " not in run(["all"])
     write("state", "")

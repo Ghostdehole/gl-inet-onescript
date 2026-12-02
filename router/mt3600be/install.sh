@@ -31,6 +31,10 @@ GL-MT3600BE · OpenWrt 25
    firewall-view-fix   防火墙状态页识别原厂 MAC 黑名单规则
    view-cache-fix      更新 LuCI 页面脚本的缓存标识
    quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
+   hosts-fix         补齐主机名映射页面
+   rule-tools        安装或更新平台目录与规则订阅工具
+   rules-subscribe   选好并运行 CN 分流节点后，订阅并定时更新公开规则
+   dns-fix           安装两层 DNS 适配，下次重载生效
    uninstall-补丁名    单独卸载相应补丁
 0  quit         退出
 请先在 GL 原厂管理界面的“系统 → 高级设置”启用 LuCI（单装 GL 面板助手可跳过）。
@@ -292,9 +296,11 @@ PEM
     printf '@passwall %s/passwall_packages/packages.adb\n@passwall %s/passwall2/packages.adb\n' "$url" "$url" > "$work/pw-feed.list"
     check_feed_file "$work/pw-keys/passwall.pub" "$key"
     check_feed_file "$work/pw-feed.list" "$feed"
+    . "$base/personal/pinned-packages.sh"
     if [ -f "$key" ] && [ -f "$feed" ] &&
-        apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box v2ray-geoip v2ray-geosite >/dev/null 2>&1; then
-        echo 'PassWall2、中文界面、sing-box、规则库和签名源已安装。'; return 0
+        apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn geoview sing-box v2ray-geoip v2ray-geosite >/dev/null 2>&1; then
+        install_pinned_payload
+        return 0
     fi
     if [ ! -e /etc/config/passwall2 ] && ! apk info -e luci-app-passwall2 >/dev/null 2>&1; then fresh=1; fi
     for pk in /etc/apk/keys/*; do
@@ -305,7 +311,7 @@ PEM
     printf '\n' >> "$work/pw-repos.list"
     cat "$work/pw-feed.list" >> "$work/pw-repos.list"
     passwall_apk update || die 'PassWall2 或所需 GL 签名索引更新失败。'
-    set -- luci-app-passwall2@passwall luci-i18n-passwall2-zh-cn@passwall sing-box@passwall v2ray-geoip@passwall v2ray-geosite@passwall
+    set -- coreutils coreutils-base64 coreutils-nohup coreutils-timeout curl ip-full libc libuci-lua lua luci-compat luci-lib-jsonc luci-lua-runtime lyaml resolveip unzip tcping@passwall sing-box@passwall v2ray-geoip@passwall v2ray-geosite@passwall
     passwall_apk add --simulate "$@" > "$work/pw-plan" || die 'PassWall2 依赖求解失败。'
     cat "$work/pw-plan"
     # Package versions in the upstream feed change over time. Allow installation
@@ -317,11 +323,12 @@ PEM
     add_feed_file "$work/pw-keys/passwall.pub" "$key"
     add_feed_file "$work/pw-feed.list" "$feed"
     passwall_apk add "$@" || die 'PassWall2 安装未完成，签名源已保留供重试。'
+    install_pinned_payload
     apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box v2ray-geoip v2ray-geosite >/dev/null ||
         die 'PassWall2 组件安装状态异常。'
     if [ "$fresh" = 1 ] && [ -f /etc/config/passwall2 ]; then
         enabled=0
-        for opt in enabled socks_enabled acl_enable; do
+        for opt in enabled socks_enabled acl_enable localhost_proxy; do
             if [ "$(uci -q get "passwall2.@global[0].$opt")" = 1 ]; then
                 uci set "passwall2.@global[0].$opt=0"; enabled=1
             fi
@@ -352,7 +359,7 @@ case "$action" in
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
     8) action=interfaces-fix ;; 9) action=channel-fix ;; 10) action=luci-fixes ;;
-    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix) ;;
+    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix|hosts-fix|rule-tools|rules-subscribe|dns-fix|uninstall-hosts-fix|uninstall-rule-tools|uninstall-dns-fix) ;;
     uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
@@ -360,8 +367,13 @@ target
 command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
 case "$action" in
+    rule-tools) exec sh "$base/personal/rule-tools.sh" stage ;;
+    rules-subscribe) sh "$base/personal/rule-tools.sh" stage; exec sh "$base/personal/rule-tools.sh" subscribe ;;
+    uninstall-rule-tools) exec sh "$base/personal/rule-tools.sh" remove ;;
+    dns-fix) exec sh "$base/personal/dns-kit.sh" install ;;
+    uninstall-dns-fix) exec sh "$base/personal/dns-kit.sh" remove ;;
     luci-fixes)
-        for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
+        for patch in interfaces-fix channel-fix firewall-view-fix hosts-fix view-cache-fix; do
             sh "$base/$patch/install.sh" install
         done
         if [ -f /usr/lib/lua/luci/controller/quickstart.lua ]; then
@@ -371,7 +383,7 @@ case "$action" in
     interfaces-fix|channel-fix|firewall-view-fix)
         sh "$base/$action/install.sh" install
         exec sh "$base/view-cache-fix/install.sh" install ;;
-    view-cache-fix|quickstart-menu-fix) exec sh "$base/$action/install.sh" install ;;
+    view-cache-fix|quickstart-menu-fix|hosts-fix) exec sh "$base/$action/install.sh" install ;;
     uninstall-*) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
 esac
 case "$action" in
@@ -426,9 +438,13 @@ case "$action" in
         install_quickstart
         install_injector
         install_passwall
-        for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix; do
+        for patch in interfaces-fix channel-fix firewall-view-fix hosts-fix view-cache-fix; do
             install_supported_view "$patch"
-        done ;;
+        done
+        if [ "$(cat /etc/version.build)" = 1204 ]; then
+            sh "$base/personal/rule-tools.sh" stage
+            sh "$base/personal/dns-kit.sh" if-supported
+        fi ;;
     argon)
         install_argon
         if [ -f /usr/libexec/mt3600be-quickstart-menu/install.sh ] && [ -f /usr/lib/lua/luci/controller/quickstart.lua ]; then

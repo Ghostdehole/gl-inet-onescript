@@ -97,9 +97,14 @@ target /bin/sh -c '
     set -eu
     apk info -e luci-theme-argon=3.2.0-r1 luci-app-argon-config=3.2.0-r1 luci-i18n-argon-config-zh-cn=3.2.0-r1 \
         luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart glinjector=3.0.7-r9 \
-        luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box
+        luci-app-passwall2=26.12.1-r1 luci-i18n-passwall2-zh-cn=26.12.1 geoview=0.2.9-r1 sing-box
     /bin/sh /tmp/personal/quickstart-fix/install.sh check
-    sing-box version
+    sing-box version | grep -F "sing-box version 1.14.7"
+    xray version | grep -F "Xray 26.11.9"
+    cd /usr/bin
+    echo "53d791bb02b8d97f5b9a6ab73e790e17051387d76298764e854b9f465db62fa6  geoview" | sha256sum -c -
+    echo "d2faf8de852beb22f24c3ff1880870d6fe8f5588807cd52e5426b463706b00fa  sing-box" | sha256sum -c -
+    echo "c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a  xray" | sha256sum -c -
     test -s /www/luci-static/resources/view/argon-config.js || test -d /www/luci-static/argon
     test -x /bin/is-opkg
     test -s /etc/glinjector/core.js
@@ -112,6 +117,53 @@ while IFS= read -r arch; do [[ -z "$arch" ]] || target /bin/grep -Fxq "$arch" /e
 transactions=$(target /bin/cat /tmp/personal-ci/add-calls)
 for action in glinjector argon istore quickstart passwall2 all; do run_component "$action"; done
 [[ "$(target /bin/cat /tmp/personal-ci/add-calls)" == "$transactions" ]]
+target /bin/sh -c '
+    set -eu; generator=/usr/lib/lua/luci/passwall2/util_sing-box.lua
+    echo "ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803  $generator" | sha256sum -c -
+    /bin/sh /tmp/personal/install.sh uninstall-dns-fix
+    echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
+    /bin/sh /tmp/personal/install.sh dns-fix
+    /bin/sh /tmp/personal/install.sh uninstall-rule-tools
+    test ! -e /www/luci-static/resources/view/pw2-platform/catalog.js
+    /bin/sh /tmp/personal/install.sh rule-tools
+    cmp /tmp/personal/personal/rules/platform-catalog.js /www/luci-static/resources/view/pw2-platform/catalog.js
+'
+target /bin/sh -c 'mkdir -p /tmp/personal-ci/policy /tmp/personal-ci/conf /tmp/personal-ci/delta'
+cat > "$root/tmp/personal-ci/conf/passwall2" <<'UCI'
+config global 'settings'
+        option node 'MyShunt'
+config global_rules 'sources'
+config nodes 'MyShunt'
+        option protocol '_shunt'
+        option shunt_group 'CN'
+        option default_node 'TestNode'
+config nodes 'TestNode'
+        option protocol 'hysteria2'
+config shunt_rules 'DirectFront'
+        option group 'CN'
+config shunt_rules 'ProxyFront'
+        option group 'CN'
+config shunt_rules 'CN'
+        option group 'CN'
+        option ip_list 'geoip:cn'
+UCI
+cat > "$root/tmp/personal-ci/policy/policy.json" <<'JSON'
+[
+ {"id":"PfLocalDirect","label":"Local","domains":["domain:direct.example"],"ips":[],"outbound":"direct","position":"before_world","rank":1},
+ {"id":"PfYoutube","label":"Video","domains":["domain:video.example"],"ips":[],"outbound":"hy2","position":"before_proxyfront","rank":10},
+ {"id":"PfDomainsWorld","label":"World","domains":["geosite:geolocation-!cn"],"ips":[],"outbound":"default","position":"before_cn","rank":100}
+]
+JSON
+target /bin/sh -c '
+    set -eu
+    s=/tmp/personal-ci
+    lua /usr/libexec/routing-rules/release-helper.lua config "$s/conf" "$s/delta" "$s/policy"
+    test "$(uci -c "$s/conf" get passwall2.MyShunt.default_node)" = TestNode
+    test "$(uci -c "$s/conf" get passwall2.MyShunt.PfLocalDirect)" = _direct
+    test "$(uci -c "$s/conf" get passwall2.MyShunt.PfYoutube)" = _default
+    test "$(uci -c "$s/conf" get passwall2.MyShunt.PfEduDirect)" = _direct
+    test "$(uci -c "$s/conf" get passwall2.MyShunt.PfCnSupplement)" = _direct
+'
 
 # Build the same menu before and after the backend starts, using LuCI's real
 # Lua route loader. Keep the generated tree across the simulated transition.

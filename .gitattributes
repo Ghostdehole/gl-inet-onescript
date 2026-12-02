@@ -3,3 +3,5 @@
 *.py text eol=lf
 *.apk binary
 *.ipk binary
+*.adb binary
+*.pub text eol=lf

@@ -1,0 +1,8 @@
+{
+    "admin/services/pw2_platform_catalog": {
+        "title": "平台出站目录",
+        "order": 99,
+        "action": { "type": "view", "path": "pw2-platform/catalog" },
+        "depends": { "acl": ["luci-app-passwall2"] }
+    }
+}

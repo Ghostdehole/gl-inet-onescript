@@ -4,6 +4,22 @@
 
 ## 选择你想改变的界面
 
+更新前可用 `df -h /tmp /overlay` 查看余量。包含两套核心的完整归档和解压目录会同时占用临时内存；两个核心解压后合计约 114 MiB。安装到默认路径时还要在内部可写存储中预留空间，以便完整写好新文件后替换旧文件。4 GB 运行内存不会增加板载闪存容量。空间不足时可在释放空间后重新执行。
+
+v1.3.0 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.7。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
+
+| 使用场景 | 操作 |
+| --- | --- |
+| 全新安装 | `sh install.sh all` 安装组件、平台目录和适用的 DNS 补丁。通过 LuCI 输入自己的节点订阅，选择一个实际可用的节点作为 sing-box CN 分流的默认出口。透明代理需要自行启用。 |
+| 开始订阅规则 | 在 CN 分流正常运行后执行 `sh install.sh rules-subscribe`。首次安装会预演并载入公开策略，日后每天 10:47、22:47 检查。现有分组、出口选择受到校验。改用全局或直连时，计划任务延后。 |
+| 调整平台 | 「服务 → 平台出站目录」中搜索服务。同一平台的子服务排在一起，每行单独选择，Steam 的大陆和全球下载各有一项。完成选择后保存应用。全新安装默认使用已选出口，YouTube 可单独改用自己的 HY2。 |
+| 只更新目录或恢复旧界面 | `sh install.sh rule-tools`、`sh install.sh uninstall-rule-tools`。撤销本次安装的工具和定时任务时，当前网络使用的规则数据与节点选择保留。已装旧工具的机器会复原原工具。 |
+| 检查或回退规则发布 | `sh /usr/libexec/routing-rules/update-release.sh check` 预演。用 `rollback-check` 预演上一版，`rollback` 执行并暂停跟踪最新，`resume` 恢复跟踪。首次订阅后只有一个版本，需等第二次成功更新后才有可回退版本。 |
+| DNS 优化 | `sh install.sh dns-fix` 安装远程解析有界回退和默认远程缓存。仅支持此页注明的固件 build 1204、PassWall2 生成器和 sing-box 1.14.7。直连 DNS 使用 PassWall2 里已有配置，配合原厂 ADG 时应指向已有 ADG 入口。两层文件在下一次重载 PassWall2 后生效。使用 `sh install.sh uninstall-dns-fix` 恢复原生成器。 |
+| 主机名映射 | `sh install.sh hosts-fix` 补齐原厂菜单缺少的页面，`sh install.sh uninstall-hosts-fix` 单独卸载。 |
+
+安装器保留自定义核心路径和已安装的较新版本。在默认路径补齐可执行文件后，APK 数据库记录的版本可能与程序版本不同，后续包管理器升级也可能替换该文件。实际版本以 `sing-box version` 和 `xray version` 为准。订阅地址、节点密钥、登录信息及路由器配置需要由机主自行备份和恢复。[通用规则发布](https://github.com/Ghostdehole/routing-rules/releases)
+
 | 命令 | 用途 |
 | --- | --- |
 | `check` | 只读检查机型、GL 版本、APK 架构、LuCI 和组件状态。 |
@@ -28,17 +44,17 @@
 
 ## 从电脑传入发行包
 
-1. 在电脑上下载 `mt3600be-op25-1.2.2.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.2.2.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
+1. 在电脑上下载 `mt3600be-op25-1.3.0.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.3.0.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
 2. 在路由器的 SSH 终端依次执行以下命令。选择安装操作需要 root。
 
 ```sh
 cd /tmp
-tar -xzf mt3600be-op25-1.2.2.tar.gz
+tar -xzf mt3600be-op25-1.3.0.tar.gz
 sh mt3600be/install.sh check
 sh mt3600be/install.sh
 ```
 
-[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.2.2)
+[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.3.0)
 
 ## QuickStart 重启后跳转到状态页
 

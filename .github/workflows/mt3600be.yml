@@ -31,6 +31,10 @@ jobs:
         run: python3 router/mt3600be/quickstart-fix/test.py
       - name: Check firewall warning decisions against synthetic rule snapshots
         run: node router/mt3600be/firewall-view-fix/test.cjs
+      - name: Verify the host mappings view
+        run: node router/mt3600be/tests/hosts-view.cjs
+      - name: Authenticate the saved Geoview feed and every APK file
+        run: /usr/bin/python3 router/mt3600be/build/provenance/verify-geoview.py router/mt3600be/personal/packages/geoview-0.2.9-r1.apk
       - name: Recreate the release and verify the downloader
         run: python3 router/mt3600be/tests/release.py
       - name: Build the downloadable router bundle
@@ -59,6 +63,8 @@ jobs:
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/channel-patched.js"
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/luci-browser/node_modules/playwright" LUCI_UCI_JS="$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/uci.js" \
+            node router/mt3600be/tests/platform-rows.cjs
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/view-cache-fix/browser-test.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/quickstart-sidebar.cjs \

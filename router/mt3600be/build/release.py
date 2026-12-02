@@ -4,11 +4,12 @@ import gzip
 import hashlib
 import io
 from pathlib import Path
+import runpy
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.2.2.tar.gz"
+ARCHIVE = "mt3600be-op25-1.3.0.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):
@@ -27,7 +28,7 @@ def build(output):
         raise ValueError("APK checksums or asset set do not match")
     output.mkdir(parents=True, exist_ok=True)
     path = output / ARCHIVE
-    with path.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0, compresslevel=9) as gz:
+    with path.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0, compresslevel=6) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as archive:
             for name, mode in (("install.sh", 0o755), ("README.md", 0o644),
                                ("quickstart-fix/install.sh", 0o755), ("quickstart-fix/curl", 0o755),
@@ -43,6 +44,23 @@ def build(output):
             for name, data in sorted(blobs.items()):
                 add_file(archive, "assets/" + name, data)
             add_file(archive, "assets/SHA256SUMS", ("\n".join(checks)+"\n").encode())
+            for folder in ("hosts-fix", "personal"):
+                for src in sorted((ROOT/folder).rglob("*")):
+                    if not src.is_file() or "packages" in src.parts or src.suffix not in (".sh",".lua",".awk",".js",".json"):
+                        continue
+                    if src.name.startswith("test-"):
+                        continue
+                    add_file(archive, src.relative_to(ROOT).as_posix(), src.read_text("utf-8").encode(),
+                             0o755 if src.suffix == ".sh" else 0o644)
+            payload = runpy.run_path(str(ROOT/"build/payload.py"))
+            for name, data, mode in payload["items"]():
+                add_file(archive, "personal/packages/" + name, data, mode)
+            for name in ("LICENSE.argon","LICENSE.glinjector","LICENSE.geoview","LICENSE.passwall2","THIRD-PARTY.md"):
+                add_file(archive, "licenses/"+name, (ROOT/"build"/name).read_text("utf-8").encode())
+            for name in ("geoview-feed.adb","passwall.pub","verify-geoview.py"):
+                source=ROOT/"build/provenance"/name
+                data=source.read_bytes() if name.endswith(".adb") else source.read_text("utf-8").encode()
+                add_file(archive, "licenses/provenance/"+name, data)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     (output/"SHA256SUMS").write_bytes(f"{digest}  {ARCHIVE}\n".encode())
     print(digest, ARCHIVE)
