@@ -39,8 +39,11 @@ local function cursor(name)
     local state=assert(states[name]);local c={}
     function c:get(_,id,k) local s=state.rows[id];return s and s[k or '.type'] end
     function c:get_all(_,id) return state.rows[id] and copy(state.rows[id]) end
-    function c:set(_,id,k,v)
-        if v~=nil then assert(state.rows[id]);state.rows[id][k]=v
+    function c:set(...)
+        local count=select('#',...)
+        assert(count==3 or count==4,'invalid UCI set argument count')
+        local _,id,k,v=...
+        if count==4 then assert(v~=nil and state.rows[id]);state.rows[id][k]=v
         elseif not state.rows[id] then state.rows[id]={['.type']=k,['.name']=id};state.order[#state.order+1]=id end
         return true
     end
@@ -82,6 +85,8 @@ local function upgrade(name)
     run('sync',name,'unused',olddir,newdir,'update',tmp..'/delta')
 end
 local original=init('initial',olddir)
+assert(not pcall(original.set,original,'passwall2','Shunt','PfOld','_default','extra'),
+    'the native UCI binding rejects surplus arguments')
 init('clean',newdir)
 states.plain=copy(states.initial);upgrade('plain')
 assert(order('clean')==order('plain'),'fresh and upgraded ordering must agree')

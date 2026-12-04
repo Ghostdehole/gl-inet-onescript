@@ -17,9 +17,10 @@ local function defaults(row)
 end
 local function add_rule(cur,row,shunt)
     local cfg='passwall2'
+    local destination=assert(destinations[row.outbound],'unknown published default: '..row.id)
     assert(cur:set(cfg,row.id,'shunt_rules'))
     for key,value in pairs(defaults(row)) do if value~='' then assert(cur:set(cfg,row.id,key,value)) end end
-    assert(cur:set(cfg,shunt,row.id,assert(destinations[row.outbound],'unknown published default: '..row.id)))
+    assert(cur:set(cfg,shunt,row.id,destination))
 end
 local function policy(dir)
     local rows=assert(json.parse(read(dir..'/policy.json')))
