@@ -1,7 +1,24 @@
 #!/bin/sh
 # Source from the installer after its private, offline APK index is prepared.
+is_dependency_core() {
+    local path=$1 entry digest
+    entry=$(apk manifest sing-box | awk '$2 == "usr/bin/sing-box" || $2 == "/usr/bin/sing-box" {n++; digest=tolower($1)}
+        END {if (n != 1) exit 1; print digest}') || die '无法从 APK 记录核对 sing-box，请检查已安装的软件包。'
+    case "$entry" in
+        sha256:*|sha256-160:*)
+            digest=$(sha256sum "$path") || die '无法读取现有 sing-box。'
+            digest=${digest%% *}
+            if [ "${entry%%:*}" = sha256-160 ]; then digest=$(printf '%.40s' "$digest"); fi ;;
+        sha1:*)
+            digest=$(sha1sum "$path") || die '无法读取现有 sing-box。'
+            digest=${digest%% *} ;;
+        *) die '无法识别已安装 sing-box 的 APK 校验记录。' ;;
+    esac
+    [ "$digest" = "${entry#*:}" ]
+}
+
 install_pinned_payload() {
-    local pkg="$base/personal/packages" name ver output path opt current tmp new_sing_box=${1:-0} stock_feeds=/etc/apk/repositories.d/distfeeds.list
+    local pkg="$base/personal/packages" name ver output path opt current tmp pending=$1 stock_feeds=/etc/apk/repositories.d/distfeeds.list
     (cd "$pkg" && sha256sum -c SHA256SUMS) || die '代理组件发行文件校验失败。'
     set --
     for name in geoview luci-app-passwall2 luci-i18n-passwall2-zh-cn; do
@@ -23,12 +40,16 @@ install_pinned_payload() {
     for name in xray sing-box; do
         case "$name" in xray) opt=xray_file;ver=26.11.9;; *) opt=sing_box_file;ver=1.14.7;; esac
         path=$(uci -q get "passwall2.@global_app[0].$opt" || :)
-        if [ -n "$path" ] && [ "$path" != "/usr/bin/$name" ]; then echo "保留 $name 自定义路径 $path";continue; fi
+        if [ -n "$path" ] && [ "$path" != "/usr/bin/$name" ]; then
+            [ -f "$path" ] && [ -x "$path" ] || die "$name 的自定义路径 $path 缺少可执行文件。请恢复核心，或在 PassWall2 中改回 /usr/bin/$name 后重试。"
+            echo "保留 $name 自定义路径 $path"; continue
+        fi
         path=/usr/bin/$name
         test ! -L "$path" || die "现有 $name 是符号链接，请核对后安装。"
-        if [ "$name" = sing-box ] && [ "$new_sing_box" = 1 ] && [ -x "$path" ]; then
-            # Select the release build even if the dependency feed advanced today.
+        if [ "$name" = sing-box ] && [ -d "$pending" ] && [ -x "$path" ]; then
             if cmp -s "$path" "$pkg/$name"; then continue; fi
+            # A manually replaced executable after interruption belongs to the owner.
+            if ! is_dependency_core "$path"; then echo '保留安装中断后自行替换的 sing-box。'; continue; fi
         elif [ -x "$path" ]; then
             output=$("$path" version 2>/dev/null) || die "无法识别 $name。"
             case "$name" in xray) current=$(printf '%s\n' "$output" | awk 'NR==1{print $2}');;
@@ -41,4 +62,5 @@ install_pinned_payload() {
         cp "$pkg/$name" "$tmp" && chmod 755 "$tmp" && "$tmp" version >/dev/null && mv -f "$tmp" "$path" ||
             { rm -f "$tmp";die "$name 安装失败。"; }
     done
+    if [ -d "$pending" ]; then rmdir "$pending" || die '无法完成 sing-box 安装状态清理。'; fi
 }

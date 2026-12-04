@@ -52,7 +52,7 @@ curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt360
 下载并运行主脚本，会自动检测路由器型号：
 
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/main.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/main.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 ```
 
 主脚本支持自动检测以下机型：
@@ -68,49 +68,49 @@ sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/main.sh)"
 如需单独运行某机型脚本，可使用以下命令：
 ####  MT3000脚本 ❤️ Wi-Fi 6 出厂默认系统（luci 21 内核5.4）
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 
 ```
 
 #### 新增 兼容原厂【op24固件】的脚本 (MT3000/6000) Wi-Fi 6 luci 24.10.4 （luci 24 内核6.6）
 
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet-op24.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet-op24.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 
 ```
 
 #### 新增 兼容原厂【op25固件】的脚本 (MT3000/6000) Wi-Fi 6 luci 25.12.5 （内核6.12）
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet-op25.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/gl-inet-op25.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 
 ```
 
 
 #### 新增 BE6500脚本 (GL-BE6500) ❤️ Wi-Fi 7 (同BE9300通用)
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be6500.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be6500.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 
 ```
 #### 新增 BE3600脚本 (GL-BE3600) Wi-Fi 7
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be3600.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/be3600.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 
 ```
 ---
 #### GL-MT3600BE 旧版 OP21 / IPK 固件（4.11.0 beta2 请使用上方 OP25 入口）
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt3600.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt3600.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 
 ```
 
 #### ❤️新增 MT-5000脚本 (GL-MT5000) 三个2.5G 有线
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt5000.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt5000.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 ```
 
 #### ❤️新增 Mudi 7 (GL-E5800) _ 5G NR Tri-band Wi-Fi 7 Travel Router (同mt3600脚本通用)
 ```bash
-sh -c "$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt3600.sh)"
+gl_script=$(curl -fsSL https://cafe.cpolar.cn/wkdaily/gl/raw/branch/main/mt3600.sh) && [ -n "$gl_script" ] && sh -c "$gl_script"
 ```
 
 

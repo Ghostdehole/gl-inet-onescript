@@ -1,11 +1,14 @@
 """Build a reproducible archive of the files used by the router installer."""
 import argparse
+from contextlib import contextmanager
 import gzip
 import hashlib
 import io
+import os
 from pathlib import Path
 import runpy
 import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
@@ -19,14 +22,13 @@ def add_file(archive, name, data, mode=0o644):
     archive.addfile(entry, io.BytesIO(data))
 
 
-def build(output):
+def stage(output):
     checks = (ASSETS / "SHA256SUMS").read_text("ascii").splitlines()
     blobs = {p.name: p.read_bytes() for p in ASSETS.glob("*.apk")}
     if len(blobs) != 4 or sorted(checks) != sorted(
         f"{hashlib.sha256(data).hexdigest()}  {name}" for name, data in blobs.items()
     ):
         raise ValueError("APK checksums or asset set do not match")
-    output.mkdir(parents=True, exist_ok=True)
     path = output / ARCHIVE
     with path.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0, compresslevel=6) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as archive:
@@ -64,8 +66,47 @@ def build(output):
                 add_file(archive, "licenses/provenance/"+name, data)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     (output/"SHA256SUMS").write_bytes(f"{digest}  {ARCHIVE}\n".encode())
+    return digest
+
+
+@contextmanager
+def publish_lock(output):
+    # Closing the descriptor also unlocks it after an interrupted build. Keep
+    # its inode stable so a concurrent writer cannot open a different lock.
+    with (output / ".mt3600be-publish.lock").open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def build(output):
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".mt3600be-build-", dir=output) as temp:
+        staging = Path(temp)
+        digest = stage(staging)
+        # Stage both files before touching previous output. Serialize writers
+        # and recover the small checksum file if the archive rename fails.
+        with publish_lock(output):
+            sums = output / "SHA256SUMS"
+            previous = sums.read_bytes() if sums.exists() else None
+            (staging / "SHA256SUMS").replace(sums)
+            try:
+                (staging / ARCHIVE).replace(output / ARCHIVE)
+            except BaseException:
+                if previous is None:
+                    sums.unlink()
+                else:
+                    backup = staging / "previous-sums"
+                    backup.write_bytes(previous)
+                    backup.replace(sums)
+                raise
     print(digest, ARCHIVE)
-    return path
+    return output / ARCHIVE
 
 
 if __name__ == "__main__":

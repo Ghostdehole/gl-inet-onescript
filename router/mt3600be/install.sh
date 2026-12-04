@@ -283,7 +283,10 @@ add_feed_file() {
 
 install_passwall() {
     local key=/etc/apk/keys/passwall.pub feed=/etc/apk/repositories.d/passwall2.list
-    local url pk fresh=0 enabled opt new_sing_box=0
+    local url pk fresh=0 enabled opt core_pending=/etc/apk/.mt3600be-new-sing-box
+    if [ -e "$core_pending" ] || [ -L "$core_pending" ]; then
+        [ -d "$core_pending" ] && [ ! -L "$core_pending" ] || die 'sing-box 安装状态路径异常。'
+    fi
     mkdir -p "$work/pw-keys"
     # Official openwrt-passwall-build/files/apk.pub, verified in the tested release.
     cat > "$work/pw-keys/passwall.pub" <<'PEM'
@@ -301,7 +304,7 @@ PEM
     . "$base/personal/pinned-packages.sh"
     if [ -f "$key" ] && [ -f "$feed" ] &&
         apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn geoview sing-box v2ray-geoip v2ray-geosite >/dev/null 2>&1; then
-        install_pinned_payload
+        install_pinned_payload "$core_pending"
         return 0
     fi
     if [ ! -e /etc/config/passwall2 ] && ! apk info -e luci-app-passwall2 >/dev/null 2>&1; then fresh=1; fi
@@ -324,9 +327,13 @@ PEM
         die '预演需要变更已有软件，或从第三方源安装内核模块，已停止。'
     add_feed_file "$work/pw-keys/passwall.pub" "$key"
     add_feed_file "$work/pw-feed.list" "$feed"
-    if [ ! -e /usr/bin/sing-box ] && [ ! -L /usr/bin/sing-box ]; then new_sing_box=1; fi
+    # APK can commit the dependency before a process exit or reboot. Keep its
+    # initial ownership across retries until the bundled payload is complete.
+    if [ ! -e /usr/bin/sing-box ] && [ ! -L /usr/bin/sing-box ] && [ ! -d "$core_pending" ]; then
+        mkdir "$core_pending" || die '无法记录 sing-box 首次安装状态。'
+    fi
     passwall_apk add "$@" || die 'PassWall2 安装未完成，签名源已保留供重试。'
-    install_pinned_payload "$new_sing_box"
+    install_pinned_payload "$core_pending"
     apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box v2ray-geoip v2ray-geosite >/dev/null ||
         die 'PassWall2 组件安装状态异常。'
     if [ "$fresh" = 1 ] && [ -f /etc/config/passwall2 ]; then
