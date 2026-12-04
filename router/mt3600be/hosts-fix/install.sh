@@ -8,7 +8,9 @@ view=$dir/hosts.js
 state=/usr/libexec/mt3600be-hosts
 control=$state/install.sh
 menu=/usr/share/luci/menu.d/luci-mod-network.json
-expected=3c0d67a5cd94fa80f00ba7a9f212e2d4ec46524685dca8fdaca556f70ef6526e
+previous=3c0d67a5cd94fa80f00ba7a9f212e2d4ec46524685dca8fdaca556f70ef6526e
+previous_control=56deef4aad371e9352cd355b6d82004ce6f7b1281d41e5d01555e31b5d8b631e
+expected=73c2d9480e43ee7e44adc240627bac3ea213ce74b88d53521b1154fc3975a2ab
 stockdns=a3df0bffa41a4028180efe1940a636993cc683beb8bad57ead6b1be0520323d8
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 present() { [ -e "$1" ] || [ -L "$1" ]; }
@@ -24,12 +26,21 @@ case "$action" in
         exec 8< "$dir"; flock -n 8 || fail 'Another view installation is in progress';;
 esac
 if present "$state"; then [ -d "$state" ] && [ ! -L "$state" ] || fail 'Unexpected state path'; fi
-if present "$control"; then regular "$control" && cmp -s "$control" "$base/install.sh" || fail 'Changed hosts-fix control'; fi
+if present "$control"; then
+    regular "$control" && { cmp -s "$control" "$base/install.sh" || [ "$(hash "$control")" = "$previous_control" ]; } ||
+        fail 'Changed hosts-fix control'
+fi
 for alt in "$view.gz" "$view.br"; do present "$alt" && unsupported 'Unexpected alternate LuCI asset'; done
+current=absent
 if present "$view"; then
-    regular "$view" && [ "$(hash "$view")" = "$expected" ] && regular "$control" ||
+    regular "$view" && regular "$control" ||
         unsupported 'A different or unmanaged hostname view is already present'
-    [ "$action" = uninstall ] || { echo 'Hostname mappings view installed'; exit 0; }
+    current=$(hash "$view")
+    case "$current" in "$previous"|"$expected") :;; *) unsupported 'Unrecognized hostname view';; esac
+    case "$action:$current" in
+        status:*|check:"$expected") echo 'Hostname mappings view installed'; exit 0;;
+        install:"$expected") if cmp -s "$control" "$base/install.sh"; then exit 0; fi;;
+    esac
 fi
 if [ "$action" = uninstall ]; then
     if regular "$control"; then
@@ -52,9 +63,14 @@ trap 'exit 1' HUP INT TERM
 cat "$base/hosts.js" > "$tmp"; chmod 644 "$tmp"
 [ "$(hash "$tmp")" = "$expected" ] || fail 'View checksum changed'
 if [ ! -d "$state" ]; then mkdir -m 700 "$state"; fi
-if ! present "$control"; then
+if ! cmp -s "$control" "$base/install.sh"; then
     ctl=$(mktemp "$state/.install.XXXXXXXX"); cp "$base/install.sh" "$ctl"; chmod 700 "$ctl"; mv "$ctl" "$control"
 fi
 # Atomic no-clobber publication; leave a vendor view supplied concurrently intact.
-ln "$tmp" "$view" || fail 'View changed during installation'
+if [ "$current" = absent ]; then
+    ln "$tmp" "$view" || fail 'View changed during installation'
+else
+    regular "$view" && [ "$(hash "$view")" = "$current" ] || fail 'View changed during installation'
+    mv -f "$tmp" "$view"
+fi
 echo 'Hostname mappings view installed'

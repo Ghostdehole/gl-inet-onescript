@@ -24,9 +24,10 @@ test "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt3600be
 test "$(cat /etc/version.build)" = 1204
 bin=$(uci -q get 'passwall2.@global_app[0].sing_box_file' || :)
 test "$("${bin:-/usr/bin/sing-box}" version | awk 'NR==1{print $3}')" = 1.14.7
-mkdir "$lock"
+prepare=${MT3600BE_DNS_PREPARE:-}
+if [ -n "$prepare" ]; then [ "$prepare" = "$pkg" ] && [ -d "$lock" ] || exit 1; else mkdir "$lock"; fi
 tmp=
-trap 'if [ -n "$tmp" ]; then rm -f "$tmp"; fi; rmdir "$lock"' EXIT
+trap 'if [ -n "$tmp" ]; then rm -f "$tmp"; fi; if [ -z "$prepare" ]; then rmdir "$lock"; fi' EXIT
 trap 'exit 1' INT TERM HUP
 atomic_copy() {
     tmp=$(mktemp "$2.XXXXXX")
@@ -74,7 +75,7 @@ for pair in 'remove.sh remove.sh' 'mt3600be_dns_core.lua verified-uncompressed.l
     if [ ! -e "$state/$2" ] || [ "$(hash "$state/$2")" != "$(hash "$pkg/$1")" ]; then atomic_copy "$pkg/$1" "$state/$2" 700; fi
 done
 if [ ! -e "$helper" ] || [ "$(hash "$helper")" != "$(hash "$pkg/$desired")" ]; then atomic_copy "$pkg/$desired" "$helper" 644; fi
-if [ "$current" = "$stock" ]; then atomic_copy "$pkg/util_sing-box.with-dns.lua" "$active" 644; current=$patched; fi
+if [ "$current" = "$stock" ] && [ -z "$prepare" ]; then atomic_copy "$pkg/util_sing-box.with-dns.lua" "$active" 644; current=$patched; fi
 test "$(hash "$active")" = "$current"
 test "$(hash "$helper")" = "$(hash "$pkg/$desired")"
 echo "DNS hook installed. Reload PassWall2 in the enclosing transaction."

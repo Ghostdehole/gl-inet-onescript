@@ -8,7 +8,9 @@ state=/usr/libexec/mt3600be-view-cache
 original=$state/view.ut.orig
 control=$state/install.sh
 stock=785bf7d4cceb5cdd9f113cbede0bde5b69e35b69cc1b51d2e498665d50091d62
-patched=e86c76115e96a83e12f59365c928fe571bc818376d87fadfe8c338c651a61f32
+previous=e86c76115e96a83e12f59365c928fe571bc818376d87fadfe8c338c651a61f32
+previous_control=fe9727c1ae5d460c21b32a3a6e52b1de6a08dec9c42be0cbbeb10dffc37f3486
+patched=9450f793a16a31687f973d5966537729a47da8aadba78fe2cc95a1c305c02e60
 fail() { echo "$*" >&2; exit 1; }
 unsupported() { echo "$*" >&2; exit 3; }
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
@@ -32,12 +34,18 @@ if [ "$action" = install ] || [ "$action" = uninstall ]; then
     flock -n 8 || fail 'Another view template installer is running'
 fi
 current=$(digest "$view")
-case "$current" in "$stock"|"$patched") ;; *) unsupported 'Unrecognized view template checksum';; esac
+case "$current" in "$stock"|"$previous"|"$patched") ;; *) unsupported 'Unrecognized view template checksum';; esac
 if present "$original"; then regular "$original" && [ "$(digest "$original")" = "$stock" ] || fail 'Invalid view template backup'; fi
-if present "$control"; then regular "$control" && cmp -s "$here/install.sh" "$control" || fail 'Unexpected standalone uninstaller'; fi
+if present "$control"; then
+    regular "$control" && { cmp -s "$here/install.sh" "$control" || [ "$(digest "$control")" = "$previous_control" ]; } ||
+        fail 'Unexpected standalone uninstaller'
+fi
+if [ "$current" = "$previous" ]; then regular "$original" && regular "$control" || fail 'Missing template backup or uninstaller'; fi
 case "$action:$current" in
     status:"$stock") echo 'Original LuCI view template'; exit 0 ;;
     check:"$stock") echo 'Original LuCI view template'; exit 1 ;;
+    status:"$previous") echo 'Earlier LuCI view cache patch'; exit 0 ;;
+    check:"$previous") exit 1 ;;
     status:"$patched"|check:"$patched"|install:"$patched")
         regular "$original" && regular "$control" || fail 'Missing template backup or uninstaller'
         echo 'Installed: per-view module cache keys'; exit 0 ;;
@@ -66,23 +74,23 @@ if [ "$action" = install ]; then
         mv -f "$saved" "$original"
         saved=''
     fi
-    if [ ! -f "$control" ]; then
+    if ! cmp -s "$here/install.sh" "$control"; then
         saved=$(mktemp "$state/.control.XXXXXXXX")
         cp "$here/install.sh" "$saved"
         chmod 700 "$saved"
         mv -f "$saved" "$control"
         saved=''
     fi
-    [ "$(digest "$view")" = "$stock" ] || fail 'View changed during installation'
+    [ "$(digest "$view")" = "$current" ] || fail 'View changed during installation'
     mv -f "$tmp" "$view"
     tmp=''
     echo 'View cache keys installed. Reopen the LuCI page.'
 else
-    if [ "$current" = "$patched" ]; then
+    if [ "$current" = "$patched" ] || [ "$current" = "$previous" ]; then
         regular "$original" || fail 'Missing original view template backup'
         tmp=$(mktemp "${view%/*}/.mt3600be-view-cache.XXXXXXXX")
         cp -p "$original" "$tmp"
-        [ "$(digest "$tmp")" = "$stock" ] && [ "$(digest "$view")" = "$patched" ] || fail 'View or backup changed'
+        [ "$(digest "$tmp")" = "$stock" ] && [ "$(digest "$view")" = "$current" ] || fail 'View or backup changed'
         mv -f "$tmp" "$view"
         tmp=''
     fi

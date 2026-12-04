@@ -2,9 +2,9 @@
 {%
     import { readfile, stat } from 'fs';
 
-    // These three modules can change independently of the LuCI APK revision.
+    // These modules can change independently of the LuCI APK revision.
     let asset;
-    if (view == 'network/interfaces' || view == 'status/channel_analysis' || view == 'status/nftables')
+    if (view == 'network/interfaces' || view == 'network/hosts' || view == 'status/channel_analysis' || view == 'status/nftables')
         asset = stat('/www/luci-static/resources/view/' + view + '.js');
 
     // A missing or unreadable proc entry returns null. Publish only positive evidence.

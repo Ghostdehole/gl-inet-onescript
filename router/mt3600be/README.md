@@ -6,7 +6,7 @@
 
 更新前可用 `df -h /tmp /overlay` 查看余量。包含两套核心的完整归档和解压目录会同时占用临时内存；两个核心解压后合计约 114 MiB。安装到默认路径时还要在内部可写存储中预留空间，以便完整写好新文件后替换旧文件。4 GB 运行内存不会增加板载闪存容量。空间不足时可在释放空间后重新执行。
 
-v1.3.1 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.7。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
+v1.4.0 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.7。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
 
 | 使用场景 | 操作 |
 | --- | --- |
@@ -47,19 +47,27 @@ v1.3.1 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 
 如果你主要想美化两套后台，可以只选 `glinjector` 和 `argon`。安装 `quickstart` 或 `all` 还会启动 QuickStart 后台、注册 WAN 接口和网络重载事件，并增加一个 LuCI 首页和网络向导。校园网认证已正常运行时，保留当前 WAN、DHCP 和默认路由即可。iStore 首次启动会生成本地商店标识并重载 rpcd。原厂软件包钩子会提交 UCI 设置，安装前需要先保存或撤销管理页中尚未提交的改动。
 
+## PassWall2 无法启动时恢复本地规则
+
+在路由器终端执行 `sh /usr/libexec/routing-rules/update-release.sh rollback-check` 验证本机留存的上一版。预演成功后，运行 `sh /usr/libexec/routing-rules/update-release.sh rollback`。恢复会重新校验配置、运行中的核心和实际发布文件，成功后暂停自动跟踪。网络恢复且准备再次升级时执行 `sh /usr/libexec/routing-rules/update-release.sh resume`。首次安装只有一份数据时，还没有本地上一版可用。
+
+规则更新会对照上一次发布的策略，合入新条件、顺序和默认值，并保留你指定的出口及自定义规则。相同版本的订阅也会检查平台目录和缓存。DNS 补丁只适用于已核对的程序版本。升级后的陌生生成器会让全套安装跳过该项，单独安装可查看原因。主机名映射可以在同一行填写多个以空格分开的名称。
+
+使用原生 HTTP LuCI 的设备仍可直接访问 `http://192.168.8.1:8080/cgi-bin/luci/`。此入口直接提交至 LuCI，适用于受信任的局域网。
+
 ## 从电脑传入发行包
 
-1. 在电脑上下载 `mt3600be-op25-1.3.1.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.3.1.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
+1. 在电脑上下载 `mt3600be-op25-1.4.0.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.4.0.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
 2. 在路由器的 SSH 终端依次执行以下命令。选择安装操作需要 root。
 
 ```sh
 cd /tmp
-tar -xzf mt3600be-op25-1.3.1.tar.gz
+tar -xzf mt3600be-op25-1.4.0.tar.gz
 sh mt3600be/install.sh check
 sh mt3600be/install.sh
 ```
 
-[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.3.1)
+[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.4.0)
 
 ## QuickStart 重启后跳转到状态页
 

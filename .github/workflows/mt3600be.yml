@@ -26,9 +26,17 @@ jobs:
       - name: Install and verify the contents of the four bundled APK files
         run: sudo python3 router/mt3600be/build/glinjector/verify-install.py
       - name: Exercise installer retries and input validation
-        run: python3 router/mt3600be/tests/smoke.py
+        run: |
+          python3 router/mt3600be/tests/smoke.py
+          python3 router/mt3600be/tests/install-recovery.py
       - name: Check rule downloads and retention of the last working release
-        run: python3 router/mt3600be/tests/rule-download.py
+        run: |
+          python3 router/mt3600be/tests/rule-download.py
+          python3 router/mt3600be/tests/rule-recovery.py
+          command -v lua5.1 >/dev/null || { sudo apt-get -qq update && sudo apt-get -qq install lua5.1; }
+          fixture=$(mktemp -d)
+          mkdir "$fixture/old" "$fixture/new"
+          lua5.1 router/mt3600be/tests/rule-policy.lua router/mt3600be/personal/rules/release-helper.lua "$fixture"
       - name: Test QuickStart repository checks against valid and failed indexes
         run: python3 router/mt3600be/quickstart-fix/test.py
       - name: Check firewall warning decisions against synthetic rule snapshots
@@ -59,6 +67,7 @@ jobs:
         run: sudo env GITHUB_ACTIONS=true LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
       - name: Verify interfaces, WAN saving, channels, cached LuCI modules and QuickStart navigation in Chromium
         run: |
+          node router/mt3600be/tests/hosts-view.cjs "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/validation.js"
           npm install --prefix "$RUNNER_TEMP/luci-browser" --no-audit --no-fund --ignore-scripts playwright@1.62.1
           "$RUNNER_TEMP/luci-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/gl-login-browser.cjs

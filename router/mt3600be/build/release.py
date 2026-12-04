@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.3.1.tar.gz"
+ARCHIVE = "mt3600be-op25-1.4.0.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):

@@ -140,7 +140,21 @@ target /bin/sh -c '
     echo "ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803  $generator" | sha256sum -c -
     /bin/sh /tmp/personal/install.sh uninstall-dns-fix
     echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
+    feature=/usr/share/passwall2/mt3600be_default_cache.lua
+    echo foreign-fixture > "$feature"
+    if /bin/sh /tmp/personal/install.sh dns-fix; then exit 1; fi
+    grep -Fxq foreign-fixture "$feature"
+    test ! -e /usr/share/passwall2/mt3600be_dns.lua
+    test ! -e /etc/mt3600be-pw2-dns
+    echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
+    rm "$feature"
     /bin/sh /tmp/personal/install.sh dns-fix
+    cp -p "$generator" /tmp/personal-ci/dns-current.lua
+    echo upgraded-generator-fixture > "$generator"
+    /bin/sh /tmp/personal/personal/dns-kit.sh if-supported
+    grep -Fxq upgraded-generator-fixture "$generator"
+    if /bin/sh /tmp/personal/personal/dns-kit.sh install; then exit 1; fi
+    mv /tmp/personal-ci/dns-current.lua "$generator"
     /bin/sh /tmp/personal/install.sh uninstall-rule-tools
     test ! -e /www/luci-static/resources/view/pw2-platform/catalog.js
     /bin/sh /tmp/personal/install.sh rule-tools
