@@ -1,0 +1,117 @@
+-- Exercise the shipped Lua sync with a private in-memory UCI cursor. No router
+-- paths, nodes or config files are opened; the temporary directory is supplied.
+local helper,tmp=assert(arg[1]),assert(arg[2])
+local function copy(t)
+    if type(t)~='table' then return t end
+    local out={};for k,v in pairs(t) do out[k]=copy(v) end;return out
+end
+local objects,states={},{}
+local function write(path,text)
+    local f=assert(io.open(path,'wb'));f:write(text);f:close()
+end
+local olddir,newdir=tmp..'/old',tmp..'/new'
+local function row(id,rank,pos,out)
+    return {id=id,label=id,domains={'domain:'..id:lower()..'.invalid'},ips={},rank=rank,position=pos or 'before_proxyfront',outbound=out or 'default'}
+end
+local old={row('PfLocalDirect',1,'before_world','direct'),row('PfDomainsWorld',999,'before_cn'),
+    row('PfOld',2),row('PfCustomized',3),row('PfOtherShunt',4),row('PfFirst',5),row('PfSecond',6),row('PfChangedDefault',7)}
+for i=1,40 do old[#old+1]=row('PfFill'..i,30+i) end
+local nextset={}
+for _,v in ipairs(old) do
+    if v.id~='PfOld' and v.id~='PfCustomized' and v.id~='PfOtherShunt' then
+        local n=copy(v)
+        if n.id=='PfFirst' then n.rank=8;n.domains={'domain:published.invalid'};n.label='new label' end
+        if n.id=='PfChangedDefault' then n.outbound='direct' end
+        nextset[#nextset+1]=n
+    end
+end
+nextset[#nextset+1]=row('PfNew',6.5)
+local optional={}
+for i=1,705 do optional[#optional+1]=row('PfOptional'..i,40+i) end
+objects.old,objects.new,objects.optional=old,nextset,optional
+write(olddir..'/policy.json','old'); write(newdir..'/policy.json','new')
+write(olddir..'/catalog.json','optional');write(newdir..'/catalog.json','optional')
+package.loaded['luci.jsonc']={
+    parse=function(t) return assert(objects[t]) end,
+    stringify=function(t) local key='snapshot'..tostring(t);objects[key]=copy(t);return key end
+}
+local function cursor(name)
+    local state=assert(states[name]);local c={}
+    function c:get(_,id,k) local s=state.rows[id];return s and s[k or '.type'] end
+    function c:get_all(_,id) return state.rows[id] and copy(state.rows[id]) end
+    function c:set(_,id,k,v)
+        if v~=nil then assert(state.rows[id]);state.rows[id][k]=v
+        elseif not state.rows[id] then state.rows[id]={['.type']=k,['.name']=id};state.order[#state.order+1]=id end
+        return true
+    end
+    function c:delete(_,id,k)
+        if k then state.rows[id][k]=nil
+        else state.rows[id]=nil;for i,s in ipairs(state.order) do if s==id then table.remove(state.order,i);break end end end
+        return true
+    end
+    function c:reorder(_,id,zero)
+        assert(zero>=0 and zero<#state.order)
+        for i,s in ipairs(state.order) do if s==id then table.remove(state.order,i);break end end
+        table.insert(state.order,zero+1,id);return true
+    end
+    function c:foreach(_,kind,visit)
+        for _,id in ipairs(state.order) do
+            local s=state.rows[id]
+            if (not kind or kind==s['.type']) and visit(copy(s))==false then break end
+        end
+    end
+    function c:commit() return true end
+    return c
+end
+package.loaded.uci={cursor=cursor}
+local function run(...)
+    _G.arg={...};return assert(loadfile(helper))()
+end
+local function init(name,dir)
+    states[name]={order={},rows={}}
+    local c=cursor(name)
+    for _,s in ipairs({{'G','global'},{'R','global_rules'},{'Shunt','nodes'},{'Other','nodes'},{'MyNode','nodes'}}) do c:set('',s[1],s[2]) end
+    for _,s in ipairs({'Shunt','Other'}) do c:set('',s,'protocol','_shunt');c:set('',s,'shunt_group','CN');c:set('',s,'default_node','MyNode') end
+    c:set('','G','node','Shunt');c:set('','MyNode','protocol','hysteria2');c:set('','MyNode','local_option','placeholder');c:set('','Shunt','extra_option','keep')
+    run('config',name,'unused',dir);return c
+end
+local function order(name,include)
+    local r={};for _,id in ipairs(states[name].order) do if not include or include(id) then r[#r+1]=id end end;return table.concat(r,' ')
+end
+local function upgrade(name)
+    run('sync',name,'unused',olddir,newdir,'update',tmp..'/delta')
+end
+local original=init('initial',olddir)
+init('clean',newdir)
+states.plain=copy(states.initial);upgrade('plain')
+assert(order('clean')==order('plain'),'fresh and upgraded ordering must agree')
+for _,s in ipairs(states.clean.order) do
+    for k,v in pairs(states.clean.rows[s]) do assert(states.plain.rows[s][k]==v,s..'/'..k) end
+    for k,v in pairs(states.plain.rows[s]) do assert(states.clean.rows[s][k]==v,s..'/'..k) end
+end
+run('selections','initial','plain','unused',tmp..'/delta')
+local c=original
+c:set('','Shunt','PfCustomized','MyNode');c:set('','Other','PfOtherShunt','MyNode')
+c:set('','PfFirst','domain_list','domain:owner.invalid')
+c:set('','Shunt','PfSecond','MyNode');c:set('','Shunt','PfSecond_proxy_tag','MyNode')
+c:set('','PfOptional3','shunt_rules');c:set('','PfOptional3','group','CN')
+c:set('','PfOptional3','domain_list','domain:optional.invalid');c:set('','Shunt','PfOptional3','MyNode')
+c:set('','Shunt','another_custom_option','keep');states.custom=copy(states.initial)
+upgrade('custom');run('selections','initial','custom','unused',tmp..'/delta')
+c=cursor('custom')
+assert(c:get('','PfFirst','domain_list')=='domain:owner.invalid' and c:get('','PfFirst','remarks')=='new label')
+assert(c:get('','Shunt','PfSecond')=='MyNode' and c:get('','Shunt','PfSecond_proxy_tag')=='MyNode')
+assert(c:get('','PfCustomized') and c:get('','PfOtherShunt') and c:get('','PfOptional3','domain_list')=='domain:optional.invalid')
+assert(c:get('','Shunt','another_custom_option')=='keep' and c:get('','MyNode','local_option')=='placeholder')
+assert(not c:get('','PfOld') and c:get('','Shunt','PfNew')=='_default')
+states.collide=copy(states.initial);cursor('collide'):set('','PfNew','nodes')
+assert(not pcall(upgrade,'collide'),'unmanaged collisions must stop')
+states.priority=copy(states.initial);cursor('priority'):reorder('','PfSecond',0)
+assert(not pcall(upgrade,'priority'),'conflicting priority changes must stop')
+states.cross=copy(states.initial)
+local cross=cursor('cross')
+local before_second
+for n,id in ipairs(states.cross.order) do if id=='PfSecond' then before_second=n-1 end end
+cross:reorder('','PfOptional3',before_second)
+assert(not pcall(upgrade,'cross'),'publishing cannot silently cross an assigned custom policy')
+print('PASS additions, withdrawal, rank changes, default migration, fresh/upgrade parity, custom fields, shunt selection, optional services, and conflicts')

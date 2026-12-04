@@ -8,6 +8,177 @@ local function read(path)
 end
 local command = arg[1]
 local names={'geosite.dat','geoip.dat','cn-supplement.srs','education-direct.srs','catalog.json','policy.json'}
+local anchors={before_world='WorldFirst',before_directfront='DirectFront',before_proxyfront='ProxyFront',before_cn='CN'}
+local positions={'before_world','before_directfront','before_proxyfront','before_cn'}
+local destinations={direct='_direct',default='_default',hy2='_default',reject='_blackhole'}
+local function by_rank(a,b) return a.rank<b.rank or (a.rank==b.rank and a.id<b.id) end
+local function defaults(row)
+    return {remarks=row.label,group='CN',domain_list=table.concat(row.domains,'\n'),ip_list=table.concat(row.ips,'\n')}
+end
+local function add_rule(cur,row,shunt)
+    local cfg='passwall2'
+    assert(cur:set(cfg,row.id,'shunt_rules'))
+    for key,value in pairs(defaults(row)) do if value~='' then assert(cur:set(cfg,row.id,key,value)) end end
+    assert(cur:set(cfg,shunt,row.id,assert(destinations[row.outbound],'unknown published default: '..row.id)))
+end
+local function policy(dir)
+    local rows=assert(json.parse(read(dir..'/policy.json')))
+    local index,ordered={},{}
+    for _,r in ipairs(rows) do
+        -- The ad database can be optional when rolling back to older releases.
+        if r.id~='PfAdsSafe' then index[r.id]=r; ordered[#ordered+1]=r end
+    end
+    table.sort(ordered,by_rank)
+    return index,ordered
+end
+local function managed_sequence(ordered,include)
+    local result={}
+    for _,pos in ipairs(positions) do
+        for _,r in ipairs(ordered) do if r.position==pos and include(r.id) then result[#result+1]=r.id end end
+        result[#result+1]=anchors[pos]
+    end
+    return result
+end
+local function section_indices(cur)
+    local positions,n={},0
+    cur:foreach('passwall2',nil,function(s) positions[s['.name']]=n; n=n+1 end)
+    return positions
+end
+local function update_policy(cur,old_dir,new_dir,old_catalog,ledger)
+    local cfg='passwall2'
+    local prior,prior_order=policy(old_dir)
+    local next_rules,next_order=policy(new_dir)
+    local shunt
+    cur:foreach(cfg,'global',function(s) assert(not shunt);shunt=s.node end)
+    assert(shunt and cur:get(cfg,shunt,'protocol')=='_shunt' and cur:get(cfg,shunt,'shunt_group')=='CN','Select a CN shunt for policy synchronization')
+    local shunts={}
+    cur:foreach(cfg,'nodes',function(s) if s.protocol=='_shunt' then shunts[#shunts+1]=s end end)
+    local edited,inserted,retired=0,{},{}
+    local start=section_indices(cur)
+    local preserve_position={}
+    local old_ids=managed_sequence(prior_order,function(id) return start[id]~=nil end)
+    for i,id in ipairs(old_ids) do
+        if prior[id] and ((i>1 and start[old_ids[i-1]] and start[id]<start[old_ids[i-1]]) or
+                (old_ids[i+1] and start[old_ids[i+1]] and start[id]>start[old_ids[i+1]])) then preserve_position[id]=true end
+    end
+    local stock_position={}
+    for _,pair in ipairs({{'PfEduDirect','PfLocalDirect',1},{'PfAdsSafe','PfEduDirect',1},{'PfCnSupplement','CN',-1}}) do
+        stock_position[pair[1]]=start[pair[1]] and start[pair[2]] and start[pair[1]]==start[pair[2]]+pair[3]
+    end
+    local function references(row,outbound)
+        for _,s in ipairs(shunts) do
+            for k,v in pairs(s) do
+                if k==row.id and not (s['.name']==shunt and v==outbound) then return true end
+                if k:sub(1,#row.id+1)==row.id..'_' then return true end
+            end
+        end
+        return false
+    end
+    for id,row in pairs(prior) do
+        local item=cur:get_all(cfg,id)
+        if item and not next_rules[id] then
+            local published=defaults(row)
+            local clean=item['.type']=='shunt_rules' and not preserve_position[id] and not references(row,destinations[row.outbound]) and
+                cur:get(cfg,shunt,id)==destinations[row.outbound]
+            for k,v in pairs(item) do if k:sub(1,1)~='.' and v~=published[k] then clean=false end end
+            for k,v in pairs(published) do if (item[k] or '')~=v then clean=false end end
+            if clean then
+                ledger[#ledger+1]={shunt,id,cur:get(cfg,shunt,id),false}
+                assert(cur:delete(cfg,shunt,id)); assert(cur:delete(cfg,id))
+                edited=edited+1; retired[id]=true
+            else
+                print('Retained locally customized retired policy: '..id)
+            end
+        end
+    end
+    local function active_common(id)
+        return prior[id] and next_rules[id] and cur:get(cfg,id)=='shunt_rules' and cur:get(cfg,id,'group')=='CN'
+    end
+    local before=managed_sequence(prior_order,active_common)
+    local after=managed_sequence(next_order,active_common)
+    local upstream_reordered=table.concat(before,' ')~=table.concat(after,' ')
+    local indices=section_indices(cur)
+    local last=-1
+    for _,pos in ipairs(positions) do
+        local a=anchors[pos]
+        assert(cur:get(cfg,a)=='shunt_rules' and cur:get(cfg,a,'group')=='CN' and indices[a]>last,'Missing, foreign or reordered anchor: '..a)
+        last=indices[a]
+    end
+    if upstream_reordered then
+        last=-1
+        for _,id in ipairs(before) do
+            assert(indices[id]>last,'Published priority conflicts with a local reorder near '..id..'; review before updating')
+            last=indices[id]
+        end
+    end
+    for _,row in ipairs(next_order) do
+        local id=row.id
+        if not prior[id] then
+            if cur:get(cfg,id) then
+                assert(old_catalog[id] and cur:get(cfg,id)=='shunt_rules' and cur:get(cfg,id,'group')=='CN','New base policy collides with a local section: '..id)
+            else
+                assert(not references(row,nil),'New base policy collides with a local shunt option: '..id)
+                add_rule(cur,row,shunt); edited=edited+1; inserted[id]=true
+            end
+        elseif cur:get(cfg,id) then
+            assert(cur:get(cfg,id)=='shunt_rules' and cur:get(cfg,id,'group')=='CN','Managed section changed type or group: '..id)
+            local old_dest,new_dest=destinations[prior[id].outbound],assert(destinations[row.outbound])
+            if old_dest~=new_dest and cur:get(cfg,shunt,id)==old_dest then
+                assert(cur:set(cfg,shunt,id,new_dest));ledger[#ledger+1]={shunt,id,old_dest,new_dest};edited=edited+1
+            end
+        end
+    end
+    local expected=managed_sequence(next_order,function(id) return cur:get(cfg,id)=='shunt_rules' end)
+    local next_id
+    for i=#expected,1,-1 do
+        local id=expected[i]
+        if next_rules[id] and (inserted[id] or upstream_reordered) then
+            indices=section_indices(cur)
+            local p,q=indices[id],assert(indices[next_id])
+            -- Keep unrelated rows in their current order. An insertion must precede
+            -- its nearest published successor even when existing user rows intervene.
+            local move=p>q
+            if not move and upstream_reordered then
+                for _,key in ipairs(expected) do
+                    if indices[key]>p and indices[key]<q then move=true;break end
+                end
+            end
+            if move then
+                local target=p<q and q-1 or q
+                if not inserted[id] then
+                    for other,n in pairs(indices) do
+                        if n>=math.min(p,target) and n<=math.max(p,target) and other~=id and
+                                not next_rules[other] and other~='PfEduDirect' and other~='PfCnSupplement' and other~='PfAdsSafe' and
+                                cur:get(cfg,other)=='shunt_rules' and cur:get(cfg,other,'group')=='CN' then
+                            local anchor=false;for _,a in pairs(anchors) do if a==other then anchor=true;break end end
+                            if not anchor then
+                                for _,s in ipairs(shunts) do
+                                    assert(not s[other],'Published priority crosses a locally assigned rule: '..other)
+                                end
+                            end
+                        end
+                    end
+                end
+                assert(cur:reorder(cfg,id,target));edited=edited+1
+            end
+        end
+        next_id=id
+    end
+    -- The local education exception follows local direct, then ads; the China
+    -- supplement is the last rule before the CN anchor on a clean installation.
+    if upstream_reordered or next(inserted) or next(retired) then
+        local function place(id,anchor,offset)
+            local n=section_indices(cur)
+            if not stock_position[id] or not n[id] or not n[anchor] then return end
+            local at=n[anchor]+offset
+            if n[id]<n[anchor] then at=at-1 end
+            if n[id]~=at then assert(cur:reorder(cfg,id,at));edited=edited+1 end
+        end
+        place('PfEduDirect','PfLocalDirect',1);place('PfAdsSafe','PfEduDirect',1)
+        place('PfCnSupplement','CN',0)
+    end
+    return edited
+end
 local function catalogue(dir)
     local entries, indexed = {}, {}
     for _,name in ipairs({'policy.json','catalog.json'}) do
@@ -66,6 +237,8 @@ elseif command == 'sync' then
     end
     local _,new=catalogue(arg[5])
     local changes=0
+    local ledger={}
+    if arg[6]=='update' then changes=update_policy(cur,arg[4],arg[5],old,ledger) end
     for id,old_entry in pairs(old) do
         local entry=new[id]
         if entry and cur:get('passwall2',id)=='shunt_rules' and cur:get('passwall2',id,'group')=='CN' then
@@ -84,6 +257,9 @@ elseif command == 'sync' then
         end
     end
     if changes>0 then assert(cur:commit('passwall2')) end
+    if arg[7] then
+        local f=assert(io.open(arg[7],'wb'));f:write(json.stringify(ledger));assert(f:close())
+    end
     print('Existing managed rule fields refreshed: '..changes)
 elseif command == 'swap' then
     assert(os.rename(arg[2],arg[3]))
@@ -91,21 +267,32 @@ elseif command == 'selections' then
     local uci=require('uci')
     local old,current=uci.cursor(arg[2],arg[4]),uci.cursor(arg[3],arg[4])
     local options={'default_node','main_node','preproxy_enabled'}
+    local allowed={}
+    local ledger=arg[5] and io.open(arg[5],'rb')
+    if ledger then
+        for _,change in ipairs(assert(json.parse(ledger:read('*a')))) do
+            allowed[change[1]..'/'..change[2]]=change
+        end
+        ledger:close()
+    end
     old:foreach('passwall2','shunt_rules',function(r) options[#options+1]=r['.name'] end)
-    local keys, assigned, shunts=0,0,0
+    local keys, assigned, shunts, managed=0,0,0,0
     old:foreach('passwall2','nodes',function(s)
         if s.protocol~='_shunt' then return end
         shunts=shunts+1
         local id=s['.name']
         assert(current:get('passwall2',id,'protocol')=='_shunt','an existing shunt node disappeared')
         for _,k in ipairs(options) do
-            assert(s[k]==current:get('passwall2',id,k),'an existing egress selection changed')
+            local v=current:get('passwall2',id,k)
+            local planned=allowed[id..'/'..k]
+            assert(s[k]==v or (planned and s[k]==planned[3] and (v or false)==planned[4]),'an existing egress selection changed: '..k)
+            if s[k]~=v then managed=managed+1 end
             keys=keys+1
             if s[k] then assigned=assigned+1 end
         end
     end)
     assert(shunts>0)
-    print(string.format('All %d original egress fields equal (%d configured, %d shunts)',keys,assigned,shunts))
+    print(string.format('Verified %d original egress fields (%d configured, %d shunts, %d published default changes)',keys,assigned,shunts,managed))
 elseif command=='references' then
     local cur=require('uci').cursor(arg[2],arg[3])
     local set={}
@@ -118,6 +305,16 @@ elseif command=='references' then
         end
     end)
     for k in pairs(set) do print(k) end
+elseif command=='cache-list' then
+    local runtime=assert(json.parse(read(arg[2])))
+    for _,s in ipairs(assert(runtime.route).rule_set or {}) do
+        local path=s.path
+        local name=type(path)=='string' and path:match('^/tmp/etc/passwall2_tmp/singbox_srss/([^/]+)$')
+        if name then
+            assert(name:match('^geo%w+%-[%w_.!@-]+%.srs$'),'Unexpected runtime cache name')
+            print(name)
+        end
+    end
 elseif command=='ads' then
     local cur=require('uci').cursor(arg[2],arg[3])
     local cfg,id='passwall2','PfAdsSafe'
@@ -179,7 +376,6 @@ elseif command == 'config' then
         end
         local node=cur:get(cfg,shunt,'default_node')
         assert(node and cur:get(cfg,node)=='nodes', 'select an existing default proxy on the CN shunt')
-        local anchors={before_world='WorldFirst',before_directfront='DirectFront',before_proxyfront='ProxyFront',before_cn='CN'}
         local function index_of(id)
             local n=0
             cur:foreach(cfg,nil,function(s) if s['.name']==id then return false end;n=n+1 end)
@@ -209,15 +405,10 @@ elseif command == 'config' then
         for _,id in ipairs(ordered) do
             local n=index_of(id);assert(n>last,'custom anchor order');last=n
         end
-        table.sort(entries,function(a,b) return a.rank<b.rank or (a.rank==b.rank and a.id<b.id) end)
+        table.sort(entries,by_rank)
         for _,e in ipairs(entries) do
             if e.id~='PfAdsSafe' then
-                local dest=assert(({direct='_direct',hy2='_default',default='_default'})[e.outbound],'unknown outbound')
-                cur:set(cfg,e.id,'shunt_rules')
-                cur:set(cfg,e.id,'remarks',e.label);cur:set(cfg,e.id,'group','CN')
-                if #e.domains>0 then cur:set(cfg,e.id,'domain_list',table.concat(e.domains,'\n')) end
-                if #e.ips>0 then cur:set(cfg,e.id,'ip_list',table.concat(e.ips,'\n')) end
-                cur:set(cfg,shunt,e.id,dest)
+                add_rule(cur,e,shunt)
                 assert(cur:reorder(cfg,e.id,index_of(assert(anchors[e.position]))))
             end
         end

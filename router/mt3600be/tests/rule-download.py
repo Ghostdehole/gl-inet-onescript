@@ -51,9 +51,12 @@ case "$*" in
     write('bin/logger','#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIX/scheduler-log"\n')
     write('previous-manifest',meta.decode())
     write('new-manifest',manifest('new',b'newgood'))
-    write('bin/ucode','#!/bin/sh\nprintf "57575\\n"\n')
+    write('bin/ucode','''#!/bin/sh
+case "$2" in *'rows=[]'*) printf '["previous"]';; *'rows=json'*) exit 0;; *) echo 57575;; esac
+''')
     write('bin/lua','''#!/bin/sh
 case "$2" in
+  cache-list) exit 0;;
   manifest) case "$(cat "$3")" in prior|new) if [ "$(cat "$3")" = prior ]; then cat "$FIX/previous-manifest"; else cat "$FIX/new-manifest"; fi;; *) exit 9;; esac;;
   catalog) test "$(cat "$3/geosite.dat")" = newgood && touch "$FIX/validated-new-asset"; exit 17;;
   *) exit 18;; esac
