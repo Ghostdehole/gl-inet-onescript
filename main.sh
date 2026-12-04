@@ -2,9 +2,9 @@
 # Download and verify the pinned release for this device.
 set -eu
 umask 077
-release=mt3600be-op25-v1.3.0
-archive=mt3600be-op25-1.3.0.tar.gz
-archive_sha=4ad12043016524a220295c5f11207d3cc6031d4c35f6f93a06c4167f5b4f3180
+release=mt3600be-op25-v1.3.1
+archive=mt3600be-op25-1.3.1.tar.gz
+archive_sha=3a4809e8488ab887e4872da38ccc049b8e926b5fea8f8728f078e459f719695a
 upstream=ff7ddd1e4059506e42679722e7d9d8b886ea593a
 upstream_sha=b62f28f137586bb20cf1066a20d83dddf8256047257fd273b5ee3f8b215911be
 repo=https://github.com/Ghostdehole/gl-inet-onescript
@@ -14,7 +14,7 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 case "$mode" in
     menu|check|argon|glinjector|istore|quickstart|quickstart-menu-fix|passwall2|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|all|legacy) ;;
     uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
-    hosts-fix|uninstall-hosts-fix|rule-tools|rules-subscribe|uninstall-rule-tools|dns-fix|uninstall-dns-fix) ;;
+    hosts-fix|uninstall-hosts-fix|gl-login-fix|uninstall-gl-login-fix|rule-tools|rules-subscribe|uninstall-rule-tools|dns-fix|uninstall-dns-fix) ;;
     *) die '未知选项。' ;;
 esac
 

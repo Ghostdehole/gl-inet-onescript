@@ -69,6 +69,13 @@ snapshot() {
 before=$(snapshot)
 run_component glinjector
 target /usr/bin/apk info -e 'glinjector=3.0.7-r9'
+target /bin/sh /tmp/personal/gl-login-fix/install.sh check
+run_component uninstall-gl-login-fix
+[[ "$(snapshot)" == "$before" ]]
+run_component gl-login-fix
+run_component gl-login-fix
+target /bin/sh /tmp/personal/gl-login-fix/install.sh check
+run_component uninstall-gl-login-fix
 [[ "$(snapshot)" == "$before" ]]
 # Exercise a later, genuine offline local install with @passwall entries in apk world.
 target /usr/bin/apk --no-network del --no-scripts --no-commit-hooks glinjector

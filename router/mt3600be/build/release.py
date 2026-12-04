@@ -9,7 +9,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.3.0.tar.gz"
+ARCHIVE = "mt3600be-op25-1.3.1.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):
@@ -44,7 +44,7 @@ def build(output):
             for name, data in sorted(blobs.items()):
                 add_file(archive, "assets/" + name, data)
             add_file(archive, "assets/SHA256SUMS", ("\n".join(checks)+"\n").encode())
-            for folder in ("hosts-fix", "personal"):
+            for folder in ("gl-login-fix", "hosts-fix", "personal"):
                 for src in sorted((ROOT/folder).rglob("*")):
                     if not src.is_file() or "packages" in src.parts or src.suffix not in (".sh",".lua",".awk",".js",".json"):
                         continue

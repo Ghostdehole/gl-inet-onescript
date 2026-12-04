@@ -35,7 +35,7 @@ for p in geoview luci-app-passwall2 luci-i18n-passwall2-zh-cn; do printf '%s\\n'
     write("personal/rule-tools.sh", "#!/bin/sh\nexit 0\n")
     write("personal/dns-kit.sh", "#!/bin/sh\nexit 0\n")
     write("sandbox/etc/version.build", "1204\n")
-    for patch in (*view_patches, "quickstart-menu-fix"):
+    for patch in (*view_patches, "quickstart-menu-fix", "gl-login-fix"):
         write(patch + "/install.sh", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE/' + patch + '-calls"\n')
     model = write("sandbox/tmp/sysinfo/board_name", "glinet,gl-mt3600be\n")
     write("sandbox/etc/glversion", "4.11.0\n")
@@ -122,6 +122,7 @@ esac
     assert " add " not in run(["all"], False)
     write("assets/" + assets[-1], assets[-1])
     assert " add " in run(["glinjector"], LUCI="0")
+    assert (root / "gl-login-fix-calls").read_text().splitlines()[-1] == "install"
     assert " add " not in run(["glinjector"], False, LEGACY_GL="1")
     write("state", "")
     assert " add " not in run(["istore"], False, FAIL_STEP="update")
@@ -145,7 +146,7 @@ esac
     for action, operation in [("quickstart-menu-fix", "install"), ("uninstall-quickstart-menu-fix", "uninstall")]:
         assert " add " not in run([action])
         assert menu_calls.read_text().splitlines()[-1] == operation
-    for patch in view_patches:
+    for patch in (*view_patches, "gl-login-fix"):
         calls = root / (patch + "-calls")
         assert calls.read_text().splitlines()[-1] == "install"
         assert " add " not in run(["uninstall-" + patch])

@@ -59,6 +59,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/luci-browser" --no-audit --no-fund --ignore-scripts playwright@1.62.1
           "$RUNNER_TEMP/luci-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/gl-login-browser.cjs
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/interfaces-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \

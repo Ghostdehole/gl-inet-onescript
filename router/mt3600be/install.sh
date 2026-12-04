@@ -31,6 +31,7 @@ GL-MT3600BE · OpenWrt 25
    firewall-view-fix   防火墙状态页识别原厂 MAC 黑名单规则
    view-cache-fix      更新 LuCI 页面脚本的缓存标识
    quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
+   gl-login-fix       修复 GL 登录页输入密码后进入 LuCI 的按钮
    hosts-fix         补齐主机名映射页面
    rule-tools        安装或更新平台目录与规则订阅工具
    rules-subscribe   选好并运行 CN 分流节点后，订阅并定时更新公开规则
@@ -72,7 +73,7 @@ status() {
     for pkg in luci-theme-argon luci-app-store luci-app-quickstart quickstart glinjector luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box; do
         if apk info -e "$pkg" >/dev/null 2>&1; then apk list --installed "$pkg"; else printf '%s 尚未安装\n' "$pkg"; fi
     done
-    for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix quickstart-menu-fix; do
+    for patch in gl-login-fix interfaces-fix channel-fix firewall-view-fix view-cache-fix quickstart-menu-fix; do
         if [ -f "$base/$patch/install.sh" ]; then
             sh "$base/$patch/install.sh" status || :
         fi
@@ -184,6 +185,7 @@ install_injector() {
         install_local GlInjector 'libc libuci-lua luci-lib-nixio lua-cjson' "$work/glinjector-$injector_version.apk"
     fi
     apk info -e "glinjector=$injector_version" >/dev/null || die 'GL 个性化助手安装状态异常。'
+    install_supported_view gl-login-fix
     echo 'GL 个性化助手已安装，可在 GL 面板中选择并应用外观。'
 }
 
@@ -360,7 +362,7 @@ case "$action" in
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
     8) action=interfaces-fix ;; 9) action=channel-fix ;; 10) action=luci-fixes ;;
     all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix|hosts-fix|rule-tools|rules-subscribe|dns-fix|uninstall-hosts-fix|uninstall-rule-tools|uninstall-dns-fix) ;;
-    uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
+    gl-login-fix|uninstall-gl-login-fix|uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
 target
@@ -373,6 +375,7 @@ case "$action" in
     dns-fix) exec sh "$base/personal/dns-kit.sh" install ;;
     uninstall-dns-fix) exec sh "$base/personal/dns-kit.sh" remove ;;
     luci-fixes)
+        if apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then install_supported_view gl-login-fix; fi
         for patch in interfaces-fix channel-fix firewall-view-fix hosts-fix view-cache-fix; do
             sh "$base/$patch/install.sh" install
         done
@@ -383,7 +386,7 @@ case "$action" in
     interfaces-fix|channel-fix|firewall-view-fix)
         sh "$base/$action/install.sh" install
         exec sh "$base/view-cache-fix/install.sh" install ;;
-    view-cache-fix|quickstart-menu-fix|hosts-fix) exec sh "$base/$action/install.sh" install ;;
+    view-cache-fix|quickstart-menu-fix|hosts-fix|gl-login-fix) exec sh "$base/$action/install.sh" install ;;
     uninstall-*) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
 esac
 case "$action" in
