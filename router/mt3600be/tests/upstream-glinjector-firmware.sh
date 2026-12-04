@@ -69,6 +69,8 @@ if [[ $scenario == clean ]]; then
     component glinjector-upstream
     [[ "$(verify)" == inactive ]]
     target /usr/bin/apk info -e 'glinjector=3.0.7-r11'
+    install -m 0644 "$(dirname "$0")/guarded-upload.lua" "$root/tmp/personal-ci/guarded-upload.lua"
+    target /usr/bin/lua5.1 /tmp/personal-ci/guarded-upload.lua /usr/libexec/glinjector/upload.lua /www/upload/bg_example.jpg
     check_nginx
     component glinjector-upstream
     [[ "$(verify)" == inactive && "$(protected)" == "$before_protected" ]]
