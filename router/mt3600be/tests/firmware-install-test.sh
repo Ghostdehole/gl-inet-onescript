@@ -121,6 +121,17 @@ target /bin/sh -c '
 '
 while IFS= read -r arch; do [[ -z "$arch" ]] || target /bin/grep -Fxq "$arch" /etc/apk/arch; done <<<"$original_arch"
 [[ "$(snapshot)" == "$before" && "$(target /bin/sh -c 'uci export uhttpd')" == "$webcfg" ]]
+# A fresh install received the exact bundled core above. A pre-existing core
+# built by the administrator with the same version must survive a retry.
+target /bin/sh -c '
+    set -eu
+    mv /usr/bin/sing-box /usr/bin/sing-box.fixture-original
+    printf "%s\n" "#!/bin/sh" "echo sing-box version 1.14.7" > /usr/bin/sing-box
+    chmod 755 /usr/bin/sing-box
+    sha256sum /usr/bin/sing-box > /tmp/personal-ci/preexisting-core.sha
+'
+run_component passwall2
+target /bin/sh -c 'set -e; sha256sum -c /tmp/personal-ci/preexisting-core.sha; mv /usr/bin/sing-box.fixture-original /usr/bin/sing-box'
 transactions=$(target /bin/cat /tmp/personal-ci/add-calls)
 for action in glinjector argon istore quickstart passwall2 all; do run_component "$action"; done
 [[ "$(target /bin/cat /tmp/personal-ci/add-calls)" == "$transactions" ]]

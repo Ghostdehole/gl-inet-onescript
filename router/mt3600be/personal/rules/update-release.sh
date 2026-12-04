@@ -112,19 +112,32 @@ if [ -z "$old_pointer" ]; then
 fi
 if [ "$action" = update ] && [ -f "$base/paused" ]; then echo 'Updates are paused after a manual rollback; run resume to follow latest again'; exit 0; fi
 
-# Use the router's normal trusted CA store and the loopback outbound already
-# created by PassWall2 if the device's own direct connection to GitHub fails.
-socks=
-for c in /tmp/etc/passwall2/nodesocks_default_*.json; do
-    [ -f "$c" ] || continue
-    port=$(ucode -e 'let j=json(require("fs").readfile(ARGV[0])); for(let i in j.inbounds) if((i.protocol=="socks"||i.type=="socks")&&i.listen=="127.0.0.1"){printf("%d",i.port||i.listen_port);break;}' "$c")
-    case "$port" in ''|*[!0-9]*) continue;; esac
-    [ "$port" -ge 1 ] && [ "$port" -le 65535 ] && { socks="socks5h://127.0.0.1:$port";break; }
-done
+# Local PassWall2 runtime files describe the SOCKS inbounds. Read only their
+# loopback ports, and only after a direct request failed.
+proxy_ports() {
+    local c
+    for c in /tmp/etc/passwall2/nodesocks_default_*.json; do
+        [ -f "$c" ] || continue
+        ucode -e 'let j=json(require("fs").readfile(ARGV[0])); for(let i in j.inbounds) if((i.protocol=="socks"||i.type=="socks")&&i.listen=="127.0.0.1"){let p=i.port||i.listen_port; if(type(p)=="int"&&p>=1&&p<=65535)printf("%d\n",p);}' "$c" 2>/dev/null || :
+    done | sort -nu
+}
+valid_download() {
+    if [ "$2" = manifest ]; then lua "$helper" manifest "$1" > "$work/release.candidate"
+    else [ "$(wc -c < "$1")" -eq "$3" ] && [ "$(sha "$1")" = "$2" ]; fi
+}
 download() {
-    local url="$1" file="$2" limit="$3"
-    if [ -n "$socks" ] && curl --proxy "$socks" --noproxy '' -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 6 --max-time 150 --max-filesize "$limit" -o "$file" "$url"; then return 0; fi
-    curl --noproxy '*' -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 150 --max-filesize "$limit" -o "$file" "$url"
+    local url="$1" file="$2" limit="$3" expected="$4" port
+    set -- -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 6 --max-time 150 --max-filesize "$limit" -o "$file.part" "$url"
+    if curl -q --noproxy '*' "$@" && valid_download "$file.part" "$expected" "$limit"; then mv "$file.part" "$file"; return; fi
+    for port in $(proxy_ports); do
+        case "$port" in ''|*[!0-9]*) continue;; esac
+        rm -f "$file.part"
+        if curl -q --proxy "socks5h://127.0.0.1:$port" --noproxy '' "$@" && valid_download "$file.part" "$expected" "$limit"; then
+            echo 'Verified rule download through local PassWall2.' >&2
+            mv "$file.part" "$file"; return
+        fi
+    done
+    err 'Unable to download and verify the official rule release over the direct or local PassWall2 route.'
 }
 if [ "$action" = rollback ] || [ "$action" = rollback-check ]; then
     previous=$(readlink "$base/previous") || err 'No previous subscription release available'
@@ -132,8 +145,8 @@ if [ "$action" = rollback ] || [ "$action" = rollback-check ]; then
     cp "$base/$previous/release" "$work/release"
     source_dir="$base/$previous"
 else
-    download https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest "$work/meta" 1048576
-    lua "$helper" manifest "$work/meta" > "$work/release"
+    download https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest "$work/meta" 1048576 manifest
+    mv "$work/release.candidate" "$work/release"
     source_dir=$old_assets
 fi
 tag=$(head -n 1 "$work/release")
@@ -148,7 +161,7 @@ fi
 while read -r hash size name; do
     if [ -f "$source_dir/$name" ] && [ "$(sha "$source_dir/$name")" = "$hash" ]; then cp "$source_dir/$name" "$work/files/$name"
     elif [ "$action" = rollback ] || [ "$action" = rollback-check ]; then err "Stored previous release failed checksum: $name"
-    else download "https://github.com/Ghostdehole/routing-rules/releases/download/$tag/$name" "$work/files/$name" "$size"; fi
+    else download "https://github.com/Ghostdehole/routing-rules/releases/download/$tag/$name" "$work/files/$name" "$size" "$hash"; fi
     [ "$(wc -c < "$work/files/$name")" -eq "$size" ] && [ "$(sha "$work/files/$name")" = "$hash" ] || err "Broken release asset: $name"
 done < "$work/expected"
 ads=absent

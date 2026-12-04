@@ -27,6 +27,8 @@ jobs:
         run: sudo python3 router/mt3600be/build/glinjector/verify-install.py
       - name: Exercise installer retries and input validation
         run: python3 router/mt3600be/tests/smoke.py
+      - name: Check rule downloads and retention of the last working release
+        run: python3 router/mt3600be/tests/rule-download.py
       - name: Test QuickStart repository checks against valid and failed indexes
         run: python3 router/mt3600be/quickstart-fix/test.py
       - name: Check firewall warning decisions against synthetic rule snapshots

@@ -283,7 +283,7 @@ add_feed_file() {
 
 install_passwall() {
     local key=/etc/apk/keys/passwall.pub feed=/etc/apk/repositories.d/passwall2.list
-    local url pk fresh=0 enabled opt
+    local url pk fresh=0 enabled opt new_sing_box=0
     mkdir -p "$work/pw-keys"
     # Official openwrt-passwall-build/files/apk.pub, verified in the tested release.
     cat > "$work/pw-keys/passwall.pub" <<'PEM'
@@ -324,8 +324,9 @@ PEM
         die '预演需要变更已有软件，或从第三方源安装内核模块，已停止。'
     add_feed_file "$work/pw-keys/passwall.pub" "$key"
     add_feed_file "$work/pw-feed.list" "$feed"
+    if [ ! -e /usr/bin/sing-box ] && [ ! -L /usr/bin/sing-box ]; then new_sing_box=1; fi
     passwall_apk add "$@" || die 'PassWall2 安装未完成，签名源已保留供重试。'
-    install_pinned_payload
+    install_pinned_payload "$new_sing_box"
     apk info -e luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box v2ray-geoip v2ray-geosite >/dev/null ||
         die 'PassWall2 组件安装状态异常。'
     if [ "$fresh" = 1 ] && [ -f /etc/config/passwall2 ]; then

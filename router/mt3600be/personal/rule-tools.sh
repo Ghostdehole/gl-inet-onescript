@@ -20,7 +20,7 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 known() {
     case "$1:$2" in
         platform-catalog.js:e3f2d81b353cc4ccab5f49b37b486c270aab2e2a8f957032b6501e5eec30ec99|platform-catalog.js:bb7fda2cbcfc31f3de393c5cc32d2b7109c3cdf1166d13fadeff5fcd877d8791|\
-        update-release.sh:d51ac3a5df951e4317065018941db7191eebbc087f6c4667df496a7f2c135c31|update-release.sh:51accce9a6430d38b6c7ba0ed1b19e8c540fca55a5c2e4c5e666e89ecd5921cd|\
+        update-release.sh:d51ac3a5df951e4317065018941db7191eebbc087f6c4667df496a7f2c135c31|update-release.sh:51accce9a6430d38b6c7ba0ed1b19e8c540fca55a5c2e4c5e666e89ecd5921cd|update-release.sh:2cb7f149d0e7f783c1ad1be5033c840bb43bdd5b2ce855b9c2d59bd3995869dd|\
         check-scheduled.sh:6931a8bf2aa5544625985f2b8f20b85172e2dbc3cae7679dab8ea829a25d4bd4|\
         release-helper.lua:c41715624f55d134a133404a461d820fc8299e18936e178ccbaa0896ed022f5a|release-helper.lua:a7212f03510596e7d75ba789d3dbec60aab9f89e8effee6a41295f0f4ba4b436) return 0;;
     esac
