@@ -6,7 +6,7 @@ base=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd)
 state=/usr/libexec/mt3600be-gl-login
 core=/etc/glinjector/core.js
 stock=097f4360a2e1cf06740d6ca0bbdef7161cf372fca0ceeace50b7a230a6d985a2
-patched=ce621b7ba4aa22f58423a55a51fed410d524238efcb2077b770e9e4bc4fd5638
+patched=2c17acaf18f7e4cae99adc390ba96e01fab3f1e9c9c633c4ce16b3f4b4530d4d
 fail() { echo "$*" >&2; exit 1; }
 unsupported() { echo "$*" >&2; exit 3; }
 present() { [ -e "$1" ] || [ -L "$1" ]; }
@@ -19,7 +19,7 @@ regular "$core" && apk info -e 'glinjector=3.0.7-r9' >/dev/null 2>&1 ||
     unsupported 'Supported GlInjector package is absent'
 digest=$(sha256sum "$core")
 case "${digest%% *}" in "$stock"|"$patched") ;; *) unsupported 'Unrecognized GlInjector template';; esac
-files='install.sh patch.lua login.js'
+files='install.sh patch.lua login.js https-login.html'
 for f in $files; do regular "$base/$f" || fail 'Incomplete login fix'; done
 if present "$state"; then
     [ -d "$state" ] && [ ! -L "$state" ] || fail 'Unexpected login fix directory'
@@ -32,7 +32,7 @@ flock -n 8 || fail 'Another login fix is running'
 tmp=''
 if [ "$action" = install ] && [ ! -d "$state" ]; then
     tmp=$(mktemp -d /usr/libexec/.mt3600be-gl-login.XXXXXXXX)
-    trap 'rm -f "$tmp/install.sh" "$tmp/patch.lua" "$tmp/login.js"; rmdir "$tmp" 2>/dev/null || :' EXIT
+    trap 'rm -f "$tmp/install.sh" "$tmp/patch.lua" "$tmp/login.js" "$tmp/https-login.html"; rmdir "$tmp" 2>/dev/null || :' EXIT
     for f in $files; do cp "$base/$f" "$tmp/$f"; done
     chmod 700 "$tmp/install.sh"
 fi

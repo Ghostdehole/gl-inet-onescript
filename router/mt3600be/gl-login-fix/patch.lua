@@ -7,6 +7,7 @@ local json = require "cjson"
 local template = "/etc/glinjector/core.js"
 local runtime = "/www/js/glinjector-local.js"
 local home = "/www/gl_home.html"
+local bridge = "/www/luci-static/resources/mt3600be-luci-login.html"
 local tag = '(<script data%-glinjector="local" src="/js/glinjector%-local%.js%?v=)([%d%-]+)("></script>)'
 
 local function exists(path) return fs.lstat(path) ~= nil end
@@ -41,6 +42,7 @@ local function config(t, live)
     return value
 end
 local function write(path, text)
+    if text == nil then assert(os.remove(path)); return end
     local tmp = path .. ".mt3600be-login-tmp"
     -- The enclosing advisory lock is also used by GlInjector's settings handler.
     local flags = nixio.open_flags("creat","excl","wronly")
@@ -53,7 +55,7 @@ local function write(path, text)
             pos = pos + n
         end
         assert(fd:sync())
-        local perms = assert(fs.stat(path).modestr, "Original permissions unavailable")
+        local perms = exists(path) and assert(fs.stat(path).modestr, "Original permissions unavailable") or "rw-r--r--"
         assert(fs.chmod(tmp, perms), "Cannot preserve original file permissions")
     end)
     fd:close()
@@ -61,7 +63,7 @@ local function write(path, text)
     if not ok then os.remove(tmp); error(err) end
 end
 local function change()
-    for _, path in ipairs({runtime,home}) do
+    for _, path in ipairs({runtime,home,bridge}) do
         assert(not exists(path .. ".gz") and not exists(path .. ".br"), "Unknown compressed asset")
     end
     local original = read(template)
@@ -79,13 +81,16 @@ local function change()
     local active = exists(runtime) and read(runtime) or nil
     assert(active or count == 0, "GlInjector runtime is missing")
     local live_config, live_patched
+    local bridge_src = read(folder .. "/https-login.html")
+    local bridge_now = exists(bridge) and read(bridge) or nil
+    assert(not bridge_now or bridge_now == bridge_src, "Unrecognized HTTPS login page")
     if active then
         live_config = config(adapted,active)
         live_patched = live_config ~= nil
         if not live_config then live_config = assert(config(stock,active), "Unrecognized generated GlInjector script") end
     end
     if mode == "status" or mode == "check" then
-        local ready = patched and (not active or live_patched)
+        local ready = patched and (not active or live_patched) and bridge_now == bridge_src
         print(ready and "GlInjector native login installed" or "GlInjector native login not installed")
         return mode == "status" or ready
     end
@@ -93,22 +98,24 @@ local function change()
     local enable = mode == "install"
     local target = enable and adapted or stock
     local updates = {}
+    if enable and not bridge_now then updates[#updates+1] = {bridge,nil,bridge_src} end
     if original ~= target then updates[#updates+1] = {template,original,target} end
     if active and live_patched ~= enable then
         updates[#updates+1] = {runtime,active,substitute(target,"GL_UI_CONFIG",live_config)}
         if count == 1 then updates[#updates+1] = {home,page,updated} end
     end
+    if not enable and bridge_now then updates[#updates+1] = {bridge,bridge_now,nil} end
     local done = 0
     local ok, err = pcall(function()
         for i,u in ipairs(updates) do
-            assert(read(u[1]) == u[2],"Concurrent modification")
+            assert((exists(u[1]) and read(u[1]) or nil) == u[2],"Concurrent modification")
             write(u[1],u[3]); done = i
         end
     end)
     if not ok then
         for i=done,1,-1 do
             local u = updates[i]
-            if read(u[1]) == u[3] then write(u[1],u[2]) end
+            if (exists(u[1]) and read(u[1]) or nil) == u[3] then write(u[1],u[2]) end
         end
         error(err)
     end

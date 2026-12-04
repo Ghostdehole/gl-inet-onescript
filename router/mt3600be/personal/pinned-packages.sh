@@ -26,16 +26,16 @@ install_pinned_payload() {
         if [ -n "$path" ] && [ "$path" != "/usr/bin/$name" ]; then echo "保留 $name 自定义路径 $path";continue; fi
         path=/usr/bin/$name
         test ! -L "$path" || die "现有 $name 是符号链接，请核对后安装。"
-        if [ -x "$path" ]; then
+        if [ "$name" = sing-box ] && [ "$new_sing_box" = 1 ] && [ -x "$path" ]; then
+            # Select the release build even if the dependency feed advanced today.
+            if cmp -s "$path" "$pkg/$name"; then continue; fi
+        elif [ -x "$path" ]; then
             output=$("$path" version 2>/dev/null) || die "无法识别 $name。"
             case "$name" in xray) current=$(printf '%s\n' "$output" | awk 'NR==1{print $2}');;
                 *) current=$(printf '%s\n' "$output" | awk 'NR==1{print $3}');; esac
             [ -n "$current" ] || die "无法识别 $name 版本。"
-            if [ "$current" = "$ver" ]; then
-                # A fresh dependency install may provide its own build of the same version.
-                # Preserve pre-existing administrator binaries, including local same-version builds.
-                if [ "$name" != sing-box ] || [ "$new_sing_box" != 1 ] || cmp -s "$path" "$pkg/$name"; then continue; fi
-            elif [ "$(apk version -t "$current" "$ver")" != '<' ]; then echo "保留较新版 $name $current";continue; fi
+            if [ "$current" = "$ver" ]; then continue; fi
+            if [ "$(apk version -t "$current" "$ver")" != '<' ]; then echo "保留较新版 $name $current";continue; fi
         elif [ -e "$path" ]; then die "$name 的现有文件不可执行。"; fi
         tmp=$(mktemp "/usr/bin/.$name.XXXXXXXX")
         cp "$pkg/$name" "$tmp" && chmod 755 "$tmp" && "$tmp" version >/dev/null && mv -f "$tmp" "$path" ||
