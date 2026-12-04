@@ -197,6 +197,24 @@ target /bin/sh -c '
     test "$(uci -c "$s/conf" get passwall2.MyShunt.PfCnSupplement)" = _direct
 '
 
+# Native UCI must produce the same rule order and destinations on an upgrade
+# as on a fresh install. Generate the catalogue in this disposable fixture.
+python3 - "$root/tmp/personal-ci/policy" <<'PY'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+rows = json.loads((p / 'policy.json').read_text())
+rows.append(dict(id='PfAdsSafe', label='Ads', domains=['rule-set:local:/usr/share/routing-rules/current/ads.srs'],
+                 ips=[], outbound='reject', position='before_world', rank=2))
+def fillers(prefix, count):
+    return [dict(id=f'Pf{prefix}{i}', label=f'{prefix} {i}', domains=[f'full:{prefix.lower()}{i}.invalid'],
+                 ips=[], outbound='default', position='before_proxyfront', rank=1000+i) for i in range(count)]
+(p / 'policy.json').write_text(json.dumps(rows + fillers('Base', 45)))
+(p / 'catalog.json').write_text(json.dumps(fillers('Optional', 710)))
+PY
+install -m 0644 "$(dirname "$0")/native-rule-upgrade.sh" "$root/tmp/personal-ci/native-rule-upgrade.sh"
+target /bin/sh /tmp/personal-ci/native-rule-upgrade.sh /tmp/personal-ci /tmp/personal-ci/policy /usr/libexec/routing-rules/release-helper.lua
+
 # Build the same menu before and after the backend starts, using LuCI's real
 # Lua route loader. Keep the generated tree across the simulated transition.
 menu_patch=/tmp/personal/quickstart-menu-fix/install.sh
