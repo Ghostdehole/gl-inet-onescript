@@ -99,6 +99,11 @@ target /bin/sh -c '
 before=$(snapshot)
 webcfg=$(target /bin/sh -c 'uci export uhttpd')
 original_arch=$(target /bin/cat /etc/apk/arch)
+# A second chroot has factory LuCI installed, no GlInjector package, and no
+# owner configuration. Installing r10 there cannot influence the r9 tests.
+clean=$(mktemp -d)
+cp -a --reflink=auto "$root/." "$clean/"
+bash "$(dirname "$0")/upstream-glinjector-firmware.sh" "$clean" clean
 for action in argon istore quickstart passwall2 glinjector; do run_component "$action"; done
 target /bin/sh -c '
     set -eu

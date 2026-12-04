@@ -23,6 +23,8 @@ echo 'Verified official MT3600BE 4.11.0 beta2-1204 root filesystem'
 mkdir -p "$root/tmp/sysinfo" "$root/rom/etc/apk" "$root/rom/www"
 cp "$root/etc/apk/arch" "$root/rom/etc/apk/arch"
 cp "$root/www/gl_home.html" "$root/rom/www/gl_home.html"
+mkdir -p "$root/rom/etc/nginx/conf.d"
+cp "$root/etc/nginx/conf.d/gl.conf" "$root/rom/etc/nginx/conf.d/gl.conf"
 printf 'glinet,gl-mt3600be\n' > "$root/tmp/sysinfo/board_name"
 [[ -e "$root/dev/null" ]] || mknod -m 666 "$root/dev/null" c 1 3
 target() { chroot "$root" /bin/busybox env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"; }
@@ -34,6 +36,21 @@ case "$default_arch" in aarch64|aarch64_cortex-a53) ;; *) exit 1 ;; esac
 test "$(target /bin/sed -n '1p' /etc/apk/arch)" = aarch64_cortex-a53
 test "$(target /bin/cat /etc/version.build)" = 1204
 if [[ ${1:-} == --base ]]; then exit 0; fi
+
+# Export the factory panel before any package or appearance test changes it.
+# Only public presentation assets are copied. Do not traverse firmware symlinks.
+if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
+    mkdir -p "$LUCI_BROWSER_FIXTURE/gl-www"
+    cd "$root/www"
+    install -m 0644 gl_home.html "$LUCI_BROWSER_FIXTURE/gl-www/"
+    for dir in js views i18n theme css; do
+        [[ -d $dir && ! -L $dir ]] || continue
+        while IFS= read -r -d '' file; do
+            install -D -m 0644 "$file" "$LUCI_BROWSER_FIXTURE/gl-www/$file"
+        done < <(find "$dir" -type f -print0)
+    done
+    cd "$stage"
+fi
 
 mkdir -p "$root/tmp/personal"
 python3 "$component/build/release.py" "$stage/release"
@@ -95,7 +112,7 @@ target /bin/sh "$cache_control" uninstall
 # Pass only the public LuCI resources to an unprivileged browser on the runner.
 if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
     fixture=$LUCI_BROWSER_FIXTURE
-    mkdir -m 0755 "$fixture"
+    mkdir -p -m 0755 "$fixture"
     mkdir -p "$fixture/www/luci-static/bootstrap"
     target /bin/sh /tmp/personal/interfaces-fix/install.sh uninstall
     target /bin/sh /tmp/personal/channel-fix/install.sh uninstall
@@ -129,3 +146,5 @@ if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
     target /bin/sh /tmp/personal/channel-fix/install.sh install
     install -m 0644 "$root/www/luci-static/resources/view/status/channel_analysis.js" "$fixture/channel-patched.js"
 fi
+
+bash "$component/tests/upstream-glinjector-firmware.sh" "$root" migrated
