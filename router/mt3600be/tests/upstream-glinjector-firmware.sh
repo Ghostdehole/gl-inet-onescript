@@ -8,7 +8,8 @@ scenario=$2
 case $scenario in clean|migrated) ;; *) exit 2;; esac
 trap 'rc=$?; echo "::error::GlInjector $scenario regression failed at line $LINENO"; exit "$rc"' ERR
 target() {
-    unshare --net chroot "$root" /bin/busybox env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"
+    unshare --net --pid --fork --kill-child chroot "$root" /bin/busybox env -i \
+        PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"
 }
 component() { target /bin/sh /tmp/personal/install.sh "$1"; }
 record() {
