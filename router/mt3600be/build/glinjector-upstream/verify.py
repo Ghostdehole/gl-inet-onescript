@@ -9,7 +9,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
-from upstream import ASSETS, NAME, digest, read_ipk, unpack_tool
+from upstream import ASSETS, NAME, digest, protected_entries, read_ipk, unpack_tool
 
 
 def verify_package(apk, package, entries, scripts, root):
@@ -46,7 +46,7 @@ def verify_package(apk, package, entries, scripts, root):
     for kind in scripts:
         if not any(line.lstrip().startswith(kind + ":") for line in dump.splitlines()):
             raise RuntimeError(f"Missing native lifecycle phase: {kind}")
-    print("Verified all 14 regular files, directories, modes, owners and native lifecycle phases.")
+    print("Verified all 16 package files, original login core, upload guard, modes, owners and native lifecycle phases.")
 
 
 if __name__ == "__main__":
@@ -61,4 +61,4 @@ if __name__ == "__main__":
         folder = Path(temp)
         apk = folder / "apk.static"
         unpack_tool(opt.inputs, apk)
-        verify_package(apk, opt.package.resolve(), entries, scripts, folder / "verified")
+        verify_package(apk, opt.package.resolve(), protected_entries(entries), scripts, folder / "verified")

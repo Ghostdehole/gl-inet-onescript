@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repackage the upstream GlInjector IPK as a native, byte-verified APK."""
+"""Build the original GlInjector login with a separately checked wallpaper upload."""
 
 import argparse
 import os
@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from upstream import ASSETS, EPOCH, NAME, digest, read_ipk, unpack_tool
+from upstream import ASSETS, EPOCH, NAME, digest, protected_entries, read_ipk, unpack_tool
 from verify import verify_package
 
 
@@ -30,8 +30,9 @@ def stage(entries, root):
 
 def build(apk, root, out, hooks):
     cmd = [apk, "mkpkg", "--files", root, "--output", out]
-    for value in ("name:glinjector", "version:3.0.7-r10", "arch:noarch",
-                  "license:GPL-3.0-only", "depends:libc", "description:GlInet UI Injector",
+    for value in ("name:glinjector", "version:3.0.7-r11", "arch:noarch",
+                  "license:GPL-3.0-only", "depends:libc libuci-lua luci-lib-nixio lua-cjson",
+                  "description:GlInjector with original login and isolated wallpaper uploads",
                   "url:https://github.com/VMatrices/glinjector", f"build-time:{EPOCH}"):
         cmd.extend(["--info", value])
     for kind, path in hooks.items():
@@ -46,7 +47,8 @@ def main():
     opt = args.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() != 0:
         args.error("Run on a root-owned, disposable Linux x86_64 runner")
-    entries, scripts = read_ipk(opt.inputs)
+    author, scripts = read_ipk(opt.inputs)
+    entries = protected_entries(author)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         apk = folder / "apk.static"
