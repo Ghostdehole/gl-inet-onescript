@@ -5,6 +5,7 @@
 | 文件 | 来源与许可 | 安装内容 |
 | --- | --- | --- |
 | glinjector-3.0.7-r9.apk | VMatrices 3.0.7 发布物，加本仓库的 GPLv3 修改 | GL 登录页、导航和外观定制页。r9 是本仓库修订号 |
+| glinjector-3.0.7-r10.apk | VMatrices v3.0.7 IPK 的原始文件，由本仓库转换为 APK | 全部 14 个数据文件与原版比对，保留作者的登录流程及安装、卸载钩子。APK 的 SHA-256 为 `4d7054cf19e24880217de584b19a9cbc2c75b7d874e3c4863c487c948ad7681d`。 |
 | luci-theme-argon-3.2.0-r1.apk | Jerrykuku 的 v3.2.0 官方 APK。项目注明 Apache-2.0、MIT | LuCI 主题与主题设置 |
 | luci-app-argon-config-3.2.0-r1.apk | 同次上游发布 | 旧主题设置包名的兼容包 |
 | luci-i18n-argon-config-zh-cn-3.2.0-r1.apk | 同次上游发布 | 主题设置简体中文翻译 |
@@ -26,6 +27,7 @@
 ~~~sh
 sudo python3 router/mt3600be/build/glinjector/build.py
 sudo python3 router/mt3600be/build/glinjector/verify-install.py
+sudo python3 router/mt3600be/build/glinjector-upstream/pack.py
 (cd router/mt3600be/assets && sha256sum -c SHA256SUMS)
 ~~~
 

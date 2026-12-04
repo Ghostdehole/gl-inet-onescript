@@ -9,6 +9,7 @@ stock_feeds=/etc/apk/repositories.d/distfeeds.list
 store_url=https://istore.istoreos.com/repo-apk
 argon_version=3.2.0-r1
 injector_version=3.0.7-r9
+upstream_version=3.0.7-r10
 work=''
 arch_stage=''
 keep_arch=0
@@ -31,6 +32,8 @@ GL-MT3600BE · OpenWrt 25
    firewall-view-fix   防火墙状态页识别原厂 MAC 黑名单规则
    view-cache-fix      更新 LuCI 页面脚本的缓存标识
    quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
+   glinjector-upstream  切换为作者原版 GlInjector 3.0.7（IPK 转 APK）
+   rollback-glinjector  恢复切换前的 r9 和美化页
    gl-login-fix       修复 GL 登录页输入密码后进入 LuCI 的按钮
    hosts-fix         补齐主机名映射页面
    rule-tools        安装或更新平台目录与规则订阅工具
@@ -107,6 +110,7 @@ argon_packages() {
 }
 
 check_injector() {
+    if apk info -e "glinjector=$upstream_version" >/dev/null 2>&1; then return 0; fi
     if apk info -e glinjector >/dev/null 2>&1 && ! apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then
         die '已有其他版本的 GL 个性化助手。为保护定制页面，本安装器仅支持干净安装或相同版本重试。'
     fi
@@ -181,6 +185,10 @@ install_argon() {
 }
 
 install_injector() {
+    if apk info -e "glinjector=$upstream_version" >/dev/null 2>&1; then
+        sh "$base/glinjector-upstream/install.sh" verify
+        return
+    fi
     if ! apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then
         install_local GlInjector 'libc libuci-lua luci-lib-nixio lua-cjson' "$work/glinjector-$injector_version.apk"
     fi
@@ -364,6 +372,7 @@ if [ "$action" = menu ]; then
     IFS= read -r action || exit 0
 fi
 case "$action" in
+    glinjector-upstream|rollback-glinjector) ;;
     0|q|Q|quit|'') exit 0 ;;
     -h|--help) menu; exit 0 ;;
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
@@ -410,11 +419,11 @@ esac
 pending=$(uci changes) || die '无法检查待提交的 UCI 设置。'
 [ -z "$pending" ] || die '当前有待提交的 UCI 设置，请先保存或撤销对应的管理页改动，再安装组件。'
 case "$action" in all|quickstart) echo 'QuickStart 将安装网络向导并启动监听网络事件的服务。';; esac
-if [ "$action" != glinjector ]; then
+if [ "$action" != glinjector ] && [ "$action" != glinjector-upstream ] && [ "$action" != rollback-glinjector ]; then
     luci_ready || die '请先通过 GL 原厂管理页“系统 → 高级设置”安装并打开 LuCI，再重新运行。'
 fi
 case "$action" in
-    all|glinjector) check_injector ;;
+    all|glinjector|glinjector-upstream|rollback-glinjector) check_injector ;;
 esac
 work=$(mktemp -d /tmp/gl-mt3600be.XXXXXXXX) || die '无法创建临时目录。'
 cleanup() {
@@ -440,7 +449,16 @@ exec 9</lib/apk
 flock -n 9 || die '另一个安装器正在运行。请稍后重试。'
 prepare_tagged_world
 case "$action" in all|argon) for file in $(argon_packages); do stage_apk "$file"; done ;; esac
-case "$action" in all|glinjector) stage_apk "glinjector-$injector_version.apk" ;; esac
+case "$action" in
+    all|glinjector) stage_apk "glinjector-$injector_version.apk" ;;
+    glinjector-upstream|rollback-glinjector)
+        stage_apk "glinjector-$upstream_version.apk"
+        stage_apk "glinjector-$injector_version.apk"
+        operation=install
+        [ "$action" != rollback-glinjector ] || operation=rollback
+        sh "$base/glinjector-upstream/install.sh" "$operation" "$work/glinjector-$upstream_version.apk" "$work/glinjector-$injector_version.apk" "$local_repos"
+        exit 0 ;;
+esac
 case "$action" in
     all)
         echo '完整安装将配置 Argon、iStore、QuickStart、GL 面板助手、PassWall2 和 sing-box。'

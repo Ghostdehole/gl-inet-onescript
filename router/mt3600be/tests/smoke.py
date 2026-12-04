@@ -57,7 +57,11 @@ case "$*" in
     shift 2
     for spec do
         case "$spec" in *">"*) exit 1;; esac
-        if [ "${LEGACY_GL:-0}" = 1 ] && [ "$spec" = glinjector=3.0.7-r9 ]; then exit 1; fi
+        if [ "$spec" = glinjector=3.0.7-r10 ]; then
+            [ "${UPSTREAM_GL:-0}" = 1 ] || exit 1
+        elif [ "$spec" = glinjector=3.0.7-r9 ]; then
+            [ "${LEGACY_GL:-0}" = 0 ] && [ "${UPSTREAM_GL:-0}" = 0 ] || exit 1
+        fi
         pkg=${spec%=*}
         grep -Fxq "$pkg" "$FIXTURE/state" || exit 1
     done
@@ -124,6 +128,11 @@ esac
     assert " add " in run(["glinjector"], LUCI="0")
     assert (root / "gl-login-fix-calls").read_text().splitlines()[-1] == "install"
     assert " add " not in run(["glinjector"], False, LEGACY_GL="1")
+    write("glinjector-upstream/install.sh", '#!/bin/sh\n[ "$1" = verify ] || exit 1\necho verify >> "$FIXTURE/upstream-check"\n')
+    old_calls = (root / "gl-login-fix-calls").read_bytes()
+    assert " add " not in run(["glinjector"], UPSTREAM_GL="1")
+    assert (root / "upstream-check").read_text().strip() == "verify"
+    assert (root / "gl-login-fix-calls").read_bytes() == old_calls
     write("state", "")
     assert " add " not in run(["istore"], False, FAIL_STEP="update")
     original_arch = arch.read_bytes()

@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.4.0.tar.gz"
+ARCHIVE = "mt3600be-op25-1.4.1.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):
@@ -25,7 +25,7 @@ def add_file(archive, name, data, mode=0o644):
 def stage(output):
     checks = (ASSETS / "SHA256SUMS").read_text("ascii").splitlines()
     blobs = {p.name: p.read_bytes() for p in ASSETS.glob("*.apk")}
-    if len(blobs) != 4 or sorted(checks) != sorted(
+    if len(blobs) != 5 or sorted(checks) != sorted(
         f"{hashlib.sha256(data).hexdigest()}  {name}" for name, data in blobs.items()
     ):
         raise ValueError("APK checksums or asset set do not match")
@@ -47,9 +47,12 @@ def stage(output):
             for name, data in sorted(blobs.items()):
                 add_file(archive, "assets/" + name, data)
             add_file(archive, "assets/SHA256SUMS", ("\n".join(checks)+"\n").encode())
-            for folder in ("gl-login-fix", "hosts-fix", "personal"):
+            for folder in ("gl-login-fix", "glinjector-upstream", "hosts-fix", "personal"):
+                extensions = (".sh", ".lua", ".awk", ".js", ".json")
+                if folder == "glinjector-upstream":
+                    extensions += (".sha256",)
                 for src in sorted((ROOT/folder).rglob("*")):
-                    if not src.is_file() or "packages" in src.parts or src.suffix not in (".sh",".lua",".awk",".js",".json"):
+                    if not src.is_file() or "packages" in src.parts or src.suffix not in extensions:
                         continue
                     if src.name.startswith("test-"):
                         continue
