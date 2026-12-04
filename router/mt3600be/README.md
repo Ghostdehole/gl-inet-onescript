@@ -2,11 +2,13 @@
 
 适配基线是 GL-MT3600BE（Beryl 7）4.11.0 beta2-1204，OpenWrt 25.12-SNAPSHOT、Linux 6.12.94、APK 3.0.5。其他 OP25 构建需要重新验证。此包使用固件自己的包管理器安装在内置可写层。
 
-## GlInjector 作者原版
+## GlInjector 原版登录与壁纸上传
 
-v1.4.1 提供作者发布的 GlInjector 3.0.7。我们把作者的 IPK 转为 OP25 使用的 APK，逐文件对照上游负载。APK 修订号 r10 用来区分本仓库原有的 r9 适配程序。选择原版后，运行全套安装或更新 LuCI 修复会保留这一选择。
+v1.4.1 提供基于作者 GlInjector 3.0.7 的 r11 安装包。登录、美化页面及个性化设置沿用原版，壁纸上传由独立的文件处理程序校验。选择原版后，运行全套安装或更新 LuCI 修复会保留这一选择。
 
-在已解压的发行包中运行 `sh install.sh glinjector-upstream`。原版美化页上输入密码后点击「LuCI」，浏览器会留在该页的协议、主机和端口。通过 HTTP 80 登录时继续使用 HTTP 80；通过 HTTPS 443 登录时继续使用 HTTPS 443。原作者将管理员账号和密码放进同源请求的查询参数；HTTP 会明文传输，启用 URL 日志的服务器可能记录密码。直接访问 8080 的原生 LuCI 表单仍然可用。此前安装 r9 的设备可用 `sh install.sh rollback-glinjector` 恢复迁移前的插件及页面。
+在已解压的发行包中运行 `sh install.sh glinjector-upstream`。在美化页输入密码后点击「LuCI」，浏览器沿用当前协议、主机和端口。HTTP 80 进入同源的 80，HTTPS 443 进入同源的 443。原作者将管理员账号和密码放进同源请求的查询参数。HTTP 登录会明文传输，记录完整请求 URL 的日志可能保存密码。直接访问 8080 可使用 LuCI 自带的登录表单。
+
+如果已经安装过 r10 候选版，升级时用 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r10.apk sh install.sh glinjector-upstream` 指定自己的旧包。安装器核对旧包哈希后才开始升级，用它恢复失败的事务。已从 r9 迁移的设备会继续保留最初的恢复记录，可运行 `sh install.sh rollback-glinjector` 恢复迁移前的插件及页面。
 
 [作者发布的 IPK](https://github.com/VMatrices/glinjector/releases/tag/v3.0.7) · [登录按钮源码](https://github.com/VMatrices/glinjector/blob/7f0a391b3b2ece190c4fdc97dca11ed2efa838e5/views/src_core/core.js)
 
@@ -110,7 +112,7 @@ sh /usr/libexec/mt3600be-view-cache/install.sh uninstall
 
 ## 软件来源和实际改动
 
-Argon 使用上游发布的 APK。GlInjector 采用 v3.0.7 的文件，重新构建为此 fork 的原生 APK `3.0.7-r9`。改动涵盖壁纸和网页文件处理、独立 LuCI 登录、保留原厂网页嵌入策略以及卸载时对自定义主页的保护。发行包内四个本地 APK 在使用前逐个校验 SHA-256，允许安装已校验本地包的步骤禁用网络软件源。[GlInjector 构建代码和补丁](build/glinjector/) · [Argon 上游](https://github.com/jerrykuku/luci-theme-argon/releases/tag/v3.2.0)
+Argon 使用上游发布的 APK。GlInjector 采用 v3.0.7 的文件，重新构建为此 fork 的原生 APK `3.0.7-r9`。改动涵盖壁纸和网页文件处理、独立 LuCI 登录、保留原厂网页嵌入策略以及卸载时对自定义主页的保护。发行包内五个本地 APK 在使用前逐个校验 SHA-256，允许安装已校验本地包的步骤禁用网络软件源。[GlInjector 构建代码和补丁](build/glinjector/) · [Argon 上游](https://github.com/jerrykuku/luci-theme-argon/releases/tag/v3.2.0)
 
 iStore 和 QuickStart 的版本跟随 iStore 签名源。安装器对初次信任的 iStore 官方公钥校验摘要；商店本身会安装自己的公钥和兼容源。QuickStart 使用适合此机型的通用 ARM64 用户态包，在主架构 `aarch64_cortex-a53` 之外需要 `aarch64_generic`。它提供网络与磁盘向导，并会拉取磁盘管理依赖。校园网加 F50 的场景可以保留已有网络配置，首次验收先检查校园出口，再安装透明代理。
 

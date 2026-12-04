@@ -57,7 +57,8 @@ case "$*" in
     shift 2
     for spec do
         case "$spec" in *">"*) exit 1;; esac
-        if [ "$spec" = glinjector=3.0.7-r10 ]; then
+        if [ "$spec" = glinjector=3.0.7-r10 ]; then exit 1; fi
+        if [ "$spec" = glinjector=3.0.7-r11 ]; then
             [ "${UPSTREAM_GL:-0}" = 1 ] || exit 1
         elif [ "$spec" = glinjector=3.0.7-r9 ]; then
             [ "${LEGACY_GL:-0}" = 0 ] && [ "${UPSTREAM_GL:-0}" = 0 ] || exit 1

@@ -41,7 +41,7 @@ curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt360
 
 已安装 v1.3.0 时，运行 `sh /tmp/gl-onescript.sh gl-login-fix` 可单独更新登录按钮。运行 `sh /tmp/gl-onescript.sh` 打开菜单，或运行 `sh /tmp/gl-onescript.sh all` 安装全套。发行包可从电脑传入路由器，其中包括 PassWall2、中文语言包、Geoview、Xray 和 sing-box。初次安装时，iStore、QuickStart 和缺少的系统依赖从软件源获取。
 
-要使用 GlInjector 作者原版，在上述下载脚本中选择 `glinjector-upstream`。这个选项把 v3.0.7 原始程序安装到使用 APK 的原厂 OP25 系统。在美化页点击「LuCI」会留在当前协议和端口。作者使用带密码的同源查询请求，HTTP 登录密码在局域网上明文传输。
+要使用 GlInjector 原版登录和带校验的壁纸上传，在上述下载脚本中选择 `glinjector-upstream`。该选项安装 r11，保留 v3.0.7 的美化页和登录行为，并对该固件的壁纸上传单独校验。在美化页点击「LuCI」会留在当前协议和端口。作者使用带密码的同源查询请求，HTTP 登录密码在局域网上明文传输。
 
 如需在可信的本地网络上直接使用 8080，可打开 `http://192.168.8.1:8080/cgi-bin/luci/`，在 LuCI 原生表单中输入用户名 `root` 和管理员密码。这个入口使用 HTTP，登录信息在局域网上以明文传输。
 

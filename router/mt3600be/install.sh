@@ -9,7 +9,7 @@ stock_feeds=/etc/apk/repositories.d/distfeeds.list
 store_url=https://istore.istoreos.com/repo-apk
 argon_version=3.2.0-r1
 injector_version=3.0.7-r9
-upstream_version=3.0.7-r10
+upstream_version=3.0.7-r11
 work=''
 arch_stage=''
 keep_arch=0
@@ -32,7 +32,7 @@ GL-MT3600BE · OpenWrt 25
    firewall-view-fix   防火墙状态页识别原厂 MAC 黑名单规则
    view-cache-fix      更新 LuCI 页面脚本的缓存标识
    quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
-   glinjector-upstream  切换为作者原版 GlInjector 3.0.7（IPK 转 APK）
+   glinjector-upstream  安装 GlInjector 3.0.7 原版登录和独立壁纸上传校验
    rollback-glinjector  恢复切换前的 r9 和美化页
    gl-login-fix       修复 GL 登录页输入密码后进入 LuCI 的按钮
    hosts-fix         补齐主机名映射页面
@@ -111,6 +111,9 @@ argon_packages() {
 
 check_injector() {
     if apk info -e "glinjector=$upstream_version" >/dev/null 2>&1; then return 0; fi
+    if apk info -e glinjector=3.0.7-r10 >/dev/null 2>&1; then
+        return 0
+    fi
     if apk info -e glinjector >/dev/null 2>&1 && ! apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then
         die '已有其他版本的 GL 个性化助手。为保护定制页面，本安装器仅支持干净安装或相同版本重试。'
     fi
@@ -187,6 +190,11 @@ install_argon() {
 install_injector() {
     if apk info -e "glinjector=$upstream_version" >/dev/null 2>&1; then
         sh "$base/glinjector-upstream/install.sh" verify
+        return
+    fi
+    if apk info -e glinjector=3.0.7-r10 >/dev/null 2>&1; then
+        sh "$base/glinjector-upstream/install.sh" verify-existing
+        echo '已保留 r10 候选版。用 glinjector-upstream 和本地旧包可升级其壁纸上传保护。'
         return
     fi
     if ! apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then

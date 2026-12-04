@@ -5,14 +5,18 @@
 | 文件 | 来源与许可 | 安装内容 |
 | --- | --- | --- |
 | glinjector-3.0.7-r9.apk | VMatrices 3.0.7 发布物，加本仓库的 GPLv3 修改 | GL 登录页、导航和外观定制页。r9 是本仓库修订号 |
-| glinjector-3.0.7-r10.apk | VMatrices v3.0.7 IPK 的原始文件，由本仓库转换为 APK | 全部 14 个数据文件与原版比对，保留作者的登录流程及安装、卸载钩子。APK 的 SHA-256 为 `4d7054cf19e24880217de584b19a9cbc2c75b7d874e3c4863c487c948ad7681d`。 |
+| glinjector-3.0.7-r11.apk | VMatrices v3.0.7 与本仓库的 GPLv3 壁纸上传保护 | 原版登录脚本逐字节核对。个性化页面的上传部分使用独立临时文件。 |
 | luci-theme-argon-3.2.0-r1.apk | Jerrykuku 的 v3.2.0 官方 APK。项目注明 Apache-2.0、MIT | LuCI 主题与主题设置 |
 | luci-app-argon-config-3.2.0-r1.apk | 同次上游发布 | 旧主题设置包名的兼容包 |
 | luci-i18n-argon-config-zh-cn-3.2.0-r1.apk | 同次上游发布 | 主题设置简体中文翻译 |
 
 完整的上游源代码及发行文件见 [GlInjector v3.0.7 源码](https://github.com/VMatrices/glinjector/tree/v3.0.7)、[GlInjector 发布记录](https://github.com/VMatrices/glinjector/releases/tag/v3.0.7)、[Argon v3.2.0 源码](https://github.com/jerrykuku/luci-theme-argon/tree/v3.2.0)、[Argon 发布记录与 APK 摘要](https://github.com/jerrykuku/luci-theme-argon/releases/tag/v3.2.0)。随附的 LICENSE.glinjector 和 LICENSE.argon 来自各自发布标签。
 
-### 安装与使用会发生什么
+### r11 的原版登录与上传
+
+r11 保留原作者的登录脚本和安装钩子。个性化页面先为登录页或首页申请独立上传编号，选择图片后由 GL 的上传接口接收。保存图片前检查文件身份、JPEG、PNG、APNG 或 GIF 的格式特征和 5 MiB 大小上限。原作者的设置读取和保存函数继续使用，外层先验证保存参数是 JSON 对象。
+
+### r9 的安装与使用
 
 - 新包安装时登记插件、菜单、上传规则、UCI 默认配置和前端资源。其中没有安装后钩子。首次启用外观时，在 GL 定制页点击保存，RPC 更新 /etc/config/glinjector、/www/js/glinjector-local.js，并在当前 /www/gl_home.html 的 GL 入口脚本前插入一个带版本参数的标签。
 - 默认 LuCI 导航按钮打开独立登录页。GL 密码仅交给 GL 自己的登录流程。原厂的防嵌入响应头继续生效。其他站点是否允许内嵌由相应站点控制。

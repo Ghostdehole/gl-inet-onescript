@@ -25,7 +25,10 @@ def add_file(archive, name, data, mode=0o644):
 def stage(output):
     checks = (ASSETS / "SHA256SUMS").read_text("ascii").splitlines()
     blobs = {p.name: p.read_bytes() for p in ASSETS.glob("*.apk")}
-    if len(blobs) != 5 or sorted(checks) != sorted(
+    expected = {"glinjector-3.0.7-r9.apk", "glinjector-3.0.7-r11.apk",
+                "luci-theme-argon-3.2.0-r1.apk", "luci-app-argon-config-3.2.0-r1.apk",
+                "luci-i18n-argon-config-zh-cn-3.2.0-r1.apk"}
+    if set(blobs) != expected or sorted(checks) != sorted(
         f"{hashlib.sha256(data).hexdigest()}  {name}" for name, data in blobs.items()
     ):
         raise ValueError("APK checksums or asset set do not match")
