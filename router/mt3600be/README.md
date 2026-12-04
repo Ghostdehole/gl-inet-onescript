@@ -49,6 +49,8 @@ v1.4.0 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 
 ## PassWall2 无法启动时恢复本地规则
 
+大文件的下载时限按公布的大小计算，最长 30 分钟。持续 30 秒低于 1 KiB/s 时提前尝试下一条路径。回退后重新跟踪最新版本时，更新器先查询 GitHub 的正式发布，再复用清单、长度和 SHA-256 均吻合的本地文件。
+
 在路由器终端执行 `sh /usr/libexec/routing-rules/update-release.sh rollback-check` 验证本机留存的上一版。预演成功后，运行 `sh /usr/libexec/routing-rules/update-release.sh rollback`。恢复会重新校验配置、运行中的核心和实际发布文件，成功后暂停自动跟踪。网络恢复且准备再次升级时执行 `sh /usr/libexec/routing-rules/update-release.sh resume`。首次安装只有一份数据时，还没有本地上一版可用。
 
 规则更新会对照上一次发布的策略，合入新条件、顺序和默认值，并保留你指定的出口及自定义规则。相同版本的订阅也会检查平台目录和缓存。DNS 补丁只适用于已核对的程序版本。升级后的陌生生成器会让全套安装跳过该项，单独安装可查看原因。主机名映射可以在同一行填写多个以空格分开的名称。
