@@ -65,13 +65,20 @@ case "$2" in
 test "$1" = -q || exit 81
 route=direct
 case "$*" in *'--proxy socks5h://127.0.0.1:57575'*) route=proxy;; *'--proxy '*) exit 82;; esac
-while [ "$1" != -o ]; do shift; done
+while [ "$1" != -o ]; do
+  case "$1" in
+    --connect-timeout) connect=$2;; --max-time) total=$2;;
+    --speed-limit) speed=$2;; --speed-time) stall=$2;; --max-filesize) size=$2;;
+  esac
+  shift
+done
 case "$3" in https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest) kind=meta;; https://github.com/Ghostdehole/routing-rules/releases/download/new/geosite.dat) kind=asset;; *) exit 83;; esac
 echo "$route-$kind" >> "$FIX/network-log"
+echo "$route-$kind $connect $total $speed $stall $size" >> "$FIX/timeout-log"
 case "$MODE:$route:$kind" in
   both-down:*|proxy-only:direct:*) exit 28;;
   invalid-manifest:direct:meta) printf garbage;;
-  bad-digest:*:meta|good-proxy-asset:*:meta) printf new;;
+  bad-digest:*:meta|good-proxy-asset:*:meta|stored:*:meta) printf new;;
   bad-digest:*:asset|good-proxy-asset:direct:asset) printf corrupt;;
   good-proxy-asset:proxy:asset) printf newgood;;
   *:*:meta) printf prior;; *) exit 84;; esac > "$2"
@@ -98,4 +105,46 @@ case "$MODE:$route:$kind" in
         if mode=='good-proxy-asset': assert (root/'validated-new-asset').is_file()
         elif mode=='bad-digest': assert not (root/'validated-new-asset').exists()
         assert not (root/'reloads').exists() and snapshot()==before
-    print('PASS direct-first, verified loopback fallback, simultaneous failure, damaged assets, retry and selection retention')
+    # A large asset that continues at 16 KiB/s gets time to finish. Both routes
+    # use the same cap, stall cutoff and metadata budget.
+    for size,seconds in [(7,60),(23_280_817,1451),(99_999_999,1800)]:
+        new_sum=hashlib.sha256(b'newgood').hexdigest()
+        write('new-manifest',f'new\n{new_sum} {size} geosite.dat\n')
+        write('timeout-log','')
+        run('export PATH="$FIX/bin:$PATH"; sh fs/usr/libexec/routing-rules/update-release.sh update','bad-digest',False)
+        assert (root/'timeout-log').read_text().splitlines()==[
+            'direct-meta 12 45 1024 30 1048576',f'direct-asset 12 {seconds} 1024 30 {size}',
+            f'proxy-asset 12 {seconds} 1024 30 {size}']
+    # Returning to the latest version still fetches its current official
+    # manifest. Only a regular, digest-verified file in the named snapshot
+    # can replace downloading that particular asset.
+    latest=manifest('new',b'newgood')
+    write('new-manifest',latest)
+    cached=rules/'releases'/hashlib.sha256(latest.encode()).hexdigest()
+    cached.mkdir()
+    (cached/'release').write_text(latest,encoding='utf8',newline='\n')
+    (cached/'geosite.dat').write_bytes(b'newgood')
+    write('fs/usr/share/routing-rules/paused','')
+    def resume(source_ok):
+        write('network-log','')
+        (root/'validated-new-asset').unlink(missing_ok=True)
+        # The simulated catalogue deliberately stops the transaction after staging.
+        run('export PATH="$FIX/bin:$PATH"; sh fs/usr/libexec/routing-rules/update-release.sh resume','stored',False)
+        expected=['direct-meta'] if source_ok else ['direct-meta','direct-asset','proxy-asset']
+        assert (root/'network-log').read_text().splitlines()==expected
+        assert (root/'validated-new-asset').exists()==source_ok and snapshot()==before
+    resume(True)
+    (cached/'release').write_bytes(b'wrong manifest')
+    resume(False)
+    (cached/'release').unlink()
+    run(f'ln -s "$FIX/new-manifest" "{cached.relative_to(root).as_posix()}/release"')
+    resume(False)
+    run(f'rm "{cached.relative_to(root).as_posix()}/release"')
+    (cached/'release').write_text(latest,encoding='utf8',newline='\n')
+    (cached/'geosite.dat').write_bytes(b'corrupt')
+    resume(False)
+    (cached/'geosite.dat').unlink()
+    write('external-asset','newgood')
+    run(f'ln -s "$FIX/external-asset" "{cached.relative_to(root).as_posix()}/geosite.dat"')
+    resume(False)
+    print('PASS direct/proxy fallback, slow-link budgets, verified stored assets, corrupt/symlink rejection, retry and selection retention')

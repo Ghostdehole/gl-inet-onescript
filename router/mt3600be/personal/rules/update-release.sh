@@ -135,10 +135,12 @@ pointer_name() {
     [ "${1%/*}" = releases ] && [ "${#1}" -eq 73 ] || return 1
     case "${1#*/}" in *[!0-9a-f]*) return 1;; esac
 }
+regular_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
 valid_pointer() {
     pointer_name "$1" || return 1
-    [ -d "$base/$1" ] && [ ! -L "$base/$1" ] && [ "$(sha "$base/$1/release")" = "${1#*/}" ]
+    [ -d "$base/$1" ] && [ ! -L "$base/$1" ] && regular_file "$base/$1/release" && [ "$(sha "$base/$1/release")" = "${1#*/}" ]
 }
+[ ! -L "$base/releases" ] || err 'Unexpected release store symlink'
 recovery_only=0
 first_install=0
 missing_ui=0
@@ -152,7 +154,7 @@ if [ -L "$base/current" ]; then
         tail -n +2 "$base/$old_pointer/release" > "$work/current-manifest"
         while read -r digest size file; do
             case "$file" in geosite.dat|geoip.dat|policy.json|catalog.json|ads.srs|cn-supplement.srs|education-direct.srs) ;; *) err 'Unexpected asset name in installed manifest';; esac
-            if [ ! -f "$base/$old_pointer/$file" ] || [ "$(sha "$base/$old_pointer/$file")" != "$digest" ]; then
+            if ! regular_file "$base/$old_pointer/$file" || [ "$(sha "$base/$old_pointer/$file")" != "$digest" ]; then
                 recovery_only=1;break
             fi
         done < "$work/current-manifest"
@@ -190,12 +192,20 @@ proxy_ports() {
     done | sort -nu
 }
 valid_download() {
+    regular_file "$1" || return 1
     if [ "$2" = manifest ]; then lua "$helper" manifest "$1" > "$work/release.candidate"
     else [ "$(wc -c < "$1")" -eq "$3" ] && [ "$(sha "$1")" = "$2" ]; fi
 }
 download() {
-    local url="$1" file="$2" limit="$3" expected="$4" port
-    set -- -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 6 --max-time 150 --max-filesize "$limit" -o "$file.part" "$url"
+    local url="$1" file="$2" limit="$3" expected="$4" port seconds=45
+    if [ "$expected" != manifest ]; then
+        # Budget verified assets at 16 KiB/s plus connection overhead.
+        seconds=$((30 + (limit + 16383) / 16384))
+        [ "$seconds" -ge 60 ] || seconds=60
+        [ "$seconds" -le 1800 ] || seconds=1800
+    fi
+    set -- -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time "$seconds" \
+        --speed-limit 1024 --speed-time 30 --max-filesize "$limit" -o "$file.part" "$url"
     if curl -q --noproxy '*' "$@" && valid_download "$file.part" "$expected" "$limit"; then mv "$file.part" "$file"; return; fi
     for port in $(proxy_ports); do
         case "$port" in ''|*[!0-9]*) continue;; esac
@@ -221,13 +231,19 @@ tag=$(head -n 1 "$work/release")
 tail -n +2 "$work/release" > "$work/expected"
 # The directory name is content-addressed, including the tag and three digests.
 new_pointer=releases/$(sha "$work/release")
+newdir="$base/$new_pointer"
+cached=
+if [ "$offline" = 0 ] && [ -d "$newdir" ] && [ ! -L "$newdir" ] &&
+   regular_file "$newdir/release" && cmp -s "$newdir/release" "$work/release"; then
+    cached="$newdir"
+fi
 derive_catalog() {
     ucode -e 'let fs=require("fs"),rows=[];for(let f in ["policy.json","catalog.json"])for(let r in json(fs.readfile(ARGV[0]+"/"+f)))if(!r.locked&&!r.private)push(rows,r);print(sprintf("%J",rows));' "$1" > "$2" &&
     ucode -e 'let rows=json(require("fs").readfile(ARGV[0]));if(length(rows)<900 || type(rows[0].ips)!="array")exit(1);' "$2"
 }
 repair_ui=0
 if [ "$old_pointer" = "$new_pointer" ]; then
-    while read -r hash size name; do [ "$(sha "$base/current/$name")" = "$hash" ] || err 'An installed asset was changed outside the updater'; done < "$work/expected"
+    while read -r hash size name; do valid_download "$base/current/$name" "$hash" "$size" || err 'An installed asset was changed outside the updater'; done < "$work/expected"
     derive_catalog "$base/current" "$work/expected-ui" || err 'Unable to regenerate the current platform catalogue'
     if ! cmp -s "$base/current/catalog-v1.json" "$work/expected-ui"; then repair_ui=1; fi
     repair_cache=0
@@ -241,7 +257,8 @@ if [ "$old_pointer" = "$new_pointer" ]; then
     fi
 fi
 while read -r hash size name; do
-    if [ -f "$source_dir/$name" ] && [ "$(sha "$source_dir/$name")" = "$hash" ]; then cp "$source_dir/$name" "$work/files/$name"
+    if [ -n "$cached" ] && valid_download "$cached/$name" "$hash" "$size"; then cp "$cached/$name" "$work/files/$name"
+    elif valid_download "$source_dir/$name" "$hash" "$size"; then cp "$source_dir/$name" "$work/files/$name"
     elif [ "$action" = rollback ] || [ "$action" = rollback-check ]; then err "Stored previous release failed checksum: $name"
     else download "https://github.com/Ghostdehole/routing-rules/releases/download/$tag/$name" "$work/files/$name" "$size" "$hash"; fi
     [ "$(wc -c < "$work/files/$name")" -eq "$size" ] && [ "$(sha "$work/files/$name")" = "$hash" ] || err "Broken release asset: $name"
@@ -304,20 +321,20 @@ lua "$helper" selections "$work/old" "$work/cfg" "$work/delta" "$work/egress-del
 test "$config_hash" = "$(sha "$pkg")" && pending || err 'PassWall2 changed during verification'
 if [ "$action" = check ] || [ "$action" = rollback-check ]; then echo "Verified $tag, $(wc -l < "$work/expected") assets, active groups, platform catalogue, refreshed cache and UCI preview"; exit 0; fi
 if [ ! -d "$base/releases" ]; then mkdir -p "$base/releases"; fi
-newdir="$base/$new_pointer"
 [ ! -L "$newdir" ] || err 'Unexpected stored release symlink'
 if [ ! -d "$newdir" ]; then
     [ ! -e "$newdir" ] || err 'Unexpected stored release path'
     disk_stage=$(mktemp -d "$base/releases/.tmp-XXXXXXXX")
     while read -r hash size name; do
-        if [ -n "$old_pointer" ] && cmp -s "$work/files/$name" "$old_assets/$name" && ln "$old_assets/$name" "$disk_stage/$name" 2>/dev/null; then :; else cp "$work/files/$name" "$disk_stage/$name"; fi
+        if [ -n "$old_pointer" ] && regular_file "$old_assets/$name" && cmp -s "$work/files/$name" "$old_assets/$name" && ln "$old_assets/$name" "$disk_stage/$name" 2>/dev/null; then :; else cp "$work/files/$name" "$disk_stage/$name"; fi
         test "$(sha "$disk_stage/$name")" = "$hash"; chmod 644 "$disk_stage/$name"
     done < "$work/expected"
     cp "$work/files/catalog-v1.json" "$disk_stage/catalog-v1.json";chmod 644 "$disk_stage/catalog-v1.json"
     cp "$work/release" "$disk_stage/release";chmod 644 "$disk_stage/release";chmod 755 "$base" "$base/releases" "$disk_stage";mv "$disk_stage" "$newdir";disk_stage=
 else
-    cmp -s "$newdir/release" "$work/release" || err 'Stored release manifest differs'
-    while read -r hash size name; do test "$(sha "$newdir/$name")" = "$hash"; done < "$work/expected"
+    regular_file "$newdir/release" && cmp -s "$newdir/release" "$work/release" || err 'Stored release manifest differs'
+    while read -r hash size name; do valid_download "$newdir/$name" "$hash" "$size" || err "Stored release asset differs: $name"; done < "$work/expected"
+    [ ! -L "$newdir/catalog-v1.json" ] || err 'Unexpected catalogue symlink'
     if ! cmp -s "$newdir/catalog-v1.json" "$work/files/catalog-v1.json"; then
         [ ! -L "$newdir/catalog-v1.json" ] && { [ ! -e "$newdir/catalog-v1.json" ] || [ -f "$newdir/catalog-v1.json" ]; } || err 'Unexpected catalogue file type'
         chmod 644 "$work/files/catalog-v1.json"; copy_atomic "$work/files/catalog-v1.json" "$newdir/catalog-v1.json"
