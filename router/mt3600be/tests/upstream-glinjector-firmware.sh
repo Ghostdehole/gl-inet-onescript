@@ -35,7 +35,8 @@ verify() { target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify; }
 [[ "$(target cat /tmp/sysinfo/board_name)" == glinet,gl-mt3600be ]]
 [[ "$(target pidof nginx || :)" == "" ]]
 before_protected=$(protected)
-target /bin/sh -ec 'mkdir -p /tmp/personal-ci/nginx/logs'
+# The normal boot scripts provide the parent directories for nginx's request buffers and logs.
+target /bin/sh -ec 'mkdir -p /tmp/personal-ci/nginx/logs /var/log/nginx /var/lib/nginx'
 # The beta2 nginx parses the actual upstream include, without starting a listener,
 # signals or a daemon. Boot-time certificates and runtime sockets are not needed.
 cat > "$root/tmp/personal-ci/nginx/fixture.conf" <<'NGINX'
