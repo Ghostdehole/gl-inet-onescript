@@ -4,6 +4,9 @@ set -Eeuo pipefail
 [[ $# == 2 && $(id -u) == 0 && $(uname -m) == aarch64 && ${GITHUB_ACTIONS:-} == true ]]
 root=$(realpath -e -- "$1")
 [[ $root != / && -d $root/tmp/personal-ci && -f $root/tmp/personal/install.sh ]]
+[[ ! -L $root/dev && ! -L $root/dev/urandom ]]
+[[ -e $root/dev/urandom ]] || mknod -m 666 "$root/dev/urandom" c 1 9
+[[ -c $root/dev/urandom ]]
 scenario=$2
 case $scenario in clean|migrated) ;; *) exit 2;; esac
 trap 'rc=$?; echo "::error::GlInjector $scenario regression failed at line $LINENO"; exit "$rc"' ERR
@@ -65,7 +68,7 @@ if [[ $scenario == clean ]]; then
     expect_nginx
     component glinjector-upstream
     [[ "$(verify)" == inactive ]]
-    target /usr/bin/apk info -e 'glinjector=3.0.7-r10'
+    target /usr/bin/apk info -e 'glinjector=3.0.7-r11'
     check_nginx
     component glinjector-upstream
     [[ "$(verify)" == inactive && "$(protected)" == "$before_protected" ]]
@@ -78,8 +81,8 @@ fi
 # to the sample image to model a user's local replacement independently of UCI.
 target /usr/bin/apk info -e 'glinjector=3.0.7-r9'
 target /bin/sh -ec 'printf "%s" "ci-local-image" >> /www/upload/bg_example.jpg'
-for mode in patched plain; do
-    if [[ $mode == patched ]]; then
+for mode in patched plain existing-r10; do
+    if [[ $mode != plain ]]; then
         component gl-login-fix
         target /bin/sh /usr/libexec/mt3600be-gl-login/install.sh check
     else
@@ -88,9 +91,50 @@ for mode in patched plain; do
     before=$(record "${source_paths[@]}")
     settings=$(record /etc/config/glinjector /www/upload/bg_example.jpg)
     expect_nginx
-    component glinjector-upstream
+    if [[ $mode == existing-r10 ]]; then
+        # This directory is prepared from the last verified r10 Git commit. It
+        # is a CI fixture, never included in the new downloadable release.
+        : "${GLINJECTOR_R10_FIXTURE:?missing historical r10 test fixture}"
+        prior=/tmp/personal-ci/r10-fixture
+        mkdir -p "$root$prior/assets"
+        cp -R "$GLINJECTOR_R10_FIXTURE"/{glinjector-upstream,gl-login-fix,install.sh} "$root$prior/"
+        cp "$GLINJECTOR_R10_FIXTURE"/assets/{SHA256SUMS,glinjector-3.0.7-r10.apk} "$root$prior/assets/"
+        cp "$root/tmp/personal/assets/glinjector-3.0.7-r9.apk" "$root$prior/assets/"
+        old_apk="$prior/assets/glinjector-3.0.7-r10.apk"
+        target /bin/sh "$prior/install.sh" glinjector-upstream
+        [[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify-existing)" == active ]]
+        snapshot_r10() {
+            target /bin/sh -ec 'sha256sum /etc/mt3600be-glinjector-recovery/* /www/js/glinjector-*.js /www/gl_home.html /etc/config/glinjector /etc/apk/world'
+        }
+        r10_snapshot=$(snapshot_r10)
+        # A missing or unrelated local APK must leave the live r10 untouched.
+        if component glinjector-upstream; then exit 1; fi
+        guarded() { target /bin/busybox env "GLINJECTOR_PREVIOUS_APK=$1" /bin/sh /tmp/personal/install.sh glinjector-upstream; }
+        if guarded /tmp/personal/assets/glinjector-3.0.7-r9.apk; then exit 1; fi
+        [[ "$(snapshot_r10)" == "$r10_snapshot" ]]
+        # Simulate a failure in the verification immediately after the APK
+        # transaction, using the shipped code, real database and prior binary.
+        # Leave paths intact so the filename preflight still succeeds.
+        manifest="$root/tmp/personal/glinjector-upstream/r11-files.sha256"
+        cp "$manifest" "$root/tmp/personal-ci/r11-files.original"
+        sed -i '1s/^[^ ]*/0000000000000000000000000000000000000000000000000000000000000000/' "$manifest"
+        if guarded "$old_apk" > "$root/tmp/personal-ci/failed-upgrade.log" 2>&1; then exit 1; fi
+        grep -Fq 'Previous GlInjector state restored' "$root/tmp/personal-ci/failed-upgrade.log" ||
+            { cat "$root/tmp/personal-ci/failed-upgrade.log"; exit 1; }
+        cp "$root/tmp/personal-ci/r11-files.original" "$manifest"
+        target /usr/bin/apk info -e 'glinjector=3.0.7-r10'
+        [[ "$(snapshot_r10)" == "$r10_snapshot" ]]
+        r9_point=$(target /bin/sh -ec 'sha256sum /etc/mt3600be-glinjector-recovery/*')
+        appearance=$(target /bin/sh -ec 'sha256sum /www/js/glinjector-*.js /www/gl_home.html /etc/config/glinjector')
+        guarded "$old_apk"
+        [[ "$(target /bin/sh -ec 'sha256sum /etc/mt3600be-glinjector-recovery/*')" == "$r9_point" ]]
+        [[ "$(target /bin/sh -ec 'sha256sum /www/js/glinjector-*.js /www/gl_home.html /etc/config/glinjector')" == "$appearance" ]]
+        target /bin/sh -ec 'test ! -e /etc/mt3600be-glinjector-upgrade'
+    else
+        component glinjector-upstream
+    fi
     [[ "$(verify)" == active ]]
-    target /usr/bin/apk info -e 'glinjector=3.0.7-r10'
+    target /usr/bin/apk info -e 'glinjector=3.0.7-r11'
     check_nginx
     if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
         install -m 0644 "$root/etc/glinjector/core.js" "$LUCI_BROWSER_FIXTURE/gl-core.js"
@@ -104,6 +148,6 @@ for mode in patched plain; do
     target /usr/bin/apk info -e 'glinjector=3.0.7-r9'
     [[ "$(record "${source_paths[@]}")" == "$before" && "$(protected)" == "$before_protected" ]]
     target /bin/sh -ec 'test ! -e /etc/nginx/gl-conf.d/luci-fixed.conf; test ! -e /etc/mt3600be-glinjector-recovery'
-    if [[ $mode == patched ]]; then target /bin/sh /usr/libexec/mt3600be-gl-login/install.sh check; fi
-    echo "PASS: active r9 ($mode) -> original r10 -> repeat, glinjector and all -> exact r9 rollback."
+    if [[ $mode != plain ]]; then target /bin/sh /usr/libexec/mt3600be-gl-login/install.sh check; fi
+    echo "PASS: active $mode migration to r11, repeat install, glinjector and all, exact r9 rollback."
 done
