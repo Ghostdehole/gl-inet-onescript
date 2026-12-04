@@ -2,6 +2,7 @@
 
 import hashlib
 import gzip
+import copy
 import io
 import sys
 import tarfile
@@ -51,7 +52,7 @@ VIEW = "www/views/gl-sdk4-ui-glinjector.common.js.gz"
 ALLOWED = "usr/share/gl-upload.d/glinjector"
 VALIDATOR = "usr/share/gl-validator.d/glinjector.lua"
 HELPERS = "usr/libexec/glinjector"
-SLOT_PATTERNS = b"".join(b"/var/run/glinjector_" + slot + b"_[0-9a-f]+%.upload$\n"
+SLOT_PATTERNS = b"".join(b"/var/run/glinjector_" + slot + b"_" + b"[0-9a-f]" * 32 + b"%.upload$\n"
                          for slot in (b"bg_login", b"bg_home"))
 
 
@@ -91,6 +92,10 @@ def protected_entries(author):
             content = protected_view(content)
         elif path == ALLOWED:
             content = SLOT_PATTERNS
+            # GL's nginx worker reads the allowlist as nobody. Entries are
+            # root-owned public path patterns, containing no upload tokens.
+            member = copy.copy(member)
+            member.mode = 0o644
         elif path == VALIDATOR:
             content = (HERE / "validator.lua").read_bytes().replace(b"\r\n", b"\n")
         output.append((path, member, content))
