@@ -27,13 +27,77 @@ const page = `<form onsubmit="event.preventDefault();document.title='GL only'"><
     ${old('newclick')};
     </script>`;
 
+async function checkDefaultTrust(browser, secured, setFixture) {
+    const plainEntry = 'http://router.test:8080' + native;
+    const secureOrigin = 'https://router.test:8443';
+    const calls = [];
+    let tlsConnections = 0;
+    const onTlsConnection = () => { tlsConnections++; };
+    secured.on('connection', onTlsConnection);
+    setFixture(async (req, res) => {
+        const url = new URL(req.url, (req.socket.encrypted ? 'https://' : 'http://') + req.headers.host);
+        if (url.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+        calls.push([req.method, url.href]);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        if (url.href === plainEntry && req.method === 'GET') {
+            res.writeHead(403);
+            res.end('<form method="post"><input name="luci_username"><input type="password" name="luci_password"><button>Login</button></form>');
+        } else if (url.href === plainEntry && req.method === 'POST') {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const data = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+            assert.ok(data.get('luci_username') === 'root' && data.get('luci_password') === secret);
+            res.end('Accepted');
+        } else if (url.href === 'http://router.test/') {
+            res.end(page);
+        } else {
+            res.writeHead(404); res.end();
+        }
+    });
+    const direct = await browser.newContext();
+    try {
+        const tab = await direct.newPage();
+        assert.equal((await tab.goto(plainEntry)).status(), 403);
+        await tab.locator('[name=luci_username]').fill('root');
+        await tab.locator('[name=luci_password]').fill(secret);
+        await tab.getByRole('button', { name: 'Login' }).click();
+        assert.equal(await tab.locator('body').innerText(), 'Accepted');
+        assert.equal(tab.url(), plainEntry);
+        assert.deepEqual(calls, [['GET', plainEntry], ['POST', plainEntry]]);
+        assert.equal(tlsConnections, 0);
+    } finally {
+        await direct.close();
+        secured.off('connection', onTlsConnection);
+    }
+
+    const strict = await browser.newContext();
+    calls.length = 0;
+    try {
+        const certificateTab = await strict.newPage();
+        await assert.rejects(certificateTab.goto(secureOrigin + native), /net::ERR_CERT_AUTHORITY_INVALID/);
+        const tab = await strict.newPage();
+        await tab.goto('http://router.test/#/login');
+        await tab.locator('input').fill(secret);
+        const [failed] = await Promise.all([
+            strict.waitForEvent('requestfailed', req => req.url() === secureOrigin + bridgePath),
+            tab.locator('#luci').click()
+        ]);
+        assert.equal(failed.failure().errorText, 'net::ERR_CERT_AUTHORITY_INVALID');
+        assert.deepEqual(calls, [['GET', 'http://router.test/']]);
+        assert.equal(await tab.locator('input').inputValue(), secret);
+    } finally {
+        await strict.close();
+    }
+    console.log('PASS default browser trust: direct HTTP 8080 native login makes no TLS connection; untrusted 8443 and the GL bridge fail certificate validation before credentials reach the server.');
+}
+
 (async()=>{
     // Route the original public ports to disposable loopback servers. Browser interception
     // would miss the cookie policy on LuCI's actual HTTP 302 redirect.
     const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'luci-browser-'));
     const key=path.join(tmp,'key.pem'), crt=path.join(tmp,'cert.pem');
     const openssl=process.env.OPENSSL_BIN || 'openssl';
-    execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=router.test','-keyout',key,'-out',crt],{stdio:'ignore'});
+    execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=router.test','-addext','subjectAltName=DNS:router.test','-keyout',key,'-out',crt],{stdio:'ignore'});
     let fixture=null;
     const handler=(req,res)=>{
         if(!fixture){res.writeHead(404);res.end();return;}
@@ -46,6 +110,8 @@ const page = `<form onsubmit="event.preventDefault();document.title='GL only'"><
     let browser;
     try {
         browser=await chromium.launch({executablePath:process.env.EDGE_BIN,args:['--no-proxy-server','--host-resolver-rules='+maps]});
+        await checkDefaultTrust(browser, secured, handler => { fixture = handler; });
+        // The following contexts simulate an already-accepted fixture certificate.
         for(const [entry, typed, active, passed, port] of [
             ['http://router.test',secret,false,true,'8443'],
             ['https://router.test',secret,false,true,'8443'],
