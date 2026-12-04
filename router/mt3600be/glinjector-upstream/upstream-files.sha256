@@ -1,0 +1,12 @@
+9e10a28cfb62364385b25cdebc2ac13972b60248b6693e76b9f8e4acdac4ba7f  /etc/glinjector/core.js
+0fcbc437f3dde6883150c838d2f619a3a59c08b488189c7693b8a25cb8cfe708  /etc/nginx/gl-conf.d/luci-fixed.conf
+8da07d382515c55aa4d4122864867b86e27d27707e985b5672e8f2472859eac8  /lib/upgrade/keep.d/glinjector
+c6fc8f59b09640583a868667d8498bcdf5c5d7aa7e9c93c2a4bf535a7d4c44fe  /usr/lib/oui-httpd/rpc/glinjector
+9e57a1cdbf6e7e887ac9c2b98d9399fa0da8e21ffe941660d090bfc06c57edef  /usr/share/gl-upload.d/glinjector
+7e4fe8351c22e2182278317a8998f400007540eea7aa5b52c3e50f9d4b0bb799  /usr/share/gl-validator.d/glinjector.lua
+0fa0722aabf5feb22c7e6ee70cabdea737a59805487355e5a5a15247bb8a20d5  /usr/share/oui/menu.d/glinjector.json
+5f3445f88dc8f20b551acf73fc91282f5caead21e3273052684e41f986076bea  /www/i18n/gl-sdk4-ui-glinjector.en.json
+3e4e547572885d9c95470b242bb490abab28d1bbf979da460da671e68b751229  /www/i18n/gl-sdk4-ui-glinjector.ja.json
+53175cfc207730c1308044cb025e000fc8244ca1e454c4c457ebeb6ed4b92032  /www/i18n/gl-sdk4-ui-glinjector.zh-cn.json
+b2b35c202e4d668a16ca282693a32090f901f0fa32ec9adf04693fa90fef2497  /www/i18n/gl-sdk4-ui-glinjector.zh-tw.json
+f72952a26ee93937dbe8310380f2845d9b60b2441389e53cc7b96f3f004395bb  /www/views/gl-sdk4-ui-glinjector.common.js.gz

@@ -1,0 +1,11 @@
+45be1c8a3197a1c79cced69fa6a5f2655455917a03eff79a532522136d50c1fd  /lib/upgrade/keep.d/glinjector
+07642b7de7af079e47cd444b769c6aa41eebb4b23a1ae7433bb183ea4db8181f  /usr/lib/oui-httpd/rpc/glinjector
+085a4cff40808658669508e053620991e51a2e7112cb09fcd489ecfd1296d341  /usr/share/gl-upload.d/glinjector
+7e4fe8351c22e2182278317a8998f400007540eea7aa5b52c3e50f9d4b0bb799  /usr/share/gl-validator.d/glinjector.lua
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  /usr/share/licenses/glinjector/LICENSE
+0fa0722aabf5feb22c7e6ee70cabdea737a59805487355e5a5a15247bb8a20d5  /usr/share/oui/menu.d/glinjector.json
+5f3445f88dc8f20b551acf73fc91282f5caead21e3273052684e41f986076bea  /www/i18n/gl-sdk4-ui-glinjector.en.json
+3e4e547572885d9c95470b242bb490abab28d1bbf979da460da671e68b751229  /www/i18n/gl-sdk4-ui-glinjector.ja.json
+53175cfc207730c1308044cb025e000fc8244ca1e454c4c457ebeb6ed4b92032  /www/i18n/gl-sdk4-ui-glinjector.zh-cn.json
+b2b35c202e4d668a16ca282693a32090f901f0fa32ec9adf04693fa90fef2497  /www/i18n/gl-sdk4-ui-glinjector.zh-tw.json
+7e22d22c81c0b0b2aa22537560d90ebb00935aeb12e6700ad0acbe69d2dfa9e2  /www/views/gl-sdk4-ui-glinjector.common.js.gz
