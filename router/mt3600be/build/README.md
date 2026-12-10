@@ -31,4 +31,6 @@ sudo python3 router/mt3600be/build/glinjector-upstream/verify.py
 
 r9 的旧实现和当时的构建步骤保存在 [v1.4.1 历史标签](https://github.com/Ghostdehole/gl-inet-onescript/tree/mt3600be-op25-v1.4.1/router/mt3600be/build)。v1.4.2 发行归档中的三个 Argon 包采用作者发布的 APK，和 r11 一起列入 `assets/SHA256SUMS`。
 
-这些 APK 通过发布对象的固定 SHA-256 校验。本仓库构建的 GlInjector 使用未签名 APK，发布时不生成或分发长期私钥。使用仓库发布版本时，要从可信版本取得校验清单，再核对 APK。相关工具见 [Alpine 官方 apk-tools-static](https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.9-r0.apk) 与 [APK 工具源码](https://gitlab.alpinelinux.org/alpine/apk-tools)。
+这些 APK 通过发布对象的固定 SHA-256 校验。本仓库构建的 GlInjector 使用未签名 APK，发布时不生成或分发长期私钥。使用仓库发布版本时，要从可信版本取得校验清单，再核对 APK。
+
+构建器与安装校验器共用仓库中的 Alpine x86_64 构建工具。其版本为 `3.0.9-r0`，SHA-256 为 `ea77b2533566e70c9566c03748199b79348010c3199ba02d97e0634cf0fa9ef7`。CI 在提取 `apk.static` 前校验完整 APK，路由器发行包不包含该工具。工具采用 GPL-2.0-only 许可。[仓库内的已校验构建工具](glinjector/apk-tools-static-3.0.9-r0.apk) · [同版本下载镜像](https://mirror.latigo.net/alpine/v3.23/main/x86_64/apk-tools-static-3.0.9-r0.apk) · [Alpine 对应打包配方](https://gitlab.alpinelinux.org/alpine/aports/-/tree/05ef6bb10e5601141779c430a88e98b2d9728e14/main/apk-tools) · [apk-tools 3.0.9 源代码](https://gitlab.alpinelinux.org/alpine/apk-tools/-/tree/v3.0.9)

@@ -16,7 +16,7 @@ TOOLS = "apk-tools-static-3.0.9-r0.apk"
 SOURCES = {
     IPK: ("https://github.com/VMatrices/glinjector/releases/download/v3.0.7/" + IPK,
           "67e86e7a0126aaee8bb1077fd52e284bdc8d569eb0193ed89352df58f757d552"),
-    TOOLS: ("https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/" + TOOLS,
+    TOOLS: ("https://mirror.latigo.net/alpine/v3.23/main/x86_64/" + TOOLS,
             "ea77b2533566e70c9566c03748199b79348010c3199ba02d97e0634cf0fa9ef7"),
 }
 ARGON = {
@@ -36,6 +36,9 @@ def source(name, directory):
     url, digest = SOURCES[name]
     if directory:
         data = (directory / name).read_bytes()
+    elif name == TOOLS:
+        # Alpine's rolling package indexes can prune a fixed build revision.
+        data = (HERE / TOOLS).read_bytes()
     else:
         req = Request(url, headers={"User-Agent": "glinjector-apk-builder/1"})
         with urlopen(req, timeout=90) as response:

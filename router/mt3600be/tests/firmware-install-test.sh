@@ -94,6 +94,10 @@ bash "$(dirname "$0")/upstream-glinjector-firmware.sh" "$root"
 target sed '/cgi-bin/,/}/{/X-Frame-Options/d;}' /etc/nginx/conf.d/gl.conf > "$root/tmp/personal-ci/expected-gl.conf"
 run_component 1
 [[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]
+chroot --userspec=nobody:nogroup "$root" /bin/sh -ec '
+    set -- /www/js/glinjector-[0-9]*.js
+    test "$#" = 1 && head -c 1 /www/gl_home.html >/dev/null && head -c 1 "$1" >/dev/null
+'
 target /bin/busybox cmp /etc/nginx/conf.d/gl.conf /tmp/personal-ci/expected-gl.conf
 target /bin/sh -ec 'mkdir -p /tmp/personal-ci/nginx/logs /var/log/nginx /var/lib/nginx'
 cat > "$root/tmp/personal-ci/nginx/check.conf" <<'NGINX'
