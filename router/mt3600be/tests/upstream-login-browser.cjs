@@ -1,27 +1,18 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {createHash} = require('node:crypto');
 const {gunzipSync} = require('node:zlib');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 const www = path.resolve(process.argv[2]);
-const core = fs.readFileSync(process.argv[3], 'utf8');
 const native = '/cgi-bin/luci';
 const protectedPath = native + '/admin/network/hosts';
 const correct = 'Fixture:/ 中+&=';
-assert.equal(createHash('sha256').update(core).digest('hex'), '9e10a28cfb62364385b25cdebc2ac13972b60248b6693e76b9f8e4acdac4ba7f');
-
-// These are the regular GlInjector settings that enable its secondary login button.
-const settings = {
-    misc: {fan: {range: [45,80]}}, navbar: {buttons: []},
-    style: {login: {button: {luci: true, comb: true, luci_text: 'LuCI'}, background: {}, box: {style: 'max'}},
-        system: {home: {background: {}}}}
-};
-const script = core.replace('GL_UI_CONFIG', () => JSON.stringify(settings));
-const home = fs.readFileSync(path.join(www, 'gl_home.html'), 'utf8')
-    .replace(/<script[^>]+src="\/js\/app\./, '<script src="/js/glinjector-12345678.js"></script>$&');
-assert.ok(home.includes('/js/glinjector-12345678.js'));
+// Read the homepage and the generated runtime from a clean ARM64 all installation.
+const home = fs.readFileSync(path.join(www, 'gl_home.html'), 'utf8');
+const tags = [...home.matchAll(/<script src="(\/js\/glinjector-\d+\.js)"><\/script>/g)];
+assert.equal(tags.length, 1, 'The installed homepage must load exactly one GlInjector runtime');
+assert.ok(fs.statSync(path.join(www, tags[0][1])).isFile());
 const login = '<form><input name="luci_username"><input type="password" name="luci_password"></form>';
 
 function serveStatic(route, resource) {
@@ -58,7 +49,6 @@ async function check(browser, scheme, mode) {
         if (u.origin !== origin) return route.abort();
         const html = (status, body, headers={}) => route.fulfill({status, body, headers:{'content-type':'text/html; charset=utf-8', ...headers}});
         if (u.pathname === '/') return html(200, home);
-        if (u.pathname === '/js/glinjector-12345678.js') return route.fulfill({contentType:'application/javascript', body:script});
         if (u.pathname === '/rpc') {
             const data = req.postDataJSON();
             const reply = call => {

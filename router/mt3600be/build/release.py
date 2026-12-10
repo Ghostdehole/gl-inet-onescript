@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.4.1.tar.gz"
+ARCHIVE = "mt3600be-op25-1.4.2.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):
@@ -25,7 +25,7 @@ def add_file(archive, name, data, mode=0o644):
 def stage(output):
     checks = (ASSETS / "SHA256SUMS").read_text("ascii").splitlines()
     blobs = {p.name: p.read_bytes() for p in ASSETS.glob("*.apk")}
-    expected = {"glinjector-3.0.7-r9.apk", "glinjector-3.0.7-r11.apk",
+    expected = {"glinjector-3.0.7-r11.apk",
                 "luci-theme-argon-3.2.0-r1.apk", "luci-app-argon-config-3.2.0-r1.apk",
                 "luci-i18n-argon-config-zh-cn-3.2.0-r1.apk"}
     if set(blobs) != expected or sorted(checks) != sorted(
@@ -39,7 +39,6 @@ def stage(output):
                                ("quickstart-fix/install.sh", 0o755), ("quickstart-fix/curl", 0o755),
                                ("quickstart-menu-fix/install.sh", 0o755),
                                ("quickstart-menu-fix/sidebar.js", 0o644),
-                               ("gl-login-fix/https-login.html", 0o644),
                                ("view-cache-fix/install.sh", 0o755), ("view-cache-fix/view.ut", 0o644)):
                 add_file(archive, name, (ROOT / name).read_text("utf-8").encode(), mode)
             for directory in ("interfaces-fix", "channel-fix", "firewall-view-fix"):
@@ -50,7 +49,7 @@ def stage(output):
             for name, data in sorted(blobs.items()):
                 add_file(archive, "assets/" + name, data)
             add_file(archive, "assets/SHA256SUMS", ("\n".join(checks)+"\n").encode())
-            for folder in ("gl-login-fix", "glinjector-upstream", "hosts-fix", "personal"):
+            for folder in ("glinjector-upstream", "hosts-fix", "personal"):
                 extensions = (".sh", ".lua", ".awk", ".js", ".json")
                 if folder == "glinjector-upstream":
                     extensions += (".sha256",)

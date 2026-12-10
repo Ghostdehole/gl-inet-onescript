@@ -33,19 +33,17 @@
 
 ### GL-MT3600BE 原厂 4.11.0 beta2（OpenWrt 25）
 
-此 fork 为 Beryl 7 提供独立入口。v1.4.0 支持在代理未能启动时从本机恢复上一套规则，并在升级策略时保留机主选择的出口。v1.3.1 修复 GL 登录页的 LuCI 按钮。输入管理员密码后点击「LuCI」，按钮使用 LuCI 登录表单提交这次输入。已有 v1.3.0 的用户可单独安装 `gl-login-fix`。全套包括 GlInjector、Argon、iStore、QuickStart、PassWall2、代理核心和上一版本的平台分流与 DNS 适配。首次安装代理组件后，由机主配置节点并启用透明代理。
+v1.4.2 的菜单 **1「安装全套」** 一次安装 GlInjector 3.0.7-r11、Argon、iStore、QuickStart、PassWall2、代理核心、平台分流工具和适用的 DNS 补丁。只想美化 GL 面板可选 **5「GlInjector」**。两个入口安装同一份 r11，首次安装代理后可在 LuCI 添加自己的节点并启用分流。
 
 ```sh
-curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.4.1/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
+curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.4.2/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
 ```
 
-已安装 v1.3.0 时，运行 `sh /tmp/gl-onescript.sh gl-login-fix` 可单独更新登录按钮。运行 `sh /tmp/gl-onescript.sh` 打开菜单，或运行 `sh /tmp/gl-onescript.sh all` 安装全套。发行包可从电脑传入路由器，其中包括 PassWall2、中文语言包、Geoview、Xray 和 sing-box。初次安装时，iStore、QuickStart 和缺少的系统依赖从软件源获取。
+恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI。检查通过后运行 `sh /tmp/gl-onescript.sh`，选一次 **1** 即可。也可以直接执行 `sh /tmp/gl-onescript.sh all`。首次安装会启用原作者的默认美化首页和「LuCI」按钮。已经装好 r11 时会核验文件，保留现有外观设置。如果路由器访问 GitHub 较慢，可在电脑下载完整发行包，通过局域网传入。iStore、QuickStart 和系统缺少的依赖仍需可用的软件源。
 
-要使用 GlInjector 原版登录和带校验的壁纸上传，在上述下载脚本中选择 `glinjector-upstream`。该选项安装 r11，保留 v3.0.7 的美化页和登录行为，并对该固件的壁纸上传单独校验。在美化页点击「LuCI」会留在当前协议和端口。作者使用带密码的同源查询请求，HTTP 登录密码在局域网上明文传输。
+在 GlInjector 美化首页输入密码，点右侧「LuCI」即沿用当前协议和端口登录，点左侧「登录」进入 GL 管理面板。r11 保留作者的登录脚本，右侧按钮会在同源请求的查询参数中传递凭据。HTTP 在局域网上明文传输，HTTPS 的证书由浏览器校验。在受信任局域网也可以直接打开 `http://192.168.8.1:8080/cgi-bin/luci/`，使用 LuCI 原生表单登录。
 
-如需在可信的本地网络上直接使用 8080，可打开 `http://192.168.8.1:8080/cgi-bin/luci/`，在 LuCI 原生表单中输入用户名 `root` 和管理员密码。这个入口使用 HTTP，登录信息在局域网上以明文传输。
-
-[安装、恢复和验证说明](router/mt3600be/README.md) · [v1.4.1 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.4.1) · [上游与 fork 清单](UPSTREAMS.md)
+[安装、旧版迁移与恢复](router/mt3600be/README.md) · [v1.4.2 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.4.2) · [上游与 fork 清单](UPSTREAMS.md)
 
 在 4.11.0 beta2 实机升级后，已登录 LuCI 验证「网络连接和 IP 地址」与「磁盘信息」两张卡片都可见，网络卡片随签名索引验证成功显示「网络连接正常」。安装器提供独立的回退入口：在发行包的 `mt3600be` 目录运行 `sh quickstart-fix/install.sh remove` 可撤销 QuickStart 专用探测。以后升级 QuickStart 软件包，如其服务脚本替换了适配设置，可运行 `sh quickstart-fix/install.sh check` 检查，再运行 `sh install.sh quickstart` 恢复。[查看 ARM64 首装和 HTTP 测试](https://github.com/Ghostdehole/gl-inet-onescript/actions/workflows/mt3600be.yml?query=branch%3Amaster)
 

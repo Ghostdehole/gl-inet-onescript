@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import tarfile
 import tempfile
 
 
@@ -14,6 +15,10 @@ with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     archive = release["build"](root)
     assert archive.read_bytes() == release["build"](root/"repeat").read_bytes(), "Archive is not reproducible"
+    with tarfile.open(archive, "r:gz") as bundle:
+        members = bundle.getnames()
+        injectors = [n for n in members if n.endswith(".apk") and "/glinjector-" in n]
+        assert injectors == ["mt3600be/assets/glinjector-3.0.7-r11.apk"], injectors
     compiled = (repository/"main.sh").read_text("utf-8")
     digest = (root/"SHA256SUMS").read_text().split()[0]
     version = release["ARCHIVE"].removeprefix("mt3600be-op25-").removesuffix(".tar.gz")
@@ -51,8 +56,10 @@ with tempfile.TemporaryDirectory() as directory:
     test(True,"all")
     test(True, "luci-fixes")
     test(True, "glinjector-upstream")
-    test(True, "rollback-glinjector")
-    for patch in ("gl-login-fix", "interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix", "quickstart-menu-fix"):
+    test(True, "glinjector")
+    test(False, "rollback-glinjector")
+    test(False, "gl-login-fix")
+    for patch in ("interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix", "quickstart-menu-fix"):
         test(True, patch)
         test(True, "uninstall-" + patch)
     test(False,"legacy")

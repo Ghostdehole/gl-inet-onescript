@@ -43,12 +43,19 @@ if mode == "previous" then
         assert(runtime == core:gsub("GL_UI_CONFIG",function() return safe end), "Unrecognized active r9 customization")
     end
     print(count == 1 and "active" or "inactive")
-elseif mode == "apply" then
+elseif mode == "apply" or mode == "defaults" then
     local rpc = assert(loadfile("/usr/lib/oui-httpd/rpc/glinjector"))()
     local settings = assert(rpc.get_config().json)
+    if mode == "defaults" then
+        assert(settings:match("^%s*{%s*}%s*$"), "Unexpected factory appearance settings")
+        settings = read(assert(arg[2])):gsub("%s+$", "")
+    end
     local cfg = require("cjson").decode(settings)
     assert(type(cfg) == "table" and type(cfg.style) == "table" and type(cfg.navbar) == "table",
         "Upstream cannot activate incomplete appearance settings")
+    if mode == "defaults" then
+        assert(cfg.style.login.button.luci == true, "Original LuCI button missing from appearance defaults")
+    end
     expected(read("/etc/glinjector/core.js"),settings)
     rpc.set_config({json=settings})
 elseif mode == "current" then

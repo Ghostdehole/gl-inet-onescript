@@ -5,10 +5,13 @@ set -euo pipefail
 root=$(realpath -e -- "$1")
 [[ "$root" != / && -f "$root/tmp/personal/install.sh" && ! -e "$root/tmp/personal-ci" ]]
 target() {
-    chroot "$root" /bin/busybox env -i PATH=/tmp/personal-ci/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"
+    unshare --pid --fork --kill-child chroot "$root" /bin/busybox env -i PATH=/tmp/personal-ci/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"
 }
 [[ $(target /bin/cat /etc/version.build) == 1204 ]]
 [[ $(target /bin/cat /tmp/sysinfo/board_name) == glinet,gl-mt3600be ]]
+[[ ! -L $root/dev && ! -L $root/dev/urandom ]]
+[[ -e $root/dev/urandom ]] || mknod -m 666 "$root/dev/urandom" c 1 9
+[[ -c $root/dev/urandom ]]
 target /bin/sh -c 'mkdir -p /tmp/personal-ci/bin /tmp/.uci /var/lock /var/run'
 # /etc/resolv.conf is an absolute symlink in the firmware. Use chroot for
 # setup as well, so no firmware link is followed from the host namespace.
@@ -18,14 +21,14 @@ target /bin/sh -c 'cat > /tmp/personal-ci/bin/apk && chmod 755 /tmp/personal-ci/
 for arg do
     if [ "$arg" = add ]; then
         printf '%s\n' "$*" >> /tmp/personal-ci/add-calls
+        case " $* " in *"/glinjector-3.0.7-r11.apk"*) exec /usr/bin/apk "$@";; esac
         exec /usr/bin/apk "$@" --no-scripts --no-commit-hooks
     fi
 done
 exec /usr/bin/apk "$@"
 SH
 
-# Exercise GL-only installation on an uninitialised LuCI instance. Package
-# scripts are isolated, but the files, signatures, solver and database are real.
+# Start at factory settings and initialise LuCI through the vendor's embedded packages.
 target /bin/sh -c '
     set -eu
     cd /tmp/personal/assets
@@ -61,25 +64,11 @@ snapshot() {
     target /bin/sh -c '
         for f in /etc/config/network /etc/config/firewall /etc/config/glfan /etc/config/wireless /etc/config/dhcp \
             /etc/config/mwan3 /etc/config/multiwan /etc/bistu_auth.conf /etc/init.d/bistu-auth \
-            /etc/nginx/conf.d/gl.conf /www/gl_home.html /etc/apk/repositories.d/distfeeds.list; do
+            /etc/apk/repositories.d/distfeeds.list; do
             if [ -f "$f" ]; then sha256sum "$f"; else echo "absent $f"; fi
         done
     '
 }
-before=$(snapshot)
-run_component glinjector
-target /usr/bin/apk info -e 'glinjector=3.0.7-r9'
-target /bin/sh /tmp/personal/gl-login-fix/install.sh check
-run_component uninstall-gl-login-fix
-[[ "$(snapshot)" == "$before" ]]
-run_component gl-login-fix
-run_component gl-login-fix
-target /bin/sh /tmp/personal/gl-login-fix/install.sh check
-run_component uninstall-gl-login-fix
-[[ "$(snapshot)" == "$before" ]]
-# Exercise a later, genuine offline local install with @passwall entries in apk world.
-target /usr/bin/apk --no-network del --no-scripts --no-commit-hooks glinjector
-
 # Install exactly the LuCI APKs embedded in the authenticated image, as GL's
 # init_luci.sh does. Mark it initialised without starting rpcd/uhttpd on CI.
 target /bin/sh -c '
@@ -99,16 +88,31 @@ target /bin/sh -c '
 before=$(snapshot)
 webcfg=$(target /bin/sh -c 'uci export uhttpd')
 original_arch=$(target /bin/cat /etc/apk/arch)
-# A second chroot has factory LuCI installed, no GlInjector package, and no
-# owner configuration. Installing r10 there cannot influence the r9 tests.
-clean=$(mktemp -d)
-cp -a --reflink=auto "$root/." "$clean/"
-bash "$(dirname "$0")/upstream-glinjector-firmware.sh" "$clean" clean
-for action in argon istore quickstart passwall2 glinjector; do run_component "$action"; done
+# Use authentic old installers on copies; the all-install fixture stays fresh.
+bash "$(dirname "$0")/upstream-glinjector-firmware.sh" "$root"
+! target /usr/bin/apk info -e glinjector >/dev/null 2>&1 || exit 1
+target sed '/cgi-bin/,/}/{/X-Frame-Options/d;}' /etc/nginx/conf.d/gl.conf > "$root/tmp/personal-ci/expected-gl.conf"
+run_component 1
+[[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]
+target /bin/busybox cmp /etc/nginx/conf.d/gl.conf /tmp/personal-ci/expected-gl.conf
+target /bin/sh -ec 'mkdir -p /tmp/personal-ci/nginx/logs /var/log/nginx /var/lib/nginx'
+cat > "$root/tmp/personal-ci/nginx/check.conf" <<'NGINX'
+worker_processes 1;
+error_log stderr notice;
+pid /tmp/personal-ci/nginx/nginx.pid;
+events { worker_connections 8; }
+http { access_log off; server { listen 127.0.0.1:18087; include /etc/nginx/gl-conf.d/luci-fixed.conf; } }
+NGINX
+target nginx -t -p /tmp/personal-ci/nginx/ -c /tmp/personal-ci/nginx/check.conf
+if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
+    install -m 0644 "$root/www/gl_home.html" "$LUCI_BROWSER_FIXTURE/gl-www/"
+    install -m 0644 "$root"/www/js/glinjector-[0-9]*.js "$LUCI_BROWSER_FIXTURE/gl-www/js/"
+fi
+appearance=$(target /bin/sh -ec 'sha256sum /etc/config/glinjector /www/gl_home.html /www/js/glinjector-*.js /etc/nginx/conf.d/gl.conf')
 target /bin/sh -c '
     set -eu
     apk info -e luci-theme-argon=3.2.0-r1 luci-app-argon-config=3.2.0-r1 luci-i18n-argon-config-zh-cn=3.2.0-r1 \
-        luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart glinjector=3.0.7-r9 \
+        luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart glinjector=3.0.7-r11 \
         luci-app-passwall2=26.12.1-r1 luci-i18n-passwall2-zh-cn=26.12.1 geoview=0.2.9-r1 sing-box
     /bin/sh /tmp/personal/quickstart-fix/install.sh check
     sing-box version | grep -F "sing-box version 1.14.7"
@@ -138,8 +142,10 @@ target /bin/sh -c '
 run_component passwall2
 target /bin/sh -c 'set -e; sha256sum -c /tmp/personal-ci/preexisting-core.sha; mv /usr/bin/sing-box.fixture-original /usr/bin/sing-box'
 transactions=$(target /bin/cat /tmp/personal-ci/add-calls)
-for action in glinjector argon istore quickstart passwall2 all; do run_component "$action"; done
+for action in glinjector glinjector-upstream argon istore quickstart passwall2 all; do run_component "$action"; done
 [[ "$(target /bin/cat /tmp/personal-ci/add-calls)" == "$transactions" ]]
+[[ "$(target /bin/sh -ec 'sha256sum /etc/config/glinjector /www/gl_home.html /www/js/glinjector-*.js /etc/nginx/conf.d/gl.conf')" == "$appearance" ]]
+[[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]
 target /bin/sh -c '
     set -eu; generator=/usr/lib/lua/luci/passwall2/util_sing-box.lua
     echo "ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803  $generator" | sha256sum -c -
@@ -246,36 +252,7 @@ target /bin/sh /usr/libexec/mt3600be-quickstart-menu/install.sh uninstall
 target /bin/sh -c 'test ! -e "$1"' sh "$sidebar"
 target /bin/sh "$menu_patch" install
 
-# Apply via the installed adapter using the firmware's real Lua/UCI/nixio
-# libraries. No HTTP listener or procd service is started.
-target /usr/bin/lua5.1 - <<'LUA'
-local api = dofile("/usr/lib/oui-httpd/rpc/glinjector")
-assert(type(api.get_config().json) == "string", "missing installed configuration")
--- The upstream empty configuration is '{}'. Mimic the first explicit Save
--- in the customization page by sending an actual user-selected style.
-local cfg = '{"style":{"login":{"background":{"url":"/upload/bg_example.jpg"}},"system":{"wide_mode":true}},"misc":{},"navbar":{"buttons":[]}}'
-api.set_config({json=cfg})
-api.set_config({json=cfg})
-assert(api.get_config().json == cfg)
-local f = assert(io.open("/www/gl_home.html", "rb"))
-local html = f:read("*a")
-f:close()
-local _, count = html:gsub('data%-glinjector="local"', "")
-assert(count == 1, "expected one helper tag after repeated apply")
-local js = assert(io.open("/www/js/glinjector-local.js", "rb"))
-assert(js:read("*a"):find("JSON.parse", 1, true))
-js:close()
-LUA
-upload_path=$(target /usr/bin/lua5.1 -e 'local api=dofile("/usr/lib/oui-httpd/rpc/glinjector"); print(api.prepare_upload({prefix="bg_home"}).path)')
-[[ "$upload_path" =~ ^/var/run/glinjector_bg_home_([0-9]+_[0-9]+)\.upload$ ]]
-upload_id=${BASH_REMATCH[1]}
-chroot --userspec=nobody:nogroup "$root" /bin/sh -c 'cat /www/upload/bg_example.jpg > "$1"' sh "$upload_path"
-target /usr/bin/lua5.1 - "$upload_id" <<'LUA'
-local api = dofile("/usr/lib/oui-httpd/rpc/glinjector")
-local result = api.upload_image({prefix = "bg_home", id = assert(arg[1])})
-assert(result.path:find("/upload/glinjector-bg_home.jpg?v=", 1, true) == 1)
-LUA
-target /bin/busybox cmp /www/upload/bg_example.jpg /www/upload/glinjector-bg_home.jpg
-target /bin/sh -c 'test ! -e "$1"' sh "$upload_path"
-echo 'PASS: signed online feeds, QuickStart feed fix, PassWall2 + sing-box, repeat installation, retained firmware settings, real Lua adapter apply.'
-echo 'The isolated apk shim disabled package and commit hooks. This check covers package resolution, installation, and the explicit UI apply, not live network/service restarts or browser rendering.'
+# Exercise the installed r11 wallpaper validator in the vendor Lua runtime.
+install -m 0644 "$(dirname "$0")/guarded-upload.lua" "$root/tmp/personal-ci/guarded-upload.lua"
+target /usr/bin/lua5.1 /tmp/personal-ci/guarded-upload.lua /usr/libexec/glinjector/upload.lua /www/upload/bg_example.jpg
+echo 'PASS: single complete installation activates r11. Repeat installs preserve its appearance and all protected settings.'

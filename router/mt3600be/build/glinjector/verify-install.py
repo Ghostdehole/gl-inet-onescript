@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-from build import ARGON, ASSETS, NAME, unpack_tool
+from build import ARGON, ASSETS, unpack_tool
 
 
 def run(*args):
@@ -37,17 +37,17 @@ with tempfile.TemporaryDirectory() as temp:
         run(apk, "mkpkg", "--info", "name:" + name, "--info", "version:1-r0", "--info",
             "arch:noarch", "--info", "description:isolated dependency fixture", "--output", package)
         fixtures.append(package)
-    packages = [assets / name for name in (*ARGON.keys(), NAME)]
+    packages = [assets / name for name in (*ARGON, "glinjector-3.0.7-r11.apk")]
     base = (apk, "--root", root, "--allow-untrusted", "--no-network")
     run(*base, "--initdb", "add", "--no-scripts", *fixtures, *packages)
-    run(*base, "info", "--installed", "glinjector", "luci-theme-argon", "luci-app-argon-config",
+    run(*base, "info", "--installed", "glinjector=3.0.7-r11", "luci-theme-argon", "luci-app-argon-config",
         "luci-i18n-argon-config-zh-cn")
-    actual = (root / "usr/lib/oui-httpd/rpc/glinjector").read_bytes()
-    source = Path(__file__).with_name("rpc.lua").read_bytes().replace(b"\r\n", b"\n")
-    if hashlib.sha256(actual).digest() != hashlib.sha256(source).digest():
-        raise RuntimeError("Installed RPC differs from source")
+    manifest = Path(__file__).resolve().parents[2] / "glinjector-upstream/r11-files.sha256"
+    for line in manifest.read_text("ascii").splitlines():
+        digest, name = line.split()
+        actual = (root / name.lstrip("/")).read_bytes()
+        if hashlib.sha256(actual).hexdigest() != digest:
+            raise RuntimeError(f"Installed file differs from the verified r11 payload: {name}")
     if not (root / "www/luci-static/argon").is_dir():
         raise RuntimeError("Missing installed LuCI theme directory")
-    if (root / "etc/nginx/gl-conf.d/luci-fixed.conf").exists():
-        raise RuntimeError("An unexpected nginx override was installed")
-    print("All four real APKs installed into a blank root with synthetic dependencies and scripts disabled.")
+    print("Installed and verified Argon and GlInjector r11 in an isolated root with package scripts disabled.")

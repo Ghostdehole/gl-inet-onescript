@@ -8,7 +8,6 @@ assets="$base/assets"
 stock_feeds=/etc/apk/repositories.d/distfeeds.list
 store_url=https://istore.istoreos.com/repo-apk
 argon_version=3.2.0-r1
-injector_version=3.0.7-r9
 upstream_version=3.0.7-r11
 work=''
 arch_stage=''
@@ -23,7 +22,7 @@ GL-MT3600BE · OpenWrt 25
 2  argon        LuCI 的 Argon 主题、设置与简体中文
 3  istore       iStore 软件商店
 4  quickstart   LuCI 的 iStoreOS 首页与网络向导（含 iStore 依赖）
-5  glinjector   原厂 GL 面板的个性化助手
+5  glinjector   GL 面板个性化助手（原作者登录页与壁纸上传校验）
 6  check        只读检查型号、系统、LuCI 和已安装组件
 7  passwall2    PassWall2、中文界面、sing-box 和地理规则库
 8  interfaces-fix  LuCI 接口页保留原厂蜂窝 IPv6 绑定
@@ -32,9 +31,6 @@ GL-MT3600BE · OpenWrt 25
    firewall-view-fix   防火墙状态页识别原厂 MAC 黑名单规则
    view-cache-fix      更新 LuCI 页面脚本的缓存标识
    quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
-   glinjector-upstream  安装 GlInjector 3.0.7 原版登录和独立壁纸上传校验
-   rollback-glinjector  恢复切换前的 r9 和美化页
-   gl-login-fix       修复 GL 登录页输入密码后进入 LuCI 的按钮
    hosts-fix         补齐主机名映射页面
    rule-tools        安装或更新平台目录与规则订阅工具
    rules-subscribe   选好并运行 CN 分流节点后，订阅并定时更新公开规则
@@ -76,7 +72,7 @@ status() {
     for pkg in luci-theme-argon luci-app-store luci-app-quickstart quickstart glinjector luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box; do
         if apk info -e "$pkg" >/dev/null 2>&1; then apk list --installed "$pkg"; else printf '%s 尚未安装\n' "$pkg"; fi
     done
-    for patch in gl-login-fix interfaces-fix channel-fix firewall-view-fix view-cache-fix quickstart-menu-fix; do
+    for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix quickstart-menu-fix; do
         if [ -f "$base/$patch/install.sh" ]; then
             sh "$base/$patch/install.sh" status || :
         fi
@@ -114,8 +110,8 @@ check_injector() {
     if apk info -e glinjector=3.0.7-r10 >/dev/null 2>&1; then
         return 0
     fi
-    if apk info -e glinjector >/dev/null 2>&1 && ! apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then
-        die '已有其他版本的 GL 个性化助手。为保护定制页面，本安装器仅支持干净安装或相同版本重试。'
+    if apk info -e glinjector >/dev/null 2>&1 && ! apk info -e glinjector=3.0.7-r9 >/dev/null 2>&1; then
+        die '已有未验证版本的 GL 个性化助手，已停止以保护现有页面。'
     fi
     [ -f /rom/www/gl_home.html ] && [ -f /www/gl_home.html ] ||
         die '缺少原厂 GL 面板模板。'
@@ -188,21 +184,7 @@ install_argon() {
 }
 
 install_injector() {
-    if apk info -e "glinjector=$upstream_version" >/dev/null 2>&1; then
-        sh "$base/glinjector-upstream/install.sh" verify
-        return
-    fi
-    if apk info -e glinjector=3.0.7-r10 >/dev/null 2>&1; then
-        sh "$base/glinjector-upstream/install.sh" verify-existing
-        echo '已保留 r10 候选版。用 glinjector-upstream 和本地旧包可升级其壁纸上传保护。'
-        return
-    fi
-    if ! apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then
-        install_local GlInjector 'libc libuci-lua luci-lib-nixio lua-cjson' "$work/glinjector-$injector_version.apk"
-    fi
-    apk info -e "glinjector=$injector_version" >/dev/null || die 'GL 个性化助手安装状态异常。'
-    install_supported_view gl-login-fix
-    echo 'GL 个性化助手已安装，可在 GL 面板中选择并应用外观。'
+    sh "$base/glinjector-upstream/install.sh" install "$work/glinjector-$upstream_version.apk" "$local_repos"
 }
 
 # The upstream public key matches istoreos/istore commit a97ace34, blob 81070b0d.
@@ -380,14 +362,14 @@ if [ "$action" = menu ]; then
     IFS= read -r action || exit 0
 fi
 case "$action" in
-    glinjector-upstream|rollback-glinjector) ;;
+    glinjector-upstream) action=glinjector ;;
     0|q|Q|quit|'') exit 0 ;;
     -h|--help) menu; exit 0 ;;
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
     8) action=interfaces-fix ;; 9) action=channel-fix ;; 10) action=luci-fixes ;;
     all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix|hosts-fix|rule-tools|rules-subscribe|dns-fix|uninstall-hosts-fix|uninstall-rule-tools|uninstall-dns-fix) ;;
-    gl-login-fix|uninstall-gl-login-fix|uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
+    uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
 target
@@ -400,7 +382,6 @@ case "$action" in
     dns-fix) exec sh "$base/personal/dns-kit.sh" install ;;
     uninstall-dns-fix) exec sh "$base/personal/dns-kit.sh" remove ;;
     luci-fixes)
-        if apk info -e "glinjector=$injector_version" >/dev/null 2>&1; then install_supported_view gl-login-fix; fi
         for patch in interfaces-fix channel-fix firewall-view-fix hosts-fix view-cache-fix; do
             sh "$base/$patch/install.sh" install
         done
@@ -411,7 +392,7 @@ case "$action" in
     interfaces-fix|channel-fix|firewall-view-fix)
         sh "$base/$action/install.sh" install
         exec sh "$base/view-cache-fix/install.sh" install ;;
-    view-cache-fix|quickstart-menu-fix|hosts-fix|gl-login-fix) exec sh "$base/$action/install.sh" install ;;
+    view-cache-fix|quickstart-menu-fix|hosts-fix) exec sh "$base/$action/install.sh" install ;;
     uninstall-*) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
 esac
 case "$action" in
@@ -427,11 +408,11 @@ esac
 pending=$(uci changes) || die '无法检查待提交的 UCI 设置。'
 [ -z "$pending" ] || die '当前有待提交的 UCI 设置，请先保存或撤销对应的管理页改动，再安装组件。'
 case "$action" in all|quickstart) echo 'QuickStart 将安装网络向导并启动监听网络事件的服务。';; esac
-if [ "$action" != glinjector ] && [ "$action" != glinjector-upstream ] && [ "$action" != rollback-glinjector ]; then
+if [ "$action" != glinjector ]; then
     luci_ready || die '请先通过 GL 原厂管理页“系统 → 高级设置”安装并打开 LuCI，再重新运行。'
 fi
 case "$action" in
-    all|glinjector|glinjector-upstream|rollback-glinjector) check_injector ;;
+    all|glinjector) check_injector ;;
 esac
 work=$(mktemp -d /tmp/gl-mt3600be.XXXXXXXX) || die '无法创建临时目录。'
 cleanup() {
@@ -458,22 +439,15 @@ flock -n 9 || die '另一个安装器正在运行。请稍后重试。'
 prepare_tagged_world
 case "$action" in all|argon) for file in $(argon_packages); do stage_apk "$file"; done ;; esac
 case "$action" in
-    all|glinjector) stage_apk "glinjector-$injector_version.apk" ;;
-    glinjector-upstream|rollback-glinjector)
-        stage_apk "glinjector-$upstream_version.apk"
-        stage_apk "glinjector-$injector_version.apk"
-        operation=install
-        [ "$action" != rollback-glinjector ] || operation=rollback
-        sh "$base/glinjector-upstream/install.sh" "$operation" "$work/glinjector-$upstream_version.apk" "$work/glinjector-$injector_version.apk" "$local_repos"
-        exit 0 ;;
+    all|glinjector) stage_apk "glinjector-$upstream_version.apk" ;;
 esac
 case "$action" in
     all)
         echo '完整安装将配置 Argon、iStore、QuickStart、GL 面板助手、PassWall2 和 sing-box。'
+        install_injector
         install_argon
         install_store_packages istore luci-app-store
         install_quickstart
-        install_injector
         install_passwall
         for patch in interfaces-fix channel-fix firewall-view-fix hosts-fix view-cache-fix; do
             install_supported_view "$patch"

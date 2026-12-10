@@ -9,7 +9,7 @@ import tempfile
 sh = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else "/bin/bash"
 script = (Path(__file__).resolve().parents[1] / "install.sh").read_text(encoding="utf-8")
 assets = ["luci-theme-argon-3.2.0-r1.apk", "luci-app-argon-config-3.2.0-r1.apk",
-          "luci-i18n-argon-config-zh-cn-3.2.0-r1.apk", "glinjector-3.0.7-r9.apk"]
+          "luci-i18n-argon-config-zh-cn-3.2.0-r1.apk", "glinjector-3.0.7-r11.apk"]
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
     def write(name, data):
@@ -35,7 +35,7 @@ for p in geoview luci-app-passwall2 luci-i18n-passwall2-zh-cn; do printf '%s\\n'
     write("personal/rule-tools.sh", "#!/bin/sh\nexit 0\n")
     write("personal/dns-kit.sh", "#!/bin/sh\nexit 0\n")
     write("sandbox/etc/version.build", "1204\n")
-    for patch in (*view_patches, "quickstart-menu-fix", "gl-login-fix"):
+    for patch in (*view_patches, "quickstart-menu-fix"):
         write(patch + "/install.sh", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE/' + patch + '-calls"\n')
     model = write("sandbox/tmp/sysinfo/board_name", "glinet,gl-mt3600be\n")
     write("sandbox/etc/glversion", "4.11.0\n")
@@ -57,12 +57,10 @@ case "$*" in
     shift 2
     for spec do
         case "$spec" in *">"*) exit 1;; esac
-        if [ "$spec" = glinjector=3.0.7-r10 ]; then exit 1; fi
-        if [ "$spec" = glinjector=3.0.7-r11 ]; then
-            [ "${UPSTREAM_GL:-0}" = 1 ] || exit 1
-        elif [ "$spec" = glinjector=3.0.7-r9 ]; then
-            [ "${LEGACY_GL:-0}" = 0 ] && [ "${UPSTREAM_GL:-0}" = 0 ] || exit 1
-        fi
+        case "$spec" in
+            glinjector=3.0.7-r10|glinjector=3.0.7-r9) exit 1 ;;
+            glinjector=3.0.7-r11) [ "${UNKNOWN_GL:-0}" = 0 ] || exit 1 ;;
+        esac
         pkg=${spec%=*}
         grep -Fxq "$pkg" "$FIXTURE/state" || exit 1
     done
@@ -92,7 +90,7 @@ case "$*" in
         while [ "$1" != add ]; do shift; done
         shift
         for pkg do
-            name=${pkg##*/}; name=${name%@passwall}; name=${name%-3.2.0-r1.apk}; name=${name%-3.0.7-r9.apk}
+            name=${pkg##*/}; name=${name%@passwall}; name=${name%-3.2.0-r1.apk}; name=${name%-3.0.7-r11.apk}
             printf '%s\n' "$name" >>"$FIXTURE/state"
         done
         exit 0 ;;
@@ -126,14 +124,18 @@ esac
     write("assets/" + assets[-1], "tampered!")
     assert " add " not in run(["all"], False)
     write("assets/" + assets[-1], assets[-1])
-    assert " add " in run(["glinjector"], LUCI="0")
-    assert (root / "gl-login-fix-calls").read_text().splitlines()[-1] == "install"
-    assert " add " not in run(["glinjector"], False, LEGACY_GL="1")
-    write("glinjector-upstream/install.sh", '#!/bin/sh\n[ "$1" = verify ] || exit 1\necho verify >> "$FIXTURE/upstream-check"\n')
-    old_calls = (root / "gl-login-fix-calls").read_bytes()
-    assert " add " not in run(["glinjector"], UPSTREAM_GL="1")
-    assert (root / "upstream-check").read_text().strip() == "verify"
-    assert (root / "gl-login-fix-calls").read_bytes() == old_calls
+    # The firmware job exercises the real transaction and rollback. Here check
+    # that every entry point stages the same r11 and dispatches the correct ABI.
+    write("glinjector-upstream/install.sh", """#!/bin/sh
+set -eu
+[ "$#" = 3 ] && [ "$1" = install ] && [ "${2##*/}" = glinjector-3.0.7-r11.apk ] && [ -f "$2" ] && [ "$3" = /dev/null ] || exit 1
+echo install-r11 >> "$FIXTURE/injector-calls"
+apk info -e glinjector=3.0.7-r11 || apk --no-network --repositories-file /dev/null --allow-untrusted add "$2"
+""")
+    assert " add " in run(["5"], LUCI="0")
+    assert " add " not in run(["glinjector-upstream"])
+    assert " add " not in run(["glinjector"], False, UNKNOWN_GL="1")
+    assert (root / "injector-calls").read_text().splitlines() == ["install-r11", "install-r11"]
     write("state", "")
     assert " add " not in run(["istore"], False, FAIL_STEP="update")
     original_arch = arch.read_bytes()
@@ -144,7 +146,7 @@ esac
     assert arch.read_bytes() == original_arch + b"aarch64_generic\n"
     db.write_bytes(b"P:libc\nA:aarch64_cortex-a53\n")
     arch.write_bytes(original_arch)
-    seq = run(["all"])
+    seq = run(["1"])
     menu_calls = root / "quickstart-menu-fix-calls"
     assert menu_calls.read_text().splitlines()[-1] == "install"
     menu_calls.write_bytes(b"")
@@ -156,17 +158,17 @@ esac
     for action, operation in [("quickstart-menu-fix", "install"), ("uninstall-quickstart-menu-fix", "uninstall")]:
         assert " add " not in run([action])
         assert menu_calls.read_text().splitlines()[-1] == operation
-    for patch in (*view_patches, "gl-login-fix"):
+    for patch in view_patches:
         calls = root / (patch + "-calls")
         assert calls.read_text().splitlines()[-1] == "install"
         assert " add " not in run(["uninstall-" + patch])
         assert calls.read_text().splitlines()[-1] == "uninstall"
     assert "--repository https://istore.istoreos.com/repo-apk/all/nas_luci/packages.adb" in seq
     assert "tcping@passwall" in seq and "sing-box@passwall" in seq
-    assert seq.count(" add ") == 10
+    assert seq.count(" add ") == 9
     assert " add " not in run(["all"])
     write("state", "")
     seq = run(["argon"], NEEDS_WGET="1")
     assert any(" add " in s and "wget-ssl" in s and "distfeeds.list" in s and "--allow-untrusted" not in s for s in seq.splitlines())
     assert arch.read_bytes() == original_arch + b"aarch64_generic\n"
-    print("PASS menu, model, read-only status, LuCI gate, tamper, standalone GL, legacy GL refusal, failed feed, all, idempotence, real arch-file semantics and rollback, signed stock dependencies")
+    print("PASS menu, model, read-only status, LuCI gate, tamper, r11 from all public entry points, unknown revision refusal, failed feed, all, idempotence, real arch-file semantics and rollback, signed stock dependencies")

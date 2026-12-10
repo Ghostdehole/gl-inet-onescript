@@ -4,32 +4,35 @@
 
 ## GlInjector 原版登录与壁纸上传
 
-v1.4.1 提供基于作者 GlInjector 3.0.7 的 r11 安装包。登录、美化页面及个性化设置沿用原版，壁纸上传由独立的文件处理程序校验。选择原版后，运行全套安装或更新 LuCI 修复会保留这一选择。
+v1.4.2 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI，再运行安装器并选一次 1，或执行 `sh install.sh all`。** 首次安装会应用作者个性化页面的默认外观，重新打开 GL 首页即可看到「登录」和「LuCI」两个按钮。只需 GL 美化组件时选 5，或执行 `sh install.sh glinjector`。已经安装 r11 的设备保留机主当前的外观选择。
 
-在已解压的发行包中运行 `sh install.sh glinjector-upstream`。在美化页输入密码后点击「LuCI」，浏览器沿用当前协议、主机和端口。HTTP 80 进入同源的 80，HTTPS 443 进入同源的 443。原作者将管理员账号和密码放进同源请求的查询参数。HTTP 登录会明文传输，记录完整请求 URL 的日志可能保存密码。直接访问 8080 可使用 LuCI 自带的登录表单。
+在美化页输入密码后点右侧「LuCI」，HTTP 80 进入同源的 80，HTTPS 443 进入同源的 443。作者的按钮通过同源查询参数传递管理员凭据，HTTP 会在局域网上明文传输，记录完整 URL 的服务也可能保存密码。点左侧「登录」进入 GL 管理面板。直接打开 `http://192.168.8.1:8080/cgi-bin/luci/` 可使用 LuCI 原生登录表单。壁纸在「系统 → 个性化」更换，支持 JPG、PNG、APNG 和 GIF，单张上限 5 MiB。
 
-如果已经安装过 r10 候选版，升级时用 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r10.apk sh install.sh glinjector-upstream` 指定自己的旧包。安装器核对旧包哈希后才开始升级，用它恢复失败的事务。已从 r9 迁移的设备会继续保留最初的恢复记录，可运行 `sh install.sh rollback-glinjector` 恢复迁移前的插件及页面。
+| 现有版本 | 升级与恢复 |
+| --- | --- |
+| 尚未安装或已有 r11 | 运行 `all` 安装全套，或用 `glinjector` 单装。已有 r11 时核验现有文件。 |
+| 历史适配版 r9 | 同样运行 `glinjector` 或 `all`。安装器先获取并核验历史 r9 包，供本次升级失败时还原。离线时可从 v1.4.1 完整归档的 `mt3600be/assets/` 取出旧包，执行 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r9.apk sh install.sh glinjector`。 |
+| 曾装 r10 候选 | 使用本机保留的候选包，执行 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r10.apk sh install.sh glinjector`。安装器在变更前核对旧包。 |
+| 此前用 v1.4.1 创建的恢复记录 | 保存该记录与当时的完整 v1.4.1 归档；历史版本的手动恢复步骤见当时的说明。v1.4.2 的升级回退用于处理安装失败。 |
 
-[作者发布的 IPK](https://github.com/VMatrices/glinjector/releases/tag/v3.0.7) · [登录按钮源码](https://github.com/VMatrices/glinjector/blob/7f0a391b3b2ece190c4fdc97dca11ed2efa838e5/views/src_core/core.js)
+[历史 v1.4.1 的安装与回退说明](https://github.com/Ghostdehole/gl-inet-onescript/blob/mt3600be-op25-v1.4.1/router/mt3600be/README.md) · [作者发布的 IPK](https://github.com/VMatrices/glinjector/releases/tag/v3.0.7) · [登录按钮源码](https://github.com/VMatrices/glinjector/blob/7f0a391b3b2ece190c4fdc97dca11ed2efa838e5/views/src_core/core.js)
 
 ## 选择你想改变的界面
 
 更新前可用 `df -h /tmp /overlay` 查看余量。包含两套核心的完整归档和解压目录会同时占用临时内存；两个核心解压后合计约 114 MiB。安装到默认路径时还要在内部可写存储中预留空间，以便完整写好新文件后替换旧文件。4 GB 运行内存不会增加板载闪存容量。空间不足时可在释放空间后重新执行。
 
-v1.4.0 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.7。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
+v1.4.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.7。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
 
 | 使用场景 | 操作 |
 | --- | --- |
-| 全新安装 | `sh install.sh all` 安装组件、平台目录和适用的 DNS 补丁。通过 LuCI 输入自己的节点订阅，选择一个实际可用的节点作为 sing-box CN 分流的默认出口。透明代理需要自行启用。 |
+| 全新安装 | `sh install.sh all` 一次安装 r11、其他界面组件、代理组件、平台目录和适用的 DNS 补丁。通过 LuCI 输入自己的节点订阅，选择一个实际可用的节点作为 sing-box CN 分流的默认出口。透明代理需要自行启用。 |
 | 开始订阅规则 | 在 CN 分流正常运行后执行 `sh install.sh rules-subscribe`。首次安装会预演并载入公开策略，日后每天 10:47、22:47 检查。现有分组、出口选择受到校验。改用全局或直连时，计划任务延后。 |
 | 调整平台 | 「服务 → 平台出站目录」中搜索服务。同一平台的子服务排在一起，每行单独选择，Steam 的大陆和全球下载各有一项。完成选择后保存应用。全新安装默认使用已选出口，YouTube 可单独改用自己的 HY2。 |
 | 只更新目录或恢复旧界面 | `sh install.sh rule-tools`、`sh install.sh uninstall-rule-tools`。撤销本次安装的工具和定时任务时，当前网络使用的规则数据与节点选择保留。已装旧工具的机器会复原原工具。 |
 | 检查或回退规则发布 | `sh /usr/libexec/routing-rules/update-release.sh check` 预演。用 `rollback-check` 预演上一版，`rollback` 执行并暂停跟踪最新，`resume` 恢复跟踪。首次订阅后只有一个版本，需等第二次成功更新后才有可回退版本。 |
 | DNS 优化 | `sh install.sh dns-fix` 安装远程解析有界回退和默认远程缓存。仅支持此页注明的固件 build 1204、PassWall2 生成器和 sing-box 1.14.7。直连 DNS 使用 PassWall2 里已有配置，配合原厂 ADG 时应指向已有 ADG 入口。两层文件在下一次重载 PassWall2 后生效。使用 `sh install.sh uninstall-dns-fix` 恢复原生成器。 |
 | 主机名映射 | `sh install.sh hosts-fix` 补齐原厂菜单缺少的页面，`sh install.sh uninstall-hosts-fix` 单独卸载。 |
-| GL 登录页 → LuCI | 已有 v1.3.0 的设备执行 `sh install.sh gl-login-fix`，重新打开 GL 登录页，输入管理员密码，点击「LuCI」。普通「登录」仍进入 GL 面板。用 `sh install.sh uninstall-gl-login-fix` 单独恢复旧按钮。 |
-
-r9 适配版的按钮在 GL 使用默认管理端口时，把密码表单提交给本机的 HTTPS LuCI。第一次使用的浏览器若提示证书不受信任，先单独访问自己的路由器 HTTPS LuCI（默认 `https://192.168.8.1:8443/cgi-bin/luci/`），核对设备和证书指纹后在浏览器中信任该证书。再回到 GL 登录页，重新加载后输入密码。通过自定义管理端口或反向代理访问时，请在 LuCI 页面完成登录。从 HTTP 入口点击时，LuCI 在新的 HTTPS 标签页打开；如浏览器拦截弹窗，可直接从 HTTPS 入口登录。日常登录建议从已信任 HTTPS 的 GL 管理页开始，这样输入密码的页面也能验证来源。
+| GL 登录页 → LuCI | 首次装好后重新打开 GL 首页，输入管理员密码并点击「LuCI」。自定义按钮、背景及其他外观可在「系统 → 个性化」保存。 |
 
 安装器保留自定义核心路径和原有的同版、较新版本。首次安装由软件源新带入同版 sing-box 时，安装器采用发行包已校验的核心。在默认路径补齐可执行文件后，APK 数据库记录的版本可能与程序版本不同，后续包管理器升级也可能替换该文件。实际版本以 `sing-box version` 和 `xray version` 为准。订阅地址、节点密钥、登录信息及路由器配置需要由机主自行备份和恢复。
 
@@ -46,14 +49,14 @@ r9 适配版的按钮在 GL 使用默认管理端口时，把密码表单提交�
 | `quickstart-menu-fix` | 已经安装 QuickStart 时，单独修复重启后的首页、网络向导和 Argon 侧栏顺序。 |
 | `uninstall-quickstart-menu-fix` | 单独撤销首页与侧栏补丁，恢复安装前的菜单行为。 |
 | `uninstall-interfaces-fix`、`uninstall-channel-fix`、`uninstall-firewall-view-fix`、`uninstall-view-cache-fix` | 单独恢复所选原厂页面或缓存策略。 |
-| `glinjector` | 美化 GL 原厂管理页面。安装后在「系统 → 个性化」应用配置。LuCI 快捷入口使用 LuCI 自己的登录流程。 |
+| `glinjector` | 选项 5，单独安装带原版登录和壁纸校验的 r11。旧脚本中的 `glinjector-upstream` 仍指向同一安装入口。 |
 | `argon` | 在 LuCI 安装 Argon 3.2.0、同版设置兼容包和简体中文。 |
 | `istore` | 从签名源安装 iStore 应用商店。 |
 | `quickstart` | 安装 QuickStart 首页和网络向导，同时适配 GL 软件源检测和开机菜单。首页沿用现有的网络、磁盘卡片及布局设置。 |
 | `passwall2` | 安装 PassWall2、简体中文和 sing-box。首次安装后可在 LuCI → 服务 → PassWall2 添加自己的节点。透明代理初始关闭。 |
 | `all` | 安装 GlInjector、Argon、iStore、QuickStart、PassWall2 + sing-box，以及已验证版本的 LuCI 页面适配。 |
 
-使用 LuCI 的选项需要先通过 GL 原厂后台的「系统 → 高级设置」启用 LuCI。单独使用 GlInjector 可以跳过这一步。已有其他版本 GlInjector 的设备会得到版本冲突提示。
+使用 LuCI 的选项需要先通过 GL 原厂后台的「系统 → 高级设置」启用 LuCI。单独使用 GlInjector 可以跳过这一步。历史 r9 和 r10 的迁移条件见上表。遇到其他未知版本或无法校验的自定义文件，安装器会提示具体原因。
 
 如果你主要想美化两套后台，可以只选 `glinjector` 和 `argon`。安装 `quickstart` 或 `all` 还会启动 QuickStart 后台、注册 WAN 接口和网络重载事件，并增加一个 LuCI 首页和网络向导。校园网认证已正常运行时，保留当前 WAN、DHCP 和默认路由即可。iStore 首次启动会生成本地商店标识并重载 rpcd。原厂软件包钩子会提交 UCI 设置，安装前需要先保存或撤销管理页中尚未提交的改动。
 
@@ -69,17 +72,17 @@ r9 适配版的按钮在 GL 使用默认管理端口时，把密码表单提交�
 
 ## 从电脑传入发行包
 
-1. 在电脑上下载 `mt3600be-op25-1.4.1.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.4.1.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
+1. 在电脑上下载 `mt3600be-op25-1.4.2.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.4.2.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
 2. 在路由器的 SSH 终端依次执行以下命令。选择安装操作需要 root。
 
 ```sh
 cd /tmp
-tar -xzf mt3600be-op25-1.4.1.tar.gz
+tar -xzf mt3600be-op25-1.4.2.tar.gz
 sh mt3600be/install.sh check
 sh mt3600be/install.sh
 ```
 
-[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.4.1)
+[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.4.2)
 
 ## QuickStart 重启后跳转到状态页
 
@@ -112,7 +115,7 @@ sh /usr/libexec/mt3600be-view-cache/install.sh uninstall
 
 ## 软件来源和实际改动
 
-Argon 使用上游发布的 APK。GlInjector 采用 v3.0.7 的文件，重新构建为此 fork 的原生 APK `3.0.7-r9`。改动涵盖壁纸和网页文件处理、独立 LuCI 登录、保留原厂网页嵌入策略以及卸载时对自定义主页的保护。发行包内五个本地 APK 在使用前逐个校验 SHA-256，允许安装已校验本地包的步骤禁用网络软件源。[GlInjector 构建代码和补丁](build/glinjector/) · [Argon 上游](https://github.com/jerrykuku/luci-theme-argon/releases/tag/v3.2.0)
+Argon 使用作者发布的三个 APK。GlInjector 采用 VMatrices v3.0.7 的登录脚本和设置读写函数，以 r11 原生 APK 分发。机型安装器负责从干净首页启用默认外观、迁移旧版和保护已有设置；图片上传单独校验。四个界面 APK 在使用前逐项检查 SHA-256，安装已校验本地包时禁用网络软件源。[GlInjector 构建与校验](build/README.md) · [Argon 上游](https://github.com/jerrykuku/luci-theme-argon/releases/tag/v3.2.0)
 
 iStore 和 QuickStart 的版本跟随 iStore 签名源。安装器对初次信任的 iStore 官方公钥校验摘要；商店本身会安装自己的公钥和兼容源。QuickStart 使用适合此机型的通用 ARM64 用户态包，在主架构 `aarch64_cortex-a53` 之外需要 `aarch64_generic`。它提供网络与磁盘向导，并会拉取磁盘管理依赖。校园网加 F50 的场景可以保留已有网络配置，首次验收先检查校园出口，再安装透明代理。
 
@@ -124,4 +127,4 @@ iStore 和 QuickStart 的版本跟随 iStore 签名源。安装器对初次信�
 
 ## 验证范围
 
-仓库包含离线安装回归和隔离 ARM64 测试。后者按固定 SHA-256 解包原厂固件，使用它自己的 APK、签名源、UCI、Lua 和 nixio，检查四个组件的安装与重复运行、原厂页面应用、壁纸上传。软件包安装钩子及服务启动在这项测试中关闭。实物路由器上的浏览器、事件服务、无线和校园网认证需要现场验收。[验证工作流](../../.github/workflows/mt3600be.yml)
+仓库包含离线安装回归和隔离的 ARM64 测试。后者按固定 SHA-256 解包原厂固件，使用其 APK、UCI、Lua 和 nixio 核对组件安装、重复执行、旧版迁移、失败恢复及壁纸处理。独立的浏览器用例验证原厂登录和个性化控件。相同 r11 APK 在 build 1204 实机上的上一次验收包括 HTTP、HTTPS、8080 原生登录及后台的真实壁纸上传。[验证工作流](../../.github/workflows/mt3600be.yml)

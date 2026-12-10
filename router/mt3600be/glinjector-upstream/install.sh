@@ -1,11 +1,11 @@
 #!/bin/sh
-# Install the upstream UI with an independent upload guard and retain the previous r9 UI on rollback.
+# Install r11. An interrupted migration retains exactly the material needed to restore its starting state.
 set -eu
 umask 077
 base=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd)
 baseline=/etc/mt3600be-glinjector-recovery
-upgrade=/etc/mt3600be-glinjector-upgrade
-journal=$baseline
+journal=/etc/mt3600be-glinjector-upgrade
+r9_hash=474edfbc87d3469e6b0ae35e24319fee59bdf1bd187a9c11e571b54379132a54
 previous_hash=4d7054cf19e24880217de584b19a9cbc2c75b7d874e3c4863c487c948ad7681d
 standalone=/usr/libexec/mt3600be-gl-login
 bridge=/www/luci-static/resources/mt3600be-luci-login.html
@@ -19,7 +19,10 @@ regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 installed() { apk info -e "glinjector=3.0.7-r$1" >/dev/null 2>&1; }
 digest() { sha256sum "$1" | cut -d' ' -f1; }
 local_apk() { apk --no-network --no-cache --repositories-file "$repos" --allow-untrusted "$@"; }
-page() { lua "$base/page.lua" "$1"; }
+page() { lua "$base/page.lua" "$@"; }
+# The author's RPC creates the browser script using the caller's umask.
+# Keep recovery archives private and make only generated web content readable by nginx.
+render_page() (umask 022; page "$@")
 ngtest() {
     if pidof nginx >/dev/null 2>&1; then
         nginx -t >/dev/null 2>&1 &&
@@ -57,22 +60,15 @@ verify() {
     installed "$1" && sha256sum -c "$base/$2" >/dev/null &&
         ! present "$bridge" && ! present "$standalone" && ngtest && page current
 }
-verify_existing() {
-    if installed 10; then verify 10 upstream-files.sha256; else verify 11 r11-files.sha256; fi
-}
 action=${1:-verify}
 [ "$(cat /tmp/sysinfo/board_name)" = 'glinet,gl-mt3600be' ] && [ "$(cat /etc/version.build)" = 1204 ] ||
     fail 'Unsupported device or firmware'
-case "$action" in verify) verify 11 r11-files.sha256; exit;; verify-existing) verify_existing; exit;; install|rollback) ;; *) fail 'Use install|rollback R11.apk R9.apk REPOS, or verify';; esac
-[ "$#" = 4 ] && [ "$(id -u)" = 0 ] || fail 'Expected root and two local APKs plus the local repositories file'
-r11=$2; r9=$3; repos=$4
-for pkg in "$r9" "$r11"; do
-    regular "$pkg" || fail 'Missing local APK'
-    case "${pkg##*/}" in glinjector-3.0.7-r9.apk|glinjector-3.0.7-r11.apk) ;; *) fail 'Unexpected APK filename';; esac
-    expected=$(awk -v f="${pkg##*/}" '$2==f {n++;hash=$1} END {if(n!=1||length(hash)!=64) exit 1; print hash}' "$base/../assets/SHA256SUMS")
-    [ "$(digest "$pkg")" = "$expected" ] || fail 'Local APK checksum mismatch'
-done
-[ "${r9##*/}" = glinjector-3.0.7-r9.apk ] && [ "${r11##*/}" = glinjector-3.0.7-r11.apk ] || fail 'Incorrect APK order'
+case "$action" in verify) verify 11 r11-files.sha256; exit;; install) ;; *) fail 'Use install R11.apk REPOS, or verify';; esac
+[ "$#" = 3 ] && [ "$(id -u)" = 0 ] || fail 'Expected root and the release APK plus the local repositories file'
+r11=$2; repos=$3
+regular "$r11" && [ "${r11##*/}" = glinjector-3.0.7-r11.apk ] || fail 'Expected the local r11 APK'
+expected=$(awk -v f="${r11##*/}" '$2==f {n++;hash=$1} END {if(n!=1||length(hash)!=64) exit 1; print hash}' "$base/../assets/SHA256SUMS")
+[ "$(digest "$r11")" = "$expected" ] || fail 'Local APK checksum mismatch'
 [ "$repos" = /dev/null ] || regular "$repos" || fail 'Missing local repositories file'
 mkdir -p /var/lock
 exec 8>/var/lock/mt3600be-glinjector-upstream.lock
@@ -81,9 +77,29 @@ work=$(mktemp -d /tmp/glinjector-origin.XXXXXXXX)
 armed=0
 owned_tmp=''
 
+previous_apk() {
+    # Only migrations and interrupted migrations need the pre-existing package.
+    # An offline operator can supply the same digest-checked file explicitly.
+    local revision=$1 source_file commit checksum name
+    case "$revision" in
+        r9) commit=f9991a744227e647429da7edb6ee456c93858e70; checksum=$r9_hash;;
+        r10) commit=7f8c984b12a293aebfb6c9507de2dfc0b583fa3d; checksum=$previous_hash;;
+        *) return 1;;
+    esac
+    name="glinjector-3.0.7-$revision.apk"
+    source_file=${GLINJECTOR_PREVIOUS_APK:-}
+    if [ -n "$source_file" ]; then
+        regular "$source_file" && cp "$source_file" "$work/$name" || return 1
+    else
+        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 60 \
+            --output "$work/$name" "https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/$commit/router/mt3600be/assets/$name" || return 1
+    fi
+    [ "$(digest "$work/$name")" = "$checksum" ]
+}
+
 clear_record() {
     # Both directories were created by this installer. Delete only its named files.
-    for entry in backup.tar before.sha256 present absent world mode before-page original-nginx expected-nginx protected after.sha256 phase glinjector-3.0.7-r10.apk; do
+    for entry in backup.tar before.sha256 present absent world mode before-page original-nginx expected-nginx protected after.sha256 phase glinjector-3.0.7-r9.apk glinjector-3.0.7-r10.apk; do
         rm -f "$1/$entry" || return 1
     done
     rmdir "$1"
@@ -92,7 +108,11 @@ restore() {
     prior=$(cat "$journal/mode") || return 1
     recover_workers=$(serving_workers)
     case "$prior" in
-        r9) if ! installed 9; then local_apk add --no-scripts --no-commit-hooks "$r9" || return 1; fi
+        r9) if ! installed 9; then
+                r9="$journal/glinjector-3.0.7-r9.apk"
+                regular "$r9" && [ "$(digest "$r9")" = "$r9_hash" ] || return 1
+                local_apk add --no-scripts --no-commit-hooks "$r9" || return 1
+            fi
             installed 9 || return 1;;
         r10) regular "$journal/glinjector-3.0.7-r10.apk" &&
                 [ "$(digest "$journal/glinjector-3.0.7-r10.apk")" = "$previous_hash" ] || return 1
@@ -137,7 +157,7 @@ finish() {
         else echo "Recovery needs attention; retained $journal" >&2; code=1; fi
     fi
     if [ -n "$owned_tmp" ] && [ -d "$owned_tmp" ]; then clear_record "$owned_tmp" || code=1; fi
-    rm -f "$work/others" "$work/old-others" "$work/protected" "$work/gl.template"
+    rm -f "$work/others" "$work/old-others" "$work/protected" "$work/glinjector-3.0.7-r9.apk" "$work/glinjector-3.0.7-r10.apk"
     rmdir "$work" || code=1
     exit "$code"
 }
@@ -148,46 +168,32 @@ protected() {
         if [ -f "$f" ]; then sha256sum "$f"; else echo "absent $f"; fi
     done
 }
-# A one-time r10 upgrade has its own recovery record. An older r9 checkpoint
-# belongs to the owner and survives both a successful upgrade and a failure.
-if present "$upgrade"; then
-    journal=$upgrade
-    [ -d "$journal" ] && [ ! -L "$journal" ] && regular "$journal/phase" || fail 'Unexpected upgrade recovery directory'
-    case "$(cat "$journal/phase")" in
-        pending) restore && clear_record "$journal" || fail 'Could not restore the interrupted r10 upgrade'
-            fail 'Previous r10 restored; repeat the upgrade if wanted';;
-        ready) verify 11 r11-files.sha256 >/dev/null && clear_record "$journal" || fail 'Could not finish the r11 upgrade';;
-        *) fail 'Unknown r10 upgrade recovery state';;
-    esac
-    journal=$baseline
-fi
-if present "$journal"; then
+# Old releases used the baseline directory both for in-flight transactions and
+# for a user-owned completed checkpoint. Only remove a completed new journal.
+for journal in /etc/mt3600be-glinjector-upgrade "$baseline"; do
+    present "$journal" || continue
     [ -d "$journal" ] && [ ! -L "$journal" ] && regular "$journal/phase" || fail 'Unexpected recovery directory'
-    phase=$(cat "$journal/phase")
-    case "$phase" in
-        pending) restore && clear_record "$journal" || fail 'Could not recover interrupted migration'
+    case "$(cat "$journal/phase")" in
+        pending)
+            if [ "$(cat "$journal/mode")" = r9 ] && ! installed 9 && ! present "$journal/glinjector-3.0.7-r9.apk"; then
+                previous_apk r9 && cp "$work/glinjector-3.0.7-r9.apk" "$journal/" ||
+                    fail 'Cannot obtain the verified r9 package for interrupted migration recovery'
+            fi
+            restore && clear_record "$journal" || fail 'Could not recover interrupted migration'
             fail 'Interrupted migration recovered; repeat installation if wanted';;
-        ready) ;;
+        ready) if [ "$journal" != "$baseline" ]; then
+                verify 11 r11-files.sha256 >/dev/null && clear_record "$journal" || fail 'Cannot finish the r11 transaction'
+            fi;;
         *) fail 'Unknown recovery state';;
     esac
-fi
-if [ "$action" = rollback ]; then
-    [ -d "$journal" ] && [ "$(cat "$journal/mode")" = r9 ] || fail 'No r9 migration to roll back'
-    verify_existing >/dev/null && sha256sum -c "$journal/after.sha256" >/dev/null || fail 'The installed GlInjector files have changed since migration'
-    echo pending > "$journal/phase"
-    restore && clear_record "$journal" || fail 'Rollback failed; recovery files retained'
-    exit 0
-fi
+done
+journal=/etc/mt3600be-glinjector-upgrade
 if installed 11; then verify 11 r11-files.sha256; exit; fi
 if installed 10; then
     prior=r10
     before_page=$(verify 10 upstream-files.sha256) || fail 'Unexpected installed r10 state'
-    old_apk=${GLINJECTOR_PREVIOUS_APK:-}
-    regular "$old_apk" && [ "$(digest "$old_apk")" = "$previous_hash" ] ||
-        fail 'To upgrade r10, provide the previously verified r10 APK using GLINJECTOR_PREVIOUS_APK'
-    journal=$upgrade
 else
-    ! present "$journal" || fail 'The saved migration and installed package disagree'
+    ! present "$baseline" || fail 'The saved migration and installed package disagree'
     ngtest || fail 'Existing GL nginx configuration failed its check'
     ! present /etc/nginx/gl-conf.d/luci-fixed.conf || fail 'An existing file owns the upstream nginx include path'
     if grep -Eqs '^[[:space:]]*location[[:space:]]+([=~^*]+[[:space:]]+)?/(ubus|luci-static/)[[:space:]]*\{' "$ng" /etc/nginx/gl-conf.d/*.conf; then
@@ -202,7 +208,8 @@ else
                 ! present "$standalone" && ! present "$bridge" || fail 'Unexpected previous login assets';;
             2c17acaf18f7e4cae99adc390ba96e01fab3f1e9c9c633c4ce16b3f4b4530d4d)
                 [ -d "$standalone" ] && [ ! -L "$standalone" ] || fail 'Missing r9 standalone controls'
-                for f in $controls; do regular "$standalone/$f" && cmp -s "$standalone/$f" "$base/../gl-login-fix/$f" || fail 'Changed r9 standalone controls'; done
+                for f in $controls; do regular "$standalone/$f" || fail 'Changed r9 standalone controls'; done
+                (cd "$standalone" && sha256sum -c "$base/r9-controls.sha256" >/dev/null) || fail 'Changed r9 standalone controls'
                 [ "$(ls -A "$standalone" | wc -l)" -eq 4 ] && sh "$standalone/install.sh" check || fail 'Incomplete previous login fix';;
             *) fail 'Unknown previous login template';;
         esac
@@ -229,9 +236,9 @@ old_workers=$(serving_workers)
 if pidof nginx >/dev/null 2>&1; then [ -n "$old_workers" ] || fail 'Cannot identify GL nginx workers'; fi
 local_apk add --simulate "$r11" >/dev/null || fail 'Offline APK preflight failed'
 owned_tmp=$(mktemp -d /etc/.mt3600be-glinjector.XXXXXXXX)
-if [ "$prior" = r10 ]; then
-    cp "$old_apk" "$owned_tmp/glinjector-3.0.7-r10.apk"
-    [ "$(digest "$owned_tmp/glinjector-3.0.7-r10.apk")" = "$previous_hash" ] || fail 'r10 rollback file changed during staging'
+if [ "$prior" != clean ]; then
+    previous_apk "$prior" || fail 'Could not obtain the verified recovery package; existing installation preserved (offline: GLINJECTOR_PREVIOUS_APK)'
+    mv "$work/glinjector-3.0.7-$prior.apk" "$owned_tmp/"
 fi
 printf '%s\n' "$prior" > "$owned_tmp/mode"
 printf '%s\n' "$before_page" > "$owned_tmp/before-page"
@@ -274,12 +281,16 @@ activate_workers "$old_workers" || fail 'New GL nginx workers did not activate'
         if ! regular "$f" || [ "$(digest "$f")" != "$expected" ]; then tar -xpf "$journal/backup.tar" "$f"; fi
     fi
 done)
-if [ "$before_page" = active ] && [ "$prior" != r10 ]; then
-    page apply
+expected_page=$before_page
+if [ "$prior" = clean ]; then
+    render_page defaults "$base/defaults.json"
+    expected_page=active
+elif [ "$before_page" = active ] && [ "$prior" != r10 ]; then
+    render_page apply
     # An unchanged UCI value can still be serialized differently by commit.
     (cd / && tar -xpf "$journal/backup.tar" etc/config/glinjector)
 fi
-[ "$(verify 11 r11-files.sha256)" = "$before_page" ] || fail 'GlInjector activation state changed'
+[ "$(verify 11 r11-files.sha256)" = "$expected_page" ] || fail 'Unexpected GlInjector activation state'
 if [ "$prior" = r10 ]; then
     (cd / && sha256sum -c "$journal/before.sha256" >/dev/null) || fail 'Existing r10 appearance or configuration changed'
 else
@@ -290,5 +301,5 @@ cmp "$journal/protected" "$work/protected" || fail 'An unrelated router configur
 sha256sum "$ng" /www/gl_home.html "$cfg" "$image" > "$journal/after.sha256"
 echo ready > "$journal/phase"
 armed=0
-if [ "$prior" != r9 ]; then clear_record "$journal"; fi
-echo "Upstream GlInjector ready ($before_page)"
+clear_record "$journal"
+echo "Upstream GlInjector ready ($expected_page)"
