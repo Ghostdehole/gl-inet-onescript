@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
-ARCHIVE = "mt3600be-op25-1.4.2.tar.gz"
+ARCHIVE = "mt3600be-op25-1.5.0.tar.gz"
 
 
 def add_file(archive, name, data, mode=0o644):
@@ -51,7 +51,7 @@ def stage(output):
             add_file(archive, "assets/SHA256SUMS", ("\n".join(checks)+"\n").encode())
             for folder in ("glinjector-upstream", "hosts-fix", "personal"):
                 extensions = (".sh", ".lua", ".awk", ".js", ".json")
-                if folder == "glinjector-upstream":
+                if folder in ("glinjector-upstream","personal"):
                     extensions += (".sha256",)
                 for src in sorted((ROOT/folder).rglob("*")):
                     if not src.is_file() or "packages" in src.parts or src.suffix not in extensions:

@@ -24,6 +24,18 @@ with tempfile.TemporaryDirectory() as instance:
     write('fs/usr/libexec/routing-rules/update-release.sh',localize('update-release.sh'))
     write('fs/usr/libexec/routing-rules/check-scheduled.sh',localize('check-scheduled.sh'))
     write('fs/usr/libexec/routing-rules/release-helper.lua','fixture')
+    # These minimal synthetic releases exercise the old seven-file path;
+    # test the paired V2 transaction separately with a real, pinned archive.
+    write('fs/usr/libexec/routing-rules/v2/transaction.sh','''rrdir="$scriptdir/v2"
+rr_guard=0
+rr_dirty=0
+rr_preflight(){ :; }
+rr_stage(){ :; }
+rr_switch(){ :; }
+rr_unswitch(){ :; }
+''')
+    for tool in ('gate','prune'):
+        write('fs/usr/libexec/routing-rules/v2/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
     rules=fs/'usr/share/routing-rules'
     def manifest(tag, asset):
         return f'{tag}\n{hashlib.sha256(asset).hexdigest()} {len(asset)} geosite.dat\n'

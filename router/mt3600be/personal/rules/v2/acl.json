@@ -1,0 +1,7 @@
+{
+    "mt3600be-routing": {
+        "description": "查看分流状态并提交经过校验的分流策略",
+        "read": { "ubus": { "mt3600be.routing": ["status"] } },
+        "write": { "ubus": { "mt3600be.routing": ["submit"] } }
+    }
+}

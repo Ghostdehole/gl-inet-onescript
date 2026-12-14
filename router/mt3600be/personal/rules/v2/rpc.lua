@@ -1,0 +1,80 @@
+#!/usr/bin/lua
+-- rpcd executable plugin. The ACL grants just these two methods to LuCI.
+local home='/usr/libexec/routing-rules/v2'
+local dir='/tmp/mt3600be-routing'
+local base='/usr/share/routing-rules'
+local j=require('luci.jsonc')
+local s=dofile(home..'/settings.lua')
+local function report()
+    local p=assert(io.popen(home..'/state.sh info'))
+    local rev,quiet,guard,paused,cron,tcp,version,integrity=p:read('*l','*l','*l','*l','*l','*l','*l','*l')
+    p:close()
+    local u=require('uci').cursor()
+    local function section(kind)
+        local row
+        u:foreach('passwall2',kind,function(e)row=row or e end)
+        return row or {}
+    end
+    local cfg=section('global')
+    local n=cfg.node and u:get_all('passwall2',cfg.node) or {}
+    local f=section('global_forwarding')
+    local o=s.load()
+    local r={version='1.5.0',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
+        core=(version or ''):match('^[%d%.]+$') or '-',guard=guard=='guarded',pending=quiet~='clean',
+        paused=paused=='paused',scheduled=cron=='scheduled',active=false,tcp=tcp,
+        installed=s.tag(base..'/current/release'),previous=s.tag(base..'/previous/release'),
+        v2=s.read(base..'/current/v2-slot')~=nil,ipv6=f.ipv6_tproxy=='1',
+        selected=cfg.enabled=='1' and n.type=='sing-box' and n.protocol=='_shunt' and n.shunt_group=='CN',
+        intact=integrity=='intact',attached=integrity=='intact' and section('global_app').sing_box_file==home..'/launch.sh'}
+    if r.attached and r.selected and not r.ipv6 and cfg.client_proxy=='1' and cfg.localhost_proxy=='0' and r.tcp==r.mode and r.v2 and r.guard==o.startup_guard then
+        local ok,a,b,c,d=pcall(function()
+            local conf=assert(j.parse(s.read('/tmp/etc/passwall2/acl/acl_default.json')))
+            local count=dofile(home..'/runtime.lua').test(conf)
+            return count,#conf.route.rule_set,#conf.route.rules,#conf.dns.rules
+        end)
+        if ok then r.active=true;r.assets=a;r.total=b;r.routes=c;r.dns=d end
+    end
+    local raw=s.read(dir..'/job') or ''
+    local id,op,code,ts,target=raw:match('^(%x+) (%a+) (%a+) (%d+) ([%w%-]+)')
+    if id then
+        if code=='running' and os.execute('flock -n '..dir..'/submit.lock true >/dev/null 2>&1')==0 then
+            -- A closed worker must not leave a permanent "in progress" screen.
+            if raw==s.read(dir..'/job') then code='interrupted' end
+        end
+        r.job={id=id,op=op,code=code,stamp=tonumber(ts),target=target}
+    end
+    local ts2,result=(s.read(dir..'/scheduled') or ''):match('^(%d+) (%a+)')
+    if ts2 then r.lastCheck={stamp=tonumber(ts2),code=result} end
+    return r
+end
+local function submit()
+    local input=io.read('*l') or ''
+    assert(#input<=450)
+    local req=assert(j.parse(input))
+    local op=req.operation
+    assert(({apply=true,check=true,update=true,install=true,rollback=true,resume=true})[op])
+    assert(type(req.revision)=='string' and #req.revision==24 and req.revision:match('^[a-f0-9]+$'))
+    local bits=s.bits(s.decode(req.bits))
+    local mode=s.mode(req.mode)
+    local state=report()
+    if state.revision~=req.revision then return {error='stale'} end
+    if state.pending then return {error='pending'} end
+    if not state.attached or not state.selected then return {error='profile'} end
+    if op=='apply' and not state.active then return {error='inactive'} end
+    if op=='rollback' and not state.previous then return {error='no_previous'} end
+    if op=='update' and state.paused then return {error='paused'} end
+    -- Every command fragment is a fixed enum, a fixed-length digest, or seven bits.
+    local p=assert(io.popen(table.concat({home..'/jobs.sh','queue',op,req.revision,bits,mode},' ')))
+    local reply=p:read('*l') or ''; p:close()
+    if #reply==16 and reply:match('^[a-f0-9]+$') then return {id=reply} end
+    if reply=='stale' or reply=='pending' or reply=='busy' then return {error=reply} end
+    return {error='failed'}
+end
+if arg[1]=='list' then
+    print('{"status":{},"submit":{"operation":"", "revision":"", "bits":"", "mode":""}}')
+elseif arg[1]=='call' then
+    local f=({status=report,submit=submit})[arg[2]]
+    if not f then os.exit(1) end
+    local ok,data=pcall(f)
+    print(j.stringify(ok and data or {error='invalid'}))
+else os.exit(1) end

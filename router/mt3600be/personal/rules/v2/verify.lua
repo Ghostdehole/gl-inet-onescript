@@ -1,0 +1,117 @@
+-- Check activation and the route/DNS invariants from the committed canonical pair.
+local j=require('luci.jsonc')
+local function read(p)local f=assert(io.open(p,'rb'));local s=f:read('*a');f:close();return s end
+local function object(p)return assert(j.parse(read(p)))end
+local function all(t)
+    local a={};for _,r in ipairs(t)do assert(r.tag and not a[r.tag]);a[r.tag]=r end;return a
+end
+local function check(c,cache,options)
+    local layout=object(cache..'/layout.json')
+    local opts=object(cache..'/objects/'..assert(layout.links['v2/options.json'])).defaults
+    local triple=not options or options.triple_dns~=false
+    for k,v in pairs(options or {}) do
+        assert(type(v)=='boolean')
+        if k~='triple_dns' and k~='startup_guard' then assert(type(opts[k])=='boolean');opts[k]=v end
+    end
+    local refs=all(c.route.rule_set)
+    local count=0
+    for p,digest in pairs(layout.links)do
+        if p:match('%.srs$') then
+            local tag='rr2.'..p:gsub('^sing%-box/','group/'):gsub('^v2/',''):gsub('/','.'):gsub('%.srs$','')
+            local f=assert(refs[tag],'missing active SRS')
+            assert(f.type=='local' and f.format=='binary' and f.path==cache..'/objects/'..digest,'wrong asset')
+            count=count+1
+        end
+    end
+    assert(count>=1100)
+    local out=all(c.outbounds)
+    local function proxy(t)return t and out[t] and out[t].type~='direct' and out[t].type~='block' end
+    assert(proxy(c.route.final) and c.route.default_domain_resolver.server=='remote')
+    local byTag,dnsTag,udp443,stun={}, {},0,0
+    local function collect(m,k,n,i) if m[k] then assert(m[k][1]==n,'inconsistent policy') else m[k]={n,i} end end
+    for i,r in ipairs(c.route.rules)do
+        if r.action=='route' or r.action=='reject' then
+            local kind=r.action=='reject' and 'reject' or r.outbound=='direct' and 'direct' or proxy(r.outbound) and 'proxy'
+            assert(kind)
+            if r.protocol=='stun' then assert(kind==(opts.reject_foreign_stun and 'reject' or 'proxy'));stun=stun+1 end
+            if r.port==443 and r.network=='udp' and r.action=='reject' then udp443=udp443+1
+            else for _,k in ipairs(r.rule_set or {})do collect(byTag,k,kind,i) end end
+        end
+    end
+    assert(stun==1 and ((udp443>0)==opts.block_foreign_quic))
+    local function route(k,n)
+        local v=assert(byTag['rr2.'..k],k);assert(v[1]==n,k);return v[2]
+    end
+    local wx=route('split.PfWechat.names','direct')
+    route('split.PfWechat.ranges','direct')
+    route('group.rtc-cn','direct')
+    route('group.rtc-world',opts.reject_foreign_stun and 'reject' or 'proxy')
+    route('network.stun-turn-ports',opts.reject_foreign_stun and 'reject' or 'proxy')
+    local dot=opts.block_encrypted_dns and 'reject' or 'proxy'
+    route('network.dot-doq',dot)
+    for _,t in ipairs({'cn','world'}) do
+        route('split.dns-public-'..t..'.names',dot);route('split.dns-public-'..t..'.ranges',dot)
+    end
+    local edu=route('split.education-direct.names','direct')
+    local cn=route('split.cn-supplement.names','direct')
+    local ip=route('group.cn-ip','direct')
+    assert(wx<edu and edu<cn and cn<ip)
+    local cur=require('uci').cursor()
+    local shunt;cur:foreach('passwall2','global',function(s)shunt=shunt or s.node end)
+    local ads=cur:get('passwall2',shunt,'PfAdsSafe')=='_blackhole'
+    if ads then local a=route('group.PfAdsSafe','reject');assert(edu<a and a<cn) end
+    local servers=all(c.dns.servers)
+    assert(c.dns.final=='remote' and c.dns.reverse_mapping and servers.remote.detour==c.route.final)
+    local resolvers={}
+    for tag,d in pairs(servers)do
+        if tag=='direct' then
+            assert(d.type=='udp' and d.server=='127.0.0.1' and d.server_port==3053)
+        else
+            assert((d.type=='https' or d.type=='tls') and proxy(d.detour))
+            assert(not d.tls or (d.tls.enabled~=false and not d.tls.insecure))
+            resolvers[d.server]=true
+        end
+    end
+    assert(resolvers['1.1.1.1'])
+    assert((not not resolvers['8.8.8.8'])==triple and (not not resolvers['9.9.9.9'])==triple)
+    for tag,d in pairs(servers) do
+        if d.server=='1.1.1.1' and triple then
+            assert(servers['mt3600be-google-'..tag].detour==d.detour)
+            assert(servers['mt3600be-quad9-'..tag].detour==d.detour)
+        end
+    end
+    local nodes={}
+    cur:foreach('passwall2','nodes',function(n)
+        for _,k in ipairs({'address','download_address'}) do if n[k] then nodes[n[k]:lower():gsub('%.$','')]=true end end
+    end)
+    for i,r in ipairs(c.dns.rules)do
+        if r.server=='direct' then
+            assert(r.action=='route' and not r.invert)
+            assert(r.domain or r.domain_suffix or r.rule_set or r.domain_regex or r.domain_keyword,'unbounded ADG rule')
+            if i==1 and r.domain then for _,h in ipairs(r.domain)do assert(nodes[h])end end
+        elseif r.server then assert(servers[r.server]) end
+        local kind=r.server=='direct' and 'direct' or r.server and 'remote' or r.rcode=='NXDOMAIN' and 'reject'
+        if kind then
+            for _,k in ipairs(r.rule_set or {})do
+                assert(not k:match('%.ranges$'))
+                if kind=='direct' then assert(byTag[k] and byTag[k][1]=='direct','DNS not aligned with direct route') end
+                collect(dnsTag,k,kind,i)
+            end
+        end
+    end
+    local last=c.dns.rules[#c.dns.rules]
+    assert(last.action=='route' and servers[last.server].server==(triple and '9.9.9.9' or '1.1.1.1') and not last.rule_set and not last.domain)
+    assert(dnsTag['rr2.split.PfWechat.names'][1]=='direct')
+    assert(dnsTag['rr2.group.rtc-world'][1]==(opts.reject_foreign_stun and 'reject' or 'remote'))
+    assert(dnsTag['rr2.split.education-direct.names'][1]=='direct')
+    local function optional_reject(tag,active)
+        if active then
+            assert(byTag[tag] and byTag[tag][1]=='reject' and dnsTag[tag] and dnsTag[tag][1]=='reject',tag)
+        else assert(not byTag[tag] and not dnsTag[tag],tag) end
+    end
+    optional_reject('rr2.group.firefox-canary',opts.firefox_canary)
+    optional_reject('rr2.group.ads-cn-extra',opts.extra_ads)
+    if ads then assert(dnsTag['rr2.group.PfAdsSafe'][1]=='reject')end
+    return count
+end
+return check

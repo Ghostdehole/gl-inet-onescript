@@ -2,14 +2,14 @@ name: MT3600BE compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [master, 'verify/mt3600be-v150']
     paths: ['router/mt3600be/**', 'main.sh', '.github/workflows/mt3600be.yml']
 permissions:
   contents: read
 jobs:
   packages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +41,12 @@ jobs:
           fixture=$(mktemp -d)
           mkdir "$fixture/old" "$fixture/new"
           lua5.1 router/mt3600be/tests/rule-policy.lua router/mt3600be/personal/rules/release-helper.lua "$fixture"
+      - name: Test policy transactions, DNS invariants and two real sing-box versions
+        run: |
+          python3 -m pip install --only-binary=:all: --target "$RUNNER_TEMP/mt3600be-lua" lupa==2.6
+          export PYTHONPATH="$RUNNER_TEMP/mt3600be-lua"
+          python3 router/mt3600be/tests/routing-transaction.py
+          python3 router/mt3600be/tests/routing-v2.py
       - name: Test QuickStart repository checks against valid and failed indexes
         run: python3 router/mt3600be/quickstart-fix/test.py
       - name: Check firewall warning decisions against synthetic rule snapshots
@@ -79,6 +85,14 @@ jobs:
             /router/mt3600be/assets/glinjector-3.0.7-r9.apk
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - name: Obtain the historical v1.4.2 migration fixture for the isolated firmware only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: f1b8c072fdc9f16d1bfe85bf77da79e4e135c63d
+          path: .ci-v142
+          sparse-checkout: /router/mt3600be/personal/dns/hooks.awk
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Install SquashFS reader
         run: command -v unsquashfs || { sudo apt-get -qq update && sudo apt-get -qq install squashfs-tools; }
       - name: Read the verified GL firmware on an ARM64 runner
@@ -86,12 +100,13 @@ jobs:
           previous="$GITHUB_WORKSPACE/.ci-r10-previous/router/mt3600be"
           echo "474edfbc87d3469e6b0ae35e24319fee59bdf1bd187a9c11e571b54379132a54  $previous/assets/glinjector-3.0.7-r9.apk" | sha256sum --check
           echo "4d7054cf19e24880217de584b19a9cbc2c75b7d874e3c4863c487c948ad7681d  $previous/assets/glinjector-3.0.7-r10.apk" | sha256sum --check
-          sudo env GITHUB_ACTIONS=true GLINJECTOR_HISTORY="$previous" LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
+          sudo env GITHUB_ACTIONS=true DNS_HISTORY="$GITHUB_WORKSPACE/.ci-v142/router/mt3600be/personal/dns/hooks.awk" GLINJECTOR_HISTORY="$previous" LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
       - name: Verify interfaces, WAN saving, channels, cached LuCI modules and QuickStart navigation in Chromium
         run: |
           node router/mt3600be/tests/hosts-view.cjs "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/validation.js"
           npm install --prefix "$RUNNER_TEMP/luci-browser" --no-audit --no-fund --ignore-scripts playwright@1.62.1
           "$RUNNER_TEMP/luci-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/routing-browser.cjs
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/upstream-login-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/gl-www"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/interfaces-browser.cjs \

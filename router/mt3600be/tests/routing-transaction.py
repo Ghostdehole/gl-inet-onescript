@@ -1,0 +1,161 @@
+"""Run the shipped transactions in a private tree with synthetic router services."""
+from pathlib import Path
+import os
+import re
+import subprocess
+import tempfile
+
+component = Path(__file__).resolve().parents[1]
+src = component / 'personal/rules/v2'
+bash = 'C:/Program Files/Git/bin/bash.exe' if os.name == 'nt' else '/bin/bash'
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    pwd = subprocess.check_output([bash, '-c', 'pwd'], cwd=root, text=True).strip()
+    paths = r'(?<![\w./])/(?:tmp|etc|usr|var|proc)(?=/|\b)'
+    home = 'fs/usr/libexec/routing-rules/v2/'
+    opts = 'fs/etc/mt3600be-routing/options.json'
+    cfg = 'fs/etc/config/passwall2'
+    store = 'fs/usr/share/routing-rules/current'
+    guard = 'fs/tmp/mt3600be-routing'
+
+    def write(path, data):
+        dest = root / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data.encode())
+        dest.chmod(0o700)
+
+    def localize(name):
+        return re.sub(paths, lambda m: pwd + '/fs' + m[0], (src / name).read_text('utf8'))
+
+    def run(cmd, ok=True):
+        p = subprocess.run([bash, '-ec', 'export PATH="$FIX/bin:$PATH"; ' + cmd],
+                           env=dict(os.environ, FIX=pwd), cwd=root, text=True,
+                           capture_output=True, timeout=60)
+        assert (p.returncode == 0) == ok, (cmd, p.returncode, p.stdout, p.stderr)
+        return p.stdout + p.stderr
+
+    # Same canonical tag, changed V2 data. First adoption and A/B swaps must
+    # both restore the exact old selector if startup fails after activation.
+    write(home + 'transaction.sh', localize('transaction.sh'))
+    write(home + 'pack.sh', '''#!/bin/sh
+case "$1" in
+    list) cat "$3/index.json";;
+    fetch) test ! -e "$FIX/stop" || exit 1; echo "$3/new";;
+    cache) echo "$3/old";;
+    *) exit 2;;
+esac
+''')
+    write('bin/lua', '''#!/bin/sh
+case "$1 $2" in
+    *portable.lua*) echo ok;;
+    *"options.lua encode") echo "$3";;
+    *"options.lua bits") cat "$FIX/fs/etc/mt3600be-routing/options.json";;
+    *"bridge.lua preview") echo v2;;
+    *) exit 2;;
+esac
+''')
+    for name in ['index.json','manifest-v2.json','SHA256SUMS','router-v2.tar.gz']:
+        write('work/extension/' + name, 'new\n')
+        write(store + '/v2-a/' + name, 'old\n')
+    write('work/release', 'tag\n')
+    base = '''
+scriptdir="$FIX/fs/usr/libexec/routing-rules"
+work="$FIX/work"; newdir="$FIX/fs/usr/share/routing-rules/current"
+tag=tag; offline=0; core=true; new_pointer=same; old_pointer=same
+err(){ echo "$1";exit 1; }
+copy_atomic(){ cp "$1" "$2"; }
+regular_file(){ test -f "$1" && test ! -L "$1"; }
+. "$scriptdir/v2/transaction.sh"
+'''
+    write(store + '/v2-slot','a\n')
+    write('stop', 'fetch failed')
+    assert 'retained' in run(base + 'rr_preflight', False)
+    (root/'stop').unlink()
+    run(base + 'core=false; rr_preflight', False)
+    assert (root/store/'v2-slot').read_text().strip() == 'a'
+    run(base + '''
+rr_preflight; rr_stage; rr_switch
+test "$(cat "$newdir/v2-slot")" = b; rr_unswitch
+test "$(cat "$newdir/v2-slot")" = a
+test "$(cat "$newdir/v2-a/index.json")" = old
+''')
+    (root/store/'v2-slot').unlink()
+    run(base + 'offline=1;rr_preflight', False)
+    write('fs/etc/mt3600be-routing/legacy-releases', 'tag\n')
+    run(base + 'offline=1;rr_preflight')
+    run(base + '''
+rr_preflight; rr_stage; rr_switch
+test "$(cat "$newdir/v2-slot")" = a; rr_unswitch
+test ! -e "$newdir/v2-slot"
+''')
+
+    # No real process, network, nftables or UCI access in these jobs.
+    write(store + '/v2-slot','a\n')
+    write('fs/tmp/sysinfo/board_name', 'glinet,gl-mt3600be\n')
+    write('fs/etc/version.build', '1204\n')
+    write(guard + '/native.json', 'synthetic\n')
+    write(opts,'0011010\n')
+    original = b"config global_forwarding\n\toption tcp_proxy_way 'tproxy'\nconfig nodes 'SavedChoice'\n"
+    write(cfg,original.decode())
+    write(home+'control.sh',localize('control.sh'))
+    write(home+'state.sh','''#!/bin/sh
+case "$1" in
+    rev) echo 0123456789abcdef01234567;;
+    quiet) test ! -f "$FIX/pending";;
+    integrity) test ! -f "$FIX/modified";;
+    *) exit 2;;
+esac
+''')
+    write('bin/uci',r'''#!/bin/sh
+case "$*" in
+    *tcp_proxy_way) awk -F"'" '/tcp_proxy_way/{print $2}' "$FIX/fs/etc/config/passwall2";;
+    *sing_box_file) echo "$FIX/fs/usr/libexec/routing-rules/v2/launch.sh";;
+    *) exit 2;;
+esac
+''')
+    for name in ['flock', 'nohup', 'sleep']:
+        write('bin/'+name,'#!/bin/sh\nexit 0\n')
+    write('bin/timeout','#!/bin/sh\nshift\nexec "$@"\n')
+    write('fs/usr/bin/sing-box', '#!/bin/sh\ntest ! -e "$FIX/invalid"\n')
+    write(home+'protect.sh','#!/bin/sh\nexit 0\n')
+    write(home+'gate.sh','#!/bin/sh\necho "$1" >>"$FIX/gated"\n')
+    write(home+'health.sh','#!/bin/sh\ntest ! -e "$FIX/unhealthy"\n')
+    write('fs/etc/init.d/passwall2','''#!/bin/sh
+echo "$1" >>"$FIX/count"
+if test -f "$FIX/failstart";then rm "$FIX/failstart";exit 1;fi
+if test -f "$FIX/failhealth";then
+    mv "$FIX/failhealth" "$FIX/unhealthy"
+else
+    rm -f "$FIX/unhealthy"
+fi
+''')
+    run(f'sha256sum {pwd}/{guard}/native.json > {guard}/prepared')
+    ctl = 'bash '+home+'control.sh '
+    cmd = ctl+'apply 1011010 redirect 0123456789abcdef01234567'
+    assert 'stale' in run(cmd + '0',False)
+    for failure in ['pending','modified','invalid']:
+        write(failure,'blocked')
+        run(cmd,False)
+        (root/failure).unlink()
+    assert not (root/'gated').exists()
+    for failure in ['failstart','failhealth']:
+        write(failure,'fail')
+        assert 'restored' in run(cmd,False)
+        assert (root/cfg).read_bytes() == original
+        assert (root/opts).read_bytes() == b'0011010\n'
+        assert (root/'gated').read_text().endswith('on\noff\n')
+    assert 'verified' in run(cmd)
+    assert (root/opts).read_bytes() == b'1011010\n'
+    assert (root/cfg).read_bytes() == original.replace(b'tproxy', b'redirect')
+    assert 'verified' in run(ctl+'apply 0011010 tproxy 0123456789abcdef01234567')
+    assert (root/cfg).read_bytes() == original
+    # An interrupted job must be recoverable even after its client disconnected.
+    crash = guard+'/apply.abcdefgh'
+    write(crash+'/pending','1')
+    write(crash+'/before.json','0011010\n')
+    write(crash+'/after.json','1011010\n')
+    write(opts,'1011010\n')
+    assert 'restored' in run(ctl+'recover "' + pwd+'/'+crash+'"')
+    assert not (root/crash).exists()
+    assert (root/opts).read_bytes() == b'0011010\n'
+    print('PASS offline V1/V2, A/B rollback, stale/pending/integrity, dry-run, startup and health failure, apply and crash recovery')

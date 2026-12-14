@@ -32,9 +32,9 @@ GL-MT3600BE · OpenWrt 25
    view-cache-fix      更新 LuCI 页面脚本的缓存标识
    quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
    hosts-fix         补齐主机名映射页面
-   rule-tools        安装或更新平台目录与规则订阅工具
+   rule-tools        安装或更新分流增强、平台目录与规则订阅工具
    rules-subscribe   选好并运行 CN 分流节点后，订阅并定时更新公开规则
-   dns-fix           安装两层 DNS 适配，下次重载生效
+   dns-fix           兼容入口，安装独立分流增强模块
    uninstall-补丁名    单独卸载相应补丁
 0  quit         退出
 请先在 GL 原厂管理界面的“系统 → 高级设置”启用 LuCI（单装 GL 面板助手可跳过）。
@@ -368,7 +368,7 @@ case "$action" in
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
     8) action=interfaces-fix ;; 9) action=channel-fix ;; 10) action=luci-fixes ;;
-    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix|hosts-fix|rule-tools|rules-subscribe|dns-fix|uninstall-hosts-fix|uninstall-rule-tools|uninstall-dns-fix) ;;
+    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix|hosts-fix|rule-tools|routing-enhance|rules-subscribe|dns-fix|uninstall-hosts-fix|uninstall-rule-tools|uninstall-dns-fix) ;;
     uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
@@ -376,7 +376,7 @@ target
 command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
 case "$action" in
-    rule-tools) exec sh "$base/personal/rule-tools.sh" stage ;;
+    rule-tools|routing-enhance) exec sh "$base/personal/rule-tools.sh" stage ;;
     rules-subscribe) sh "$base/personal/rule-tools.sh" stage; exec sh "$base/personal/rule-tools.sh" subscribe ;;
     uninstall-rule-tools) exec sh "$base/personal/rule-tools.sh" remove ;;
     dns-fix) exec sh "$base/personal/dns-kit.sh" install ;;
@@ -453,8 +453,7 @@ case "$action" in
             install_supported_view "$patch"
         done
         if [ "$(cat /etc/version.build)" = 1204 ]; then
-            sh "$base/personal/rule-tools.sh" stage
-            sh "$base/personal/dns-kit.sh" if-supported
+            sh "$base/personal/rule-tools.sh" if-supported
         fi ;;
     argon)
         install_argon

@@ -1,0 +1,8 @@
+{
+    "admin/services/mt3600be_routing": {
+        "title": "分流增强",
+        "order": 98,
+        "action": { "type": "view", "path": "mt3600be-routing/overview" },
+        "depends": { "acl": ["mt3600be-routing"] }
+    }
+}

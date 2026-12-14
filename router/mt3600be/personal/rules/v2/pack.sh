@@ -1,0 +1,114 @@
+#!/bin/sh
+# Cache-only, verified immutable feeds. No subscriptions or proxy URLs are read from network payloads.
+set -eu
+umask 077
+here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
+mode=${1:?}; release=${2:?}; pack=${3:?}
+[ -s "$release" ] && [ ! -L "$release" ]
+tag=$(head -n1 "$release")
+base=/tmp/routing-rules-v2
+[ ! -L "$base" ]
+mkdir -p "$base"
+chmod 700 "$base"
+stage=$(mktemp -d "$base/.stage.XXXXXXXX")
+trap 'case "$stage" in /tmp/routing-rules-v2/.stage.????????) rm -rf -- "$stage";; esac' EXIT
+trap 'exit 1' INT HUP TERM
+fail() { echo "V2: $*" >&2; exit 1; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+valid() { [ ! -L "$1" ] && [ -s "$1" ] && [ "$(sha "$1")" = "$2" ]; }
+lua_bundle() { lua "$here/bundle.lua" "$@"; }
+index_ok() {
+    lua_bundle index "$1" "$tag" > "$stage/index" 2>/dev/null || return 1
+    read -r feed client_hash data_hash < "$stage/index" || return 1
+    [ "$(printf '%s%s' "$client_hash" "$data_hash" | sha256sum | cut -c1-16)" = "${feed##*-}" ]
+}
+sums_ok() {
+    valid "$1" "$data_hash" && lua_bundle sums "$1" > "$stage/sums" &&
+        read -r manifest_hash archive_hash < "$stage/sums"
+}
+meta_ok() {
+    valid "$1" "$manifest_hash" && lua_bundle manifest "$1" "$release" > "$stage/manifest" &&
+        read -r archive size layout < "$stage/manifest" && [ "$archive_hash" = "$archive" ]
+}
+file_ok() { valid "$1" "$archive" && [ "$(wc -c < "$1")" -eq "$size" ]; }
+ports() {
+    local f
+    for f in /tmp/etc/passwall2/nodesocks_default_*.json; do
+        [ -s "$f" ] && [ ! -L "$f" ] || continue
+        lua - "$f" <<'LUA' 2>/dev/null || :
+local t=require('luci.jsonc').parse(assert(io.open(arg[1])):read('*a'))
+for _,i in ipairs(t.inbounds or {}) do
+    local p=i.port or i.listen_port
+    if (i.protocol=='socks' or i.type=='socks') and i.listen=='127.0.0.1' and type(p)=='number'
+        and p>=1024 and p<=65535 and p==math.floor(p) then print(p) end
+end
+LUA
+    done | sort -nu
+}
+download() {
+    local url="$1" path="$2" max="$3" verify="$4" t=33 port
+    if [ "$max" -gt 1048576 ]; then t=165; fi
+    set -- -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time "$t" \
+        --max-filesize "$max" --speed-limit 1024 --speed-time 25 -o "$stage/dl" "$url"
+    if curl -q --noproxy '*' "$@" 2>/dev/null && "$verify" "$stage/dl"; then
+        echo "V2: direct OK ${path##*/}" >&2
+        mv "$stage/dl" "$path"; return
+    fi
+    for port in $(ports); do
+        case "$port" in ''|*[!0-9]*) continue;; esac
+        if curl -q --proxy "socks5h://127.0.0.1:$port" --noproxy '' "$@" 2>/dev/null && "$verify" "$stage/dl"; then
+            echo "V2: local proxy OK ${path##*/}" >&2
+            mv "$stage/dl" "$path"; return
+        fi
+    done
+    fail "no verified copy of ${path##*/}, keeping installed release"
+}
+[ ! -L "$pack" ]
+case "$mode" in
+fetch)
+    case "$pack" in /tmp/*) ;; *) fail 'fetch to RAM only';; esac
+    mkdir "$pack"
+    download https://raw.githubusercontent.com/Ghostdehole/routing-rules/feeds/index.json "$pack/index.json" 524288 index_ok
+    url=https://github.com/Ghostdehole/routing-rules/releases/download/$feed
+    download "$url/SHA256SUMS" "$pack/SHA256SUMS" 524288 sums_ok
+    download "$url/manifest-v2.json" "$pack/manifest-v2.json" 1048576 meta_ok
+    previous=${4:-}
+    if [ -n "$previous" ] && file_ok "$previous/router-v2.tar.gz"; then
+        cp "$previous/router-v2.tar.gz" "$pack/router-v2.tar.gz"
+    else
+        download "$url/router-v2.tar.gz" "$pack/router-v2.tar.gz" "$size" file_ok
+    fi
+    ;;
+verify|cache|list)
+    [ -d "$pack" ] && [ -f "$pack/index.json" ] && [ ! -L "$pack/index.json" ]
+    index_ok "$pack/index.json" && sums_ok "$pack/SHA256SUMS" && meta_ok "$pack/manifest-v2.json" &&
+        file_ok "$pack/router-v2.tar.gz" || fail 'corrupt local extension'
+    for a in "$pack"/* "$pack"/.[!.]* "$pack"/..?*; do
+        [ -e "$a" ] || [ -L "$a" ] || continue
+        case "${a##*/}" in index.json|manifest-v2.json|router-v2.tar.gz|SHA256SUMS) ;; *) fail 'unexpected file';; esac
+    done
+    if [ "$mode" = list ]; then printf '%s\n' "$archive"; exit 0; fi
+    ;;
+*) fail 'invalid command';;
+esac
+cache=$base/$archive
+[ ! -L "$cache" ]
+exec 7>"$base/.prepare.lock"
+flock -w 45 7 || fail 'cache is busy'
+if [ ! -d "$cache" ]; then
+    [ "$(df -k /tmp | awk 'END{print $4}')" -gt 98304 ] || fail 'insufficient RAM'
+    mkdir -p "$stage/data/objects"
+    # Every member path is generated from a validated digest. Never extract arbitrary tar paths.
+    gzip -dc "$pack/router-v2.tar.gz" | head -c 25165825 > "$stage/body.tar"
+    [ "$(wc -c < "$stage/body.tar")" -le 25165824 ]
+    lua_bundle unpack "$pack/manifest-v2.json" "$release" "$stage/body.tar" "$stage/data"
+    valid "$stage/data/layout.json" "$layout"
+    (cd "$stage/data" && sha256sum -c verified.sha >/dev/null)
+    mv "$stage/data" "$cache"
+else
+    valid "$cache/layout.json" "$layout"
+    # Regenerate the checksum list from the authenticated layout instead of trusting an old cache index.
+    lua_bundle checkcache "$pack/manifest-v2.json" "$release" "$cache" > "$stage/expected"
+    (cd "$cache" && sha256sum -c "$stage/expected" >/dev/null) || fail 'cache checksum'
+fi
+printf '%s\n' "$cache"

@@ -13,6 +13,7 @@ ui=/www/luci-static/resources/pw2-platform/catalog-v1.json
 ui_target="$base/current/catalog-v1.json"
 scriptdir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
 helper=$scriptdir/release-helper.lua
+. "$scriptdir/v2/transaction.sh"
 test -r "$helper"
 lock=/tmp/routing-rules-update-v2.lock
 exec 8>"$lock"; flock -n 8 || { echo 'A rule transaction is running'; exit 1; }
@@ -73,6 +74,7 @@ finish() {
                 return "$code"
             fi
         fi
+        rr_unswitch || echo 'V2 slot recovery failed' >&2
         if [ "$phase" -ge 1 ]; then
             curr=$(readlink "$base/current")
             if [ "$curr" = "$new_pointer" ]; then
@@ -104,7 +106,7 @@ finish() {
         before_config=$(semantic "$work/old") || recovered_files=0
         [ -n "$before_config" ] && [ "$recovered_config" = "$before_config" ] || recovered_files=0
         if [ "$had_cache" = 1 ] && [ ! -d "$cache" ]; then recovered_files=0; fi
-        if /etc/init.d/passwall2 restart 8>&- >"$work/rollback.log" 2>&1 && wait_runtime "$old_pointer" && [ "$recovered_files" = 1 ]; then
+        if timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- >"$work/rollback.log" 2>&1 && wait_runtime "$old_pointer" && [ "$recovered_files" = 1 ]; then
             echo 'Activation failed; previous configuration restored and running again.' >&2
         else
             echo 'Activation failed. Recovery restart or runtime validation also failed; service recovery is unconfirmed.' >&2
@@ -114,6 +116,7 @@ finish() {
         case "$disk_stage" in "$base"/releases/.tmp-????????) rm -rf "$disk_stage";; esac
     fi
     if [ "$code" -eq 0 ] || [ "$phase" = 0 ]; then rm -rf "$work"; else echo "Diagnostics in $work" >&2; fi
+    if [ "$rr_guard" = 1 ]; then "$rrdir/gate.sh" off || echo "Check the temporary guard" >&2; fi
     flock -u 8
 }
 trap finish EXIT
@@ -241,6 +244,7 @@ derive_catalog() {
     ucode -e 'let fs=require("fs"),rows=[];for(let f in ["policy.json","catalog.json"])for(let r in json(fs.readfile(ARGV[0]+"/"+f)))if(!r.locked&&!r.private)push(rows,r);print(sprintf("%J",rows));' "$1" > "$2" &&
     ucode -e 'let rows=json(require("fs").readfile(ARGV[0]));if(length(rows)<900 || type(rows[0].ips)!="array")exit(1);' "$2"
 }
+rr_preflight
 repair_ui=0
 if [ "$old_pointer" = "$new_pointer" ]; then
     while read -r hash size name; do valid_download "$base/current/$name" "$hash" "$size" || err 'An installed asset was changed outside the updater'; done < "$work/expected"
@@ -250,7 +254,7 @@ if [ "$old_pointer" = "$new_pointer" ]; then
     while read -r name; do [ "$(head -c 3 "$cache/$name" 2>/dev/null || :)" = SRS ] || repair_cache=1; done < "$work/runtime-cache"
     if [ "$repair_ui" = 1 ] || [ "$missing_ui" = 1 ] || [ "$had_cache" = 0 ] || [ "$repair_cache" = 1 ]; then
         case "$action" in check) err 'Current release needs derived catalogue or cache repair; run update';; esac
-    elif [ "$offline" = 0 ] || runtime_ready "$old_pointer"; then
+    elif [ "$rr_dirty" = 0 ] && { [ "$offline" = 0 ] && [ ! -s "$base/current/v2-slot" ] || runtime_ready "$old_pointer"; }; then
         if [ "$action" = resume ]; then rm -f "$base/paused"; fi
         if [ "$action" = rollback ]; then : > "$base/paused"; fi
         echo "Already current: $tag";exit 0
@@ -340,8 +344,12 @@ else
         chmod 644 "$work/files/catalog-v1.json"; copy_atomic "$work/files/catalog-v1.json" "$newdir/catalog-v1.json"
     fi
 fi
+rr_stage
 test "$config_hash" = "$(sha "$pkg")" && pending || err 'New user edits before activation; leaving current version active'
-phase=1;switch_link "$new_pointer" "$base/current"
+"$rrdir/gate.sh" on
+rr_guard=1;phase=1
+rr_switch
+switch_link "$new_pointer" "$base/current"
 if [ "$first_install" = 1 ] || [ "$missing_ui" = 1 ]; then
     if [ "$first_install" = 1 ]; then test "$(sha "$ui")" = "$(sha "$work/original-ui")" || err 'Platform UI changed during preparation'
     else [ ! -e "$ui" ] && [ ! -L "$ui" ] || err 'Platform UI changed during preparation'; fi
@@ -360,8 +368,11 @@ if ! cmp -s "$work/cfg/passwall2" "$pkg"; then
     phase=3
     copy_atomic "$work/cfg/passwall2" "$pkg"
 fi
-/etc/init.d/passwall2 restart 8>&- > "$work/start.log" 2>&1
+timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- > "$work/start.log" 2>&1
 wait_runtime "$new_pointer" || err 'New PassWall2 runtime failed verification'
+if [ -f "$base/current/v2-slot" ]; then
+    "$rrdir/health.sh" || err 'V2 data path failed validation'
+fi
 lua "$helper" selections "$work/old" /etc/config "$work/delta" "$work/egress-delta"
 curl -fsS --noproxy '*' --max-time 10 "http://127.0.0.1:8080/luci-static/resources/pw2-platform/catalog-v1.json?version=$tag" -o "$work/ui-http"
 cmp -s "$work/ui-http" "$newdir/catalog-v1.json" || err 'LuCI cannot serve the new platform catalogue'
@@ -378,7 +389,10 @@ retirable() {
     done < "$work/retire-assets"
     for path in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
         [ -e "$path" ] || [ -L "$path" ] || continue
-        case "${path##*/}" in release|catalog-v1.json) [ -f "$path" ] && [ ! -L "$path" ] || return 1;;
+        case "${path##*/}" in
+            v2-a|v2-b) rr_safe_slot "$dir" "$path" || return 1;;
+            v2-slot) regular_file "$path" && grep -qx '[ab]' "$path" || return 1;;
+            release|catalog-v1.json) [ -f "$path" ] && [ ! -L "$path" ] || return 1;;
             *) awk -v wanted="${path##*/}" '$3==wanted {found=1} END {exit !found}' "$work/retire-assets" || return 1;; esac
     done
     derive_catalog "$dir" "$work/retire-ui" && cmp -s "$dir/catalog-v1.json" "$work/retire-ui"
@@ -390,4 +404,5 @@ for dir in "$base"/releases/*; do
         if retirable "$dir"; then rm -rf "$dir"; else echo "Retaining changed release directory: $name" >&2; fi
     fi
 done
+"$rrdir/prune.sh" || echo 'V2 RAM cache cleanup deferred' >&2
 echo "Installed $tag; sing-box loaded the education and China rules and refreshed rule cache."

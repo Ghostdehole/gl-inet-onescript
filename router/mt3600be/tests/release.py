@@ -19,6 +19,11 @@ with tempfile.TemporaryDirectory() as directory:
         members = bundle.getnames()
         injectors = [n for n in members if n.endswith(".apk") and "/glinjector-" in n]
         assert injectors == ["mt3600be/assets/glinjector-3.0.7-r11.apk"], injectors
+        for name in ("personal/rules/v2/launch.sh", "personal/rules/v2/rpc.lua", "personal/rules/v2/overview.js",
+                     "personal/rules/v2/menu.json", "personal/rules/v2/acl.json", "personal/previous.sha256",
+                     "personal/rules/v2/schedule.sh", "personal/rules/v2/transaction.sh"):
+            assert "mt3600be/"+name in members, name
+        assert not any(x.endswith(("/hooks.awk","/options.json","/upstream.lua","/legacy.txt","/files.txt")) for x in members)
     compiled = (repository/"main.sh").read_text("utf-8")
     digest = (root/"SHA256SUMS").read_text().split()[0]
     version = release["ARCHIVE"].removeprefix("mt3600be-op25-").removesuffix(".tar.gz")
@@ -53,6 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert not list((root/"fixture/tmp").glob("gl-onescript.*"))
     test(True)
     test(True,"passwall2")
+    test(True,"routing-enhance")
     test(True,"all")
     test(True, "luci-fixes")
     test(True, "glinjector-upstream")

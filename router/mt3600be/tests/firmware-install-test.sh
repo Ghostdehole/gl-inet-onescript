@@ -119,11 +119,11 @@ target /bin/sh -c '
         luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart glinjector=3.0.7-r11 \
         luci-app-passwall2=26.12.1-r1 luci-i18n-passwall2-zh-cn=26.12.1 geoview=0.2.9-r1 sing-box
     /bin/sh /tmp/personal/quickstart-fix/install.sh check
-    sing-box version | grep -F "sing-box version 1.14.7"
+    sing-box version | grep -F "sing-box version 1.14.9"
     xray version | grep -F "Xray 26.11.9"
     cd /usr/bin
     echo "53d791bb02b8d97f5b9a6ab73e790e17051387d76298764e854b9f465db62fa6  geoview" | sha256sum -c -
-    echo "d2faf8de852beb22f24c3ff1880870d6fe8f5588807cd52e5426b463706b00fa  sing-box" | sha256sum -c -
+    echo "06e34794f5f14a7c5997c61242fef8fe3749b218521901ffaf2cda36f48ff915  sing-box" | sha256sum -c -
     echo "c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a  xray" | sha256sum -c -
     test -s /www/luci-static/resources/view/argon-config.js || test -d /www/luci-static/argon
     test -x /bin/is-opkg
@@ -139,7 +139,7 @@ while IFS= read -r arch; do [[ -z "$arch" ]] || target /bin/grep -Fxq "$arch" /e
 target /bin/sh -c '
     set -eu
     mv /usr/bin/sing-box /usr/bin/sing-box.fixture-original
-    printf "%s\n" "#!/bin/sh" "echo sing-box version 1.14.7" > /usr/bin/sing-box
+    printf "%s\n" "#!/bin/sh" "echo sing-box version 1.14.9" > /usr/bin/sing-box
     chmod 755 /usr/bin/sing-box
     sha256sum /usr/bin/sing-box > /tmp/personal-ci/preexisting-core.sha
 '
@@ -150,20 +150,46 @@ for action in glinjector glinjector-upstream argon istore quickstart passwall2 a
 [[ "$(target /bin/cat /tmp/personal-ci/add-calls)" == "$transactions" ]]
 [[ "$(target /bin/sh -ec 'sha256sum /etc/config/glinjector /www/gl_home.html /www/js/glinjector-*.js /etc/nginx/conf.d/gl.conf')" == "$appearance" ]]
 [[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]
+target /bin/sh -c 'cat > /tmp/personal-ci/old-hooks.awk' < "${DNS_HISTORY:?missing v1.4.2}"
 target /bin/sh -c '
-    set -eu; generator=/usr/lib/lua/luci/passwall2/util_sing-box.lua
-    echo "ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803  $generator" | sha256sum -c -
+    set -eu
+    generator=/usr/lib/lua/luci/passwall2/util_sing-box.lua
+    check_package(){
+        echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
+        echo "ff50c64057d331f20b91fe6ef427f26a1a1f473ded6c66740da81dfe03e444eb  /usr/share/passwall2/helper_dnsmasq.lua" | sha256sum -c -
+    }
+    v=/usr/libexec/routing-rules/v2
+    path(){ uci -q get "passwall2.@global_app[0].sing_box_file" || echo default; }
+    check_package
+    test "$(path)" = "$v/launch.sh"
+    "$v/state.sh" integrity
+    "$v/launch.sh" version | grep -F "1.14.9"
+    /usr/libexec/rpcd/mt3600be.routing list | grep -q submit
+    test -s /www/luci-static/resources/view/mt3600be-routing/overview.js
     /bin/sh /tmp/personal/install.sh uninstall-dns-fix
-    echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
+    check_package
+    test "$(path)" = "$(cat /etc/mt3600be-routing/prior-path)"
+    # Recreate the legacy installed bytes inside this disposable chroot.
+    mkdir -p /etc/mt3600be-pw2-dns
+    cp "$generator" /etc/mt3600be-pw2-dns/upstream.lua
+    awk -v cache=1 -f /tmp/personal-ci/old-hooks.awk /etc/mt3600be-pw2-dns/upstream.lua >"$generator"
+    echo "ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803  $generator" | sha256sum -c -
     feature=/usr/share/passwall2/mt3600be_default_cache.lua
     echo foreign-fixture > "$feature"
     if /bin/sh /tmp/personal/install.sh dns-fix; then exit 1; fi
     grep -Fxq foreign-fixture "$feature"
-    test ! -e /usr/share/passwall2/mt3600be_dns.lua
-    test ! -e /etc/mt3600be-pw2-dns
-    echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
-    rm "$feature"
+    cp /tmp/personal/personal/dns/default-cache.lua "$feature"
+    cp /tmp/personal/personal/dns/mt3600be_dns.lua /usr/share/passwall2/
     /bin/sh /tmp/personal/install.sh dns-fix
+    check_package
+    test ! -e "$feature" && test ! -e /usr/share/passwall2/mt3600be_dns.lua
+    test "$(path)" = "$v/launch.sh"
+    /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "无需重载"
+    cp "$v/launch.sh" /tmp/personal-ci/launch.sh
+    echo unexpected >"$v/launch.sh"
+    if "$v/state.sh" integrity;then exit 1;fi
+    if /bin/sh /tmp/personal/install.sh routing-enhance;then exit 1;fi
+    cp /tmp/personal-ci/launch.sh "$v/launch.sh"
     cp -p "$generator" /tmp/personal-ci/dns-current.lua
     echo upgraded-generator-fixture > "$generator"
     /bin/sh /tmp/personal/personal/dns-kit.sh if-supported
@@ -171,6 +197,9 @@ target /bin/sh -c '
     if /bin/sh /tmp/personal/personal/dns-kit.sh install; then exit 1; fi
     mv /tmp/personal-ci/dns-current.lua "$generator"
     /bin/sh /tmp/personal/install.sh uninstall-rule-tools
+    check_package
+    test ! -e /usr/libexec/rpcd/mt3600be.routing
+    test ! -e /www/luci-static/resources/view/mt3600be-routing/overview.js
     test ! -e /www/luci-static/resources/view/pw2-platform/catalog.js
     /bin/sh /tmp/personal/install.sh rule-tools
     cmp /tmp/personal/personal/rules/platform-catalog.js /www/luci-static/resources/view/pw2-platform/catalog.js

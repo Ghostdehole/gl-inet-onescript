@@ -38,8 +38,13 @@ install_pinned_payload() {
         local_apk add "$@"
     fi
     for name in xray sing-box; do
-        case "$name" in xray) opt=xray_file;ver=26.11.9;; *) opt=sing_box_file;ver=1.14.7;; esac
+        case "$name" in xray) opt=xray_file;ver=26.11.9;; *) opt=sing_box_file;ver=1.14.9;; esac
         path=$(uci -q get "passwall2.@global_app[0].$opt" || :)
+        if [ "$name" = sing-box ] && [ "$path" = /usr/libexec/routing-rules/v2/launch.sh ] &&
+            [ -f /etc/mt3600be-routing/files ] && [ ! -L "$path" ] &&
+            grep -Fxq "$(sha256sum "$path" |cut -d" " -f1) $path" /etc/mt3600be-routing/files; then
+            path=/usr/bin/sing-box
+        fi
         if [ -n "$path" ] && [ "$path" != "/usr/bin/$name" ]; then
             [ -f "$path" ] && [ -x "$path" ] || die "$name 的自定义路径 $path 缺少可执行文件。请恢复核心，或在 PassWall2 中改回 /usr/bin/$name 后重试。"
             echo "保留 $name 自定义路径 $path"; continue

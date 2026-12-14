@@ -25,7 +25,7 @@ def test_core(folder):
     names = [f"{n}-{v}.apk" for n, v in packages.items()]
     for name in names:
         write("personal/packages/" + name, "fixture " + name)
-    bundled = "#!/bin/sh\necho 'sing-box version 1.14.7'\n# release\n"
+    bundled = "#!/bin/sh\necho 'sing-box version 1.14.9'\n# release\n"
     dependency = bundled.replace("# release", "# feed")
     write("dependency", dependency)
     write("personal/packages/sing-box", bundled)

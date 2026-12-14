@@ -1,0 +1,288 @@
+'use strict';
+'require view';
+'require rpc';
+'require ui';
+
+const getState = rpc.declare({ object: 'mt3600be.routing', method: 'status' });
+const submit = rpc.declare({
+    object: 'mt3600be.routing', method: 'submit', params: ['operation', 'revision', 'bits', 'mode']
+});
+const keys = ['block_foreign_quic', 'reject_foreign_stun', 'block_encrypted_dns',
+              'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard'];
+const policies = [
+    ['block_foreign_quic', '阻断海外 QUIC', '仅拦截命中海外代理规则的 UDP 443，促使支持回退的应用改用 TCP。国内直连和微信保持原样。'],
+    ['reject_foreign_stun', '阻断海外 STUN / TURN', '关闭时走代理。开启后部分海外音视频、游戏语音可能无法连接。'],
+    ['extra_ads', '国内应用广告增强', '由 sing-box 拦截更多广告。若出现页面或小程序异常，可在此关闭。'],
+    ['triple_dns', '三路远程 DNS 回退', '按顺序使用 Cloudflare、Google、Quad9。关闭后只用 Cloudflare，失败仍不会转交国内 DNS。'],
+    ['block_encrypted_dns', '阻断已知公共加密 DNS', '覆盖规则收录的公共 DoH 地址与 853 端口。关闭时这些请求走代理。'],
+    ['firefox_canary', 'Firefox DoH 金丝雀', '向 Firefox 返回网络已设置 DNS 的信号。浏览器显式指定的 DoH 仍需单独管理。'],
+    ['startup_guard', '启动与故障保护', '主局域网 br-lan 的 IPv4 保护。代理不可用时阻止公网 TCP、UDP 及未接管的普通 DNS，直至服务恢复。']
+];
+const reasons = {
+    invalid: '无法读取增强设置，请检查安装状态。', pending: 'PassWall2 有未应用的改动，请先完成或撤销这些改动。',
+    profile: '请先在 PassWall2 选择 sing-box 的 CN 分流配置，并启用客户端代理。',
+    stale: '其他页面已更改配置，请刷新后再试。', busy: '另一个操作正在进行，请稍后刷新。',
+    schedule: '规则已通过验证，但未能启用自动更新，请检查 cron。',
+    inactive: '增强策略尚未通过运行检查，请检查规则、引擎和服务。', no_previous: '没有可用的上一版规则。',
+    paused: '当前已暂停自动更新。', failed: '操作未通过校验。请刷新查看当前运行状态。',
+    download: '未能取得完整、匹配的规则，已保留原版。', restored: '应用失败，已恢复上一份配置并核验服务。',
+    recovery: '恢复后服务未通过验证，请立即检查 PassWall2。', interrupted: '任务被中断，请刷新核对实际配置。'
+};
+const verbs = {apply:'保存并应用', check:'检查更新', install:'安装规则', update:'更新并应用', rollback:'回退规则', resume:'恢复更新'};
+const css = `
+#mt-route{--bg:#fff;--ink:#1d2940;--muted:#617088;--line:#e0e5ed;--blue:#3956d5;--tint:#eff3ff;--good:#097555;--goodbg:#e7f7ef;--bad:#9c4910;--badbg:#fff2dc;color:var(--ink);font-size:14px;line-height:1.55;max-width:1120px;margin:0 auto;padding:0 0 18px;width:100%;text-align:left}
+#mt-route *{box-sizing:border-box}
+#mt-route .rr-flex,#mt-route .rr-row,#mt-route .rr-top,#mt-route .rr-buttons{display:flex;align-items:center;gap:10px}
+#mt-route .rr-flex,#mt-route .rr-top,#mt-route .rr-buttons{flex-wrap:wrap}
+#mt-route .rr-top,#mt-route .rr-row{justify-content:space-between}
+#mt-route .rr-top{margin:14px 0}
+#mt-route .rr-title{font-size:25px;line-height:1.35;font-weight:700;letter-spacing:.01em}
+#mt-route .rr-box,#mt-route .rr-bar{background:var(--bg);border:1px solid var(--line);border-radius:13px;box-shadow:0 2px 5px #16284c04;min-width:0;padding:18px 22px}
+#mt-route .rr-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:15px 0}
+#mt-route .rr-head{font-size:17px;font-weight:650;line-height:1.6;margin-bottom:6px}
+#mt-route .rr-sub{font-size:13px;color:var(--muted);overflow-wrap:anywhere;font-weight:400}
+#mt-route .rr-metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:15px 0}
+#mt-route .rr-metrics>div{border-left:1px solid var(--line);padding:0 18px}
+#mt-route .rr-metrics>div:first-child{padding-left:0;border:0}
+#mt-route .rr-value{color:var(--ink);font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+#mt-route .rr-policy{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+#mt-route .rr-policy:last-child{padding-bottom:1px;border:0}
+#mt-route .rr-label{font-size:15px;font-weight:600;margin-bottom:4px}
+#mt-route .rr-policy.rr-changed .rr-label:after{content:'待应用';background:var(--tint);color:var(--blue);font-size:11px;padding:2px 5px;margin-left:8px;border-radius:5px}
+#mt-route button{font-family:inherit;min-width:0;min-height:36px;cursor:pointer;margin:0;box-shadow:none;letter-spacing:normal;line-height:1.4;text-transform:none;position:relative;flex:none;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:13px;padding:7px 14px;white-space:normal}
+#mt-route button:disabled{cursor:default;opacity:.5}
+#mt-route button:focus-visible{outline:3px solid #92b4fc;outline-offset:3px}
+#mt-route button:hover:not(:disabled){border-color:var(--blue)}
+#mt-route button.rr-primary{background:var(--blue);color:white;border-color:transparent;font-weight:600}
+#mt-route button.rr-toggle{width:44px;height:25px;min-height:25px;background:#9faabd;padding:0;border:0;border-radius:16px;align-self:center}
+#mt-route .rr-toggle:before{content:'';position:absolute;left:3px;top:3px;width:19px;height:19px;background:white;box-shadow:0 1px 3px #1920383d;border-radius:50%;transition:transform .15s}
+#mt-route .rr-toggle[aria-checked=true]{background:var(--blue)}
+#mt-route .rr-toggle[aria-checked=true]:before{transform:translateX(19px)}
+#mt-route .rr-segment{display:inline-flex;gap:2px;background:var(--tint);border-radius:10px;padding:4px;margin-top:8px}
+#mt-route .rr-segment button{font-size:13px;min-height:30px;font-weight:600;padding:5px 12px;background:none;color:var(--muted);border:1px solid transparent}
+#mt-route .rr-segment [aria-pressed=true]{background:var(--bg);border-color:var(--line);color:var(--blue)}
+#mt-route .rr-chip{border-radius:20px;background:var(--goodbg);color:var(--good);font-size:12px;padding:4px 10px;display:inline-flex;align-items:center;gap:6px;font-weight:600}
+#mt-route .rr-chip:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+#mt-route .rr-chips{display:flex;flex-wrap:wrap;gap:7px}
+#mt-route .rr-note{padding:11px 15px;border-radius:9px;margin:12px 0;background:var(--tint);color:var(--blue);font-size:14px}
+#mt-route .rr-warn{background:var(--badbg);color:var(--bad)}
+#mt-route .rr-ok{background:var(--goodbg);color:var(--good)}
+#mt-route .rr-bar.rr-dirty{position:sticky}#mt-route .rr-bar{bottom:10px;z-index:12;padding:14px 18px;margin-top:15px;box-shadow:0 3px 18px #16284c14;flex-wrap:wrap}
+#mt-route .rr-space{margin-top:12px}
+#mt-route [hidden]{display:none!important}
+#mt-route a{font-size:13px;color:var(--blue);text-decoration:none;margin-right:14px}
+#mt-route .rr-wrap{overflow-wrap:anywhere;min-width:0}
+#mt-route .rr-code{font-family:ui-monospace,monospace;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:1040px){#mt-route .rr-grid{grid-template-columns:1fr}#mt-route .rr-box{padding:16px}}
+@media(max-width:660px){#mt-route .rr-metrics{grid-template-columns:1fr 1fr;row-gap:12px}#mt-route .rr-metrics>div:nth-child(3){padding-left:0;border:0}#mt-route .rr-value{font-size:19px}#mt-route .rr-policy{gap:12px}#mt-route .rr-bar{bottom:4px;padding:10px}#mt-route .rr-buttons{gap:5px}#mt-route button{padding:8px 10px}#mt-route .rr-toggle:after{content:'';position:absolute;inset:-9px 0}#mt-route .rr-bar .rr-buttons{flex-grow:1;justify-content:flex-end}#mt-route .rr-title{font-size:22px}}
+@media(prefers-reduced-motion:reduce){#mt-route .rr-toggle:before{transition:none}}
+body.dark #mt-route,html[data-darkmode="true"] #mt-route,html[data-theme="dark"] #mt-route{--bg:#252b37;--ink:#edf1fb;--muted:#b5c0d3;--line:#424c61;--blue:#687ff4;--tint:#2e3856;--good:#82e3bc;--goodbg:#1d4439;--bad:#ffca89;--badbg:#503921}
+`;
+
+function el(tag, cls, ...children) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    for (const child of children) if (child != null) node.append(child);
+    return node;
+}
+const box = (cls, ...children) => el('div', cls, ...children);
+const sub = (...children) => box('rr-sub', ...children);
+const head = title => box('rr-head', title);
+function button(name, fn, cls) {
+    const b = el('button', cls, name);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+}
+function confirmDialog(title, text, go) {
+    ui.showModal(title, [
+        el('p', '', text),
+        box('right', button('取消', () => ui.hideModal(), 'btn'),
+            button('确认', () => { ui.hideModal(); go(); }, 'btn cbi-button-action important'))
+    ]);
+}
+function statusMessage(job, state) {
+    if (!job) return '';
+    if (job.code === 'running') return verbs[job.op] + '中，请稍候。可以离开页面，任务会在后台继续。';
+    if (job.code === 'current') return '已校验，当前已是最新规则。';
+    if (job.code !== 'success') return reasons[job.code] || reasons.failed;
+    if (job.op === 'check') return '已校验 ' + (job.target || '') + '，尚未切换。';
+    if (job.op === 'rollback') return '已回退到上一版规则，自动更新已暂停。';
+    return state.active ? verbs[job.op] + '完成，运行配置已核验。' : '操作已完成，请核对当前服务状态。';
+}
+function stamp(ts) { return ts ? new Date(ts * 1000).toLocaleString('zh-CN', {hour12:false}) : ''; }
+
+return view.extend({
+    handleSaveApply: null,
+    handleSave: null,
+    handleReset: null,
+    load() { return getState().catch(() => ({error:'failed'})); },
+    render(initial) {
+        const root = box('');
+        root.id = 'mt-route';
+        let state, draft, mode, busy = false, ticket, timer, failures = 0;
+        const writable = typeof L.hasViewPermission !== 'function' || !!L.hasViewPermission();
+        function report(message, warn) {
+            const note = root.querySelector('[data-alert]');
+            note.hidden = !message;
+            note.className = 'rr-note' + (warn ? ' rr-warn' : '');
+            note.textContent = message || '';
+        }
+        function later() {
+            clearTimeout(timer);
+            timer = setTimeout(() => { if (root.isConnected) refresh(true); }, 2600);
+        }
+        async function refresh(poll) {
+            try {
+                const next = await getState();
+                if (next.error) throw new Error();
+                failures = 0;
+                if (poll && ticket && next.job && next.job.id !== ticket) {
+                    ticket = null;
+                    draw(next);
+                    report('另一项操作已开始，当前显示最新状态。', true);
+                    return;
+                }
+                draw(next);
+            } catch (e) {
+                if (poll && ++failures < 20) { later(); return; }
+                busy = false;
+                report('暂时无法联系后台，请刷新核对结果。', true);
+                root.querySelector('[data-refresh]').disabled = false;
+            }
+        }
+        function draw(next) {
+            clearTimeout(timer);
+            state = next;
+            root.replaceChildren(el('style', '', css));
+            const alert = box('rr-note');
+            alert.dataset.alert = '';
+            alert.setAttribute('role', 'status');
+            alert.hidden = true;
+            const reload = button('刷新状态', () => {
+                if (changed()) confirmDialog('重新读取', '将放弃本页尚未应用的改动。', () => refresh(false));
+                else refresh(false);
+            });
+            reload.dataset.refresh = '';
+            root.append(box('rr-top', box('rr-flex', box('rr-title','分流增强'),
+                el('span','rr-chip' + (state.active ? '' : ' rr-warn'),state.active ? '运行中' : '未接管')),reload),alert);
+            if (state.error) { report('无法读取分流增强后台。请刷新页面或检查安装状态。',true);return; }
+            draft = Object.assign({},state.options);
+            mode = state.mode;
+            busy = !!state.job && state.job.code === 'running';
+            if (busy) { ticket = state.job.id;later(); } else ticket=null;
+            if (!writable) report('当前账号只能查看。',true);
+            else if (state.pending) report(reasons.pending,true);
+            else if (state.intact===false) report('启动器、分流组件或 PassWall2 版本与已验证版本不一致。请检查安装并重新适配，已暂停写入。',true);
+            else if (!state.attached) report('PassWall2 的 sing-box 程序路径未接入独立启动器。请重新安装分流增强。',true);
+            else if (!state.selected) report(reasons.profile,true);
+            else if (!state.installed) report('已安装增强工具。请先确认客户端代理、CN 分流和直连 ADG 配置，再安装规则。');
+            else if (!state.active && !busy) report(state.v2 ? reasons.inactive : '当前使用旧版核心规则。更新并应用后可切换增强功能。',true);
+            if (state.job) {
+                const good = ['success','current'].includes(state.job.code);
+                const notice=box('rr-note'+(busy?'':good?' rr-ok':' rr-warn'),
+                    stamp(state.job.stamp)+' · '+statusMessage(state.job,state));
+                notice.setAttribute('role','status');root.append(notice);
+            }
+            function metric(name,value) { return box('',sub(name),box('rr-value',value)); }
+            const tcp = state.tcp === 'tproxy' ? 'TProxy' : state.tcp === 'redirect' ? 'REDIRECT' : '—';
+            const chips = box('rr-chips');
+            if (state.active) for (const label of ['微信直连保护','严格 DNS 分流','UDP · TProxy']) chips.append(el('span','rr-chip',label));
+            if (state.guard) chips.append(el('span','rr-chip rr-warn','启动与故障保护已开启'));
+            root.append(box('rr-box',box('rr-row',head('当前生效'),sub('sing-box '+state.core)),
+                box('rr-metrics',metric('TCP 转发',tcp),metric('规则集总数',state.total||'—'),
+                    metric('路由规则',state.routes||'—'),metric('DNS 规则',state.dns||'—')),chips,
+                box('rr-sub rr-space',state.active ?
+                    '包含 '+state.assets+' 个 V2 规则集。已确认的国内直连域名和节点引导查询使用 ADG，海外与未知域名使用代理 DNS。' :
+                    '未核验的项目显示为 —。'),
+                box('rr-sub rr-space','请用适配版升级 sing-box。PassWall2「组件更新」可能覆盖独立启动器。')));
+            const allowed = writable && state.attached && state.selected && !state.pending && !busy;
+            const editable = allowed && state.active;
+            const controls = [], actions = [];
+            function changed() {
+                if (!state || !state.options || !draft) return 0;
+                return Number(mode!==state.mode)+keys.filter(k=>draft[k]!==state.options[k]).length;
+            }
+            function policy(index) {
+                const [key,label,desc]=policies[index];
+                const toggle=button('',()=>{draft[key]=!draft[key];sync();},'rr-toggle');
+                toggle.setAttribute('role','switch');toggle.setAttribute('aria-label',label);
+                toggle.setAttribute('aria-describedby','rr-'+key);toggle.disabled=!editable;
+                const description=sub(desc); description.id='rr-'+key;
+                const row=box('rr-policy',box('rr-wrap',box('rr-label',label),description),toggle);
+                controls.push(()=>{toggle.setAttribute('aria-checked',String(draft[key]));row.classList.toggle('rr-changed',draft[key]!==state.options[key]);});
+                return row;
+            }
+            root.append(box('rr-grid',
+                box('rr-box',head('应用与连接'),policy(0),policy(1),policy(2)),
+                box('rr-box',head('DNS 保护'),policy(3),policy(4),policy(5))));
+            const selector=box('rr-segment');
+            for (const option of ['tproxy','redirect']) {
+                const choice=button(option==='tproxy'?'TProxy':'REDIRECT',()=>{mode=option;sync();});
+                choice.disabled=!editable;selector.append(choice);
+                controls.push(()=>choice.setAttribute('aria-pressed',String(mode===option)));
+            }
+            root.append(box('rr-box',head('转发与故障保护'),
+                box('rr-policy',box('rr-wrap',box('rr-label','TCP 转发方式'),
+                    sub('仅切换 TCP。UDP 继续使用 TProxy，IPv6 设置保持不变。'),selector)),policy(6)));
+            async function send(op) {
+                if (busy || !allowed) return;
+                busy=true;
+                for (const btn of root.querySelectorAll('button')) btn.disabled=true;
+                report(verbs[op]+'中，请稍候。');
+                try {
+                    const res=await submit(op,state.revision,keys.map(k=>draft[k]?'1':'0').join(''),mode);
+                    if (!res.id) {
+                        busy=false;reload.disabled=false;
+                        report(reasons[res.error]||reasons.failed,true);return;
+                    }
+                    ticket=res.id;later();
+                } catch (e) {
+                    report('等待路由器返回执行结果。网络重连后会自动刷新。');
+                    later();
+                }
+            }
+            function action(op) {
+                const act=button(verbs[op],()=> {
+                    if (op==='check') send(op);
+                    else confirmDialog(verbs[op],op==='rollback' ?
+                        '将离线恢复上一版规则并暂停自动更新，PassWall2 会短暂重载。' :
+                        '将下载并校验整套规则。需要切换时，PassWall2 会短暂重载。',()=>send(op));
+                });
+                actions.push(act);return act;
+            }
+            const tools=box('rr-buttons rr-space',action('check'),action(!state.installed?'install':state.paused?'resume':'update'));
+            if (state.previous) tools.append(action('rollback'));
+            const rules=box('rr-box',box('rr-row',head('规则版本'),sub(state.paused?'自动更新已暂停':state.scheduled?'按计划自动更新':'手动更新')),
+                box('rr-code',state.installed||'尚未安装'),tools);
+            if (state.previous) rules.append(box('rr-sub rr-space','上一版 '+state.previous));
+            if (state.lastCheck) rules.append(sub('最近一次计划检查 '+stamp(state.lastCheck.stamp)+' · '+
+                ({success:'完成',deferred:'等待可用配置',failed:'未完成，已保留原版',paused:'暂停中'}[state.lastCheck.code]||'请核对状态')));
+            const links=box('rr-space');
+            for (const [name,path] of [['平台出站目录','admin/services/pw2_platform_catalog'],['PassWall2','admin/services/passwall2']]) {
+                const link=el('a','',name+' ↗');link.href=L.url(...path.split('/'));links.append(link);
+            }
+            rules.append(links);root.append(box('rr-space',rules));
+            const count=sub('');
+            const undo=button('撤销',()=>{draft=Object.assign({},state.options);mode=state.mode;sync();});
+            const reset=button('恢复默认',()=>{draft=Object.assign({},state.defaults);mode=state.mode;sync();});
+            reset.title='恢复七项开关的默认值，保留设备的 TCP 模式。保存后生效。';
+            const save=button('保存并应用',()=>{
+                if (draft.startup_guard && !state.options.startup_guard)
+                    confirmDialog('开启启动与故障保护','若代理不可用，主局域网设备将无法通过 IPv4 直连公网。仍可通过局域网管理路由器。',()=>send('apply'));
+                else send('apply');
+            },'rr-primary');
+            root.append(box('rr-bar rr-row',count,box('rr-buttons',reset,undo,save)));
+            function sync() {
+                for (const refreshControl of controls) refreshControl();
+                const n=changed();
+                root.querySelector('.rr-bar').classList.toggle('rr-dirty',!!n);
+                count.textContent=busy?'正在执行后台任务':n?n+' 项待应用 · 保存会短暂重载 PassWall2':'没有待应用的改动';
+                reset.disabled=!editable;undo.disabled=save.disabled=!editable||!n;
+                for (const act of actions) act.disabled=!allowed||!!n;
+            }
+            sync();
+        }
+        draw(initial);return root;
+    }
+});

@@ -23,6 +23,18 @@ with tempfile.TemporaryDirectory() as temp:
         return p.stdout+p.stderr
     script=re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|proc|usr/share|usr/libexec)(?=/|\b)',lambda m:posix+'/fs'+m[0],source.read_text('utf8'))
     write('fs/tool/update.sh',script);write('fs/tool/release-helper.lua','fixture')
+    # These minimal synthetic releases exercise the old seven-file path;
+    # test the paired V2 transaction separately with a real, pinned archive.
+    write('fs/tool/v2/transaction.sh','''rrdir="$scriptdir/v2"
+rr_guard=0
+rr_dirty=0
+rr_preflight(){ :; }
+rr_stage(){ :; }
+rr_switch(){ :; }
+rr_unswitch(){ :; }
+''')
+    for tool in ('gate','prune'):
+        write('fs/tool/v2/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
     base='fs/usr/share/routing-rules'
     cfg='fs/etc/config/passwall2'
     active='fs/tmp/etc/passwall2/acl/acl_default.json'

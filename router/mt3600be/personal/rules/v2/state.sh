@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+umask 077
+cfg=/etc/config/passwall2
+home=/usr/libexec/routing-rules/v2
+opts=/etc/mt3600be-routing/options.json
+dir=/tmp/mt3600be-routing
+store=/usr/share/routing-rules
+active=/tmp/etc/passwall2/acl/acl_default.json
+quiet(){
+    test -z "$(uci -q changes passwall2)" || return 1
+    for delta in /var/run/rpcd/uci-*/passwall2 /tmp/run/rpcd/uci-*/passwall2;do
+        [ ! -s "$delta" ] || return 1
+    done
+}
+integrity(){
+    local list=/etc/mt3600be-routing/files file digest
+    [ -s "$list" ] && [ ! -L "$list" ] && [ -x "$home/launch.sh" ] || return 1
+    grep -q " $home/launch.sh\$" "$list" || return 1
+    while read -r digest file;do
+        test -f "$file" && test ! -L "$file" || return 1
+    done <"$list"
+    awk '{print $1"  "$2}' "$list" | sha256sum -c - >/dev/null 2>&1 || return 1
+    case "$(/usr/bin/sing-box version | head -1)" in
+        'sing-box version 1.14.7'|'sing-box version 1.14.9') ;;
+        *) return 1 ;;
+    esac
+    sha256sum -c - >/dev/null 2>&1 <<'PINS'
+9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  /usr/lib/lua/luci/passwall2/util_sing-box.lua
+ff50c64057d331f20b91fe6ef427f26a1a1f473ded6c66740da81dfe03e444eb  /usr/share/passwall2/helper_dnsmasq.lua
+39d439a69ef46f84b38cf881584c668adb90fca467cbae0700f5f539a0b27a8d  /usr/share/passwall2/app.sh
+e5b80f77413ec0bba513998b1ba28bba318b4657dfadc732143ecdd5a73912d2  /usr/share/passwall2/utils.sh
+PINS
+}
+ready(){
+    test -f "$dir/prepared" && test ! -L "$dir/prepared" || return 1
+    sha256sum -c "$dir/prepared" >/dev/null 2>&1 || return 1
+    for pid in $(pidof sing-box 2>/dev/null);do
+        if tr '\000' '\n' <"/proc/$pid/cmdline" |grep -Fxq "$active"; then return 0;fi
+    done
+    return 1
+}
+revision(){
+    {
+        for p in "$opts" "$cfg" "$store/current/release" "$store/current/v2-slot" "$store/previous/release" "$store/paused" "$home/launch.sh";do
+            if [ -f "$p" ];then sha256sum "$p";else echo absent;fi
+        done
+    } | sha256sum |cut -c1-24
+}
+case "$1" in
+    quiet) quiet ;;
+    integrity) integrity ;;
+    rev) revision ;;
+    info)
+        revision
+        quiet && echo clean || echo pending
+        "$home/protect.sh" status && echo guarded || echo open
+        [ -e "$store/paused" ] && echo paused || echo normal
+        grep -qF '/usr/libexec/routing-rules/check-scheduled.sh' /etc/crontabs/root 2>/dev/null && echo scheduled || echo manual
+        if [ -s "$store/current/v2-slot" ] && ready && "$home/dns-cache.sh" verify >/dev/null 2>&1 &&
+            nft list chain inet passwall2 PSW2_MANGLE 2>/dev/null | grep -Eq 'udp .*tproxy ip to :2001' &&
+            nft list chain inet passwall2 PSW2_DNS 2>/dev/null | grep -q 'dport 53 .*redirect to :2005';then
+            if nft list chain inet passwall2 PSW2_MANGLE 2>/dev/null |grep -Eq 'tcp .*tproxy ip to :2001';then echo tproxy
+            elif nft list chain inet passwall2 PSW2_NAT 2>/dev/null |grep -Eq 'tcp .*redirect to :2001';then echo redirect
+            else echo inactive;fi
+        else echo inactive;fi
+        /usr/bin/sing-box version 2>/dev/null|awk 'NR==1{ver=$3}END{print ver?ver:"-"}'
+        integrity && echo intact || echo mismatch
+        ;;
+    *) exit 2 ;;
+esac

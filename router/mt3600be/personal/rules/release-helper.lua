@@ -445,6 +445,8 @@ elseif command == 'config' then
     assert(cur:commit(cfg))
 elseif command == 'test' then
     local j=assert(json.parse(read(arg[2])))
+    local rr2=dofile('/usr/libexec/routing-rules/v2/runtime.lua')
+    if rr2.slot() then rr2.test(j);return end
     local function source_route(name)
         local path='/usr/share/routing-rules/current/'..name..'.srs'
         local t='rs_'..name
