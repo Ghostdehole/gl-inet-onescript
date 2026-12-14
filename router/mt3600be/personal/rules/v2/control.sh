@@ -100,6 +100,13 @@ trap finish EXIT
 trap 'exit 1' HUP INT TERM
 cp -p "$opts" "$work/before.json"
 lua "$home/options.lua" encode "$bits" >"$work/after.json"
+case "$bits" in ???????1)
+    root=/usr/share/routing-rules/current
+    slot=$(cat "$root/v2-slot")
+    case "$slot" in a|b) ;; *) exit 1;; esac
+    "$home/pack.sh" filters-prepare "$root/release" "$root/v2-$slot" >/dev/null
+    ;;
+esac
 old=$(mode)
 if [ "$old" != "$tcp" ];then
     case "$old" in tproxy|redirect) ;; *)exit 1;;esac

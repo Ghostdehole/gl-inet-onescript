@@ -159,6 +159,8 @@ for action in glinjector glinjector-upstream argon istore quickstart passwall2 a
 [[ "$(target /bin/sh -ec 'sha256sum /etc/config/glinjector /www/gl_home.html /www/js/glinjector-*.js /etc/nginx/conf.d/gl.conf')" == "$appearance" ]]
 [[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]
 target /bin/sh -c 'cat > /tmp/personal-ci/old-hooks.awk' < "${DNS_HISTORY:?missing v1.4.2}"
+target /bin/sh -c 'echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  /usr/lib/lua/luci/passwall2/util_sing-box.lua" | sha256sum -c -'
+target lua - /usr/lib/lua/luci/passwall2/util_sing-box.lua < "$(dirname "$0")/native-generator.lua"
 target /bin/sh -c '
     set -eux
     generator=/usr/lib/lua/luci/passwall2/util_sing-box.lua
@@ -188,11 +190,17 @@ target /bin/sh -c '
     echo foreign-fixture > "$feature"
     if /bin/sh /tmp/personal/install.sh dns-fix; then exit 1; fi
     grep -Fxq foreign-fixture "$feature"
-    cp /tmp/personal/personal/dns/default-cache.lua "$feature"
-    cp /tmp/personal/personal/dns/mt3600be_dns.lua /usr/share/passwall2/
+    echo "ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803  $generator" | sha256sum -c -
+    /bin/sh /tmp/personal/personal/dns-kit.sh if-supported
+    echo "ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803  $generator" | sha256sum -c -
+    grep -Fxq foreign-fixture "$feature"
+    # The fixture, never the installer, restores the packaged vendor file.
+    cp /etc/mt3600be-pw2-dns/upstream.lua "$generator"
     /bin/sh /tmp/personal/install.sh dns-fix
     check_package
-    test ! -e "$feature" && test ! -e /usr/share/passwall2/mt3600be_dns.lua
+    grep -Fxq foreign-fixture "$feature"
+    rm -f "$feature"
+    test ! -e /usr/share/passwall2/mt3600be_dns.lua
     test "$(path)" = "$v/launch.sh"
     /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "无需重载"
     # A view-only upgrade must leave the active services and saved options alone.

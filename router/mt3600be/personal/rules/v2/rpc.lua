@@ -19,7 +19,7 @@ local function report()
     local n=cfg.node and u:get_all('passwall2',cfg.node) or {}
     local f=section('global_forwarding')
     local o=s.load()
-    local r={version='1.5.0',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
+    local r={version='1.6.0',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
         core=(version or ''):match('^[%d%.]+$') or '-',guard=guard=='guarded',pending=quiet~='clean',
         paused=paused=='paused',scheduled=cron=='scheduled',active=false,tcp=tcp,
         installed=s.tag(base..'/current/release'),previous=s.tag(base..'/previous/release'),
@@ -27,12 +27,15 @@ local function report()
         selected=cfg.enabled=='1' and n.type=='sing-box' and n.protocol=='_shunt' and n.shunt_group=='CN',
         intact=integrity=='intact',attached=integrity=='intact' and section('global_app').sing_box_file==home..'/launch.sh'}
     if r.attached and r.selected and not r.ipv6 and cfg.client_proxy=='1' and cfg.localhost_proxy=='0' and r.tcp==r.mode and r.v2 and r.guard==o.startup_guard then
-        local ok,a,b,c,d=pcall(function()
+        local ok,a,b,c,d,filters,expires,native=pcall(function()
             local conf=assert(j.parse(s.read('/tmp/etc/passwall2/acl/acl_default.json')))
-            local count=dofile(home..'/runtime.lua').test(conf)
-            return count,#conf.route.rule_set,#conf.route.rules,#conf.dns.rules
+            local count,status,until_utc,binary=dofile(home..'/runtime.lua').test(conf,nil,true)
+            return count,#conf.route.rule_set,#conf.route.rules,#conf.dns.rules,status,until_utc,binary
         end)
-        if ok then r.active=true;r.assets=a;r.total=b;r.routes=c;r.dns=d end
+        if ok then
+            r.active=true;r.assets=a;r.total=b;r.routes=c;r.dns=d
+            r.filters=filters;r.expires=expires;r.native=native
+        end
     end
     local raw=s.read(dir..'/job') or ''
     local id,op,code,ts,target=raw:match('^(%x+) (%a+) (%a+) (%d+) ([%w%-]+)')
@@ -63,7 +66,7 @@ local function submit()
     if op=='apply' and not state.active then return {error='inactive'} end
     if op=='rollback' and not state.previous then return {error='no_previous'} end
     if op=='update' and state.paused then return {error='paused'} end
-    -- Every command fragment is a fixed enum, a fixed-length digest, or seven bits.
+    -- Every command fragment is a fixed enum, a fixed-length digest, or eight bits.
     local p=assert(io.popen(table.concat({home..'/jobs.sh','queue',op,req.revision,bits,mode},' ')))
     local reply=p:read('*l') or ''; p:close()
     if #reply==16 and reply:match('^[a-f0-9]+$') then return {id=reply} end

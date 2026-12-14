@@ -65,6 +65,9 @@ download() {
 }
 [ ! -L "$pack" ]
 case "$mode" in
+filters-prepare|filters-check|filters-local|filters-retire)
+    . "$here/filters.sh"
+    exit 0 ;;
 fetch)
     case "$pack" in /tmp/*) ;; *) fail 'fetch to RAM only';; esac
     mkdir "$pack"

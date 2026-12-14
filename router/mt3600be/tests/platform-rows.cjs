@@ -110,6 +110,8 @@ async function main() {
         const alert = page.getByRole('alert');
         const state = () => page.evaluate(()=>window.testState());
         await mount(page);
+        assert.equal(await page.locator('details[open]').count(),0);
+        await page.locator('[data-family="Google"] summary').click();
         assert.equal(await row('PfYoutube').inputValue(),'HY2');
         assert.equal(await row('PfGoogle').inputValue(),'_default');
         assert.equal(await row('PfGoogleGemini').inputValue(),'');
@@ -122,6 +124,11 @@ async function main() {
             ['PfSteam','PfSteamStore','PfSteamCommunity','PfSteamDownloadCn','PfSteamDownloadWorld']);
         await row('PfSteamDownloadCn').selectOption('HY2');
         await query.fill('YouTube'); await row('PfYoutube').selectOption('ISP');
+        await query.fill('');
+        await page.getByLabel('显示范围').selectOption('edited');
+        assert.deepEqual(await page.locator('select[data-rule-id]').evaluateAll(ds=>ds.map(d=>d.dataset.ruleId).sort()),
+            ['PfSteamDownloadCn','PfYoutube']);
+        await query.fill('YouTube');
         await page.getByRole('button',{name:'撤销本页更改'}).click();
         assert.equal(await row('PfYoutube').inputValue(),'HY2');
         assert.equal((await state()).writes.length,0);
@@ -157,15 +164,40 @@ async function main() {
             if (['external-pw','external-network','baseline','conflict'].includes(mode)) assert.equal(result.writes.length,0, mode);
             else assert.ok(result.writes.length>0,mode);
         }
-        await mount(page,'readonly'); assert.equal(await row('PfYoutube').isDisabled(),true);
+        await mount(page,'readonly'); await query.fill('YouTube'); assert.equal(await row('PfYoutube').isDisabled(),true);
         if (realCatalog) {
-            await mount(page,'normal',realCatalog); await query.fill('Steam');
+            await mount(page,'normal',realCatalog);
+            if(process.env.CATALOG_CSS) {
+                await page.route('**/*', r=>r.abort());
+                const directory=process.env.CATALOG_CSS;
+                const theme=['base','admin'].map(k=>fs.readFileSync(path.join(directory,k+'.css'),'utf8')).join('\n');
+                await page.evaluate(()=>{
+                    document.documentElement.lang='zh';
+                    document.documentElement.setAttribute('data-argon-mode','light');
+                    document.body.className='lang_zh-cn logged-in';
+                    document.body.style.padding='16px';
+                });
+                await page.addStyleTag({content:theme});
+            }
+            assert.equal(await page.locator('details[open]').count(),0);
+            await query.fill('Claude'); assert.equal(await row('PfAnthropic').count(),1);
+            await query.fill('PSN'); assert.equal(await row('PfPlaystation').count(),1);
+            await query.fill('Steam');
             assert.equal(await row('PfSteamDownloadCn').count(),1);
             assert.equal(await row('PfSteamDownloadWorld').count(),1);
             await query.fill(''); assert.match(await page.locator('.pfc-tools [role="status"]').innerText(),/共 \d+ 项服务/);
             assert.ok(await page.locator('select').count()<100);
+            assert.equal(await page.locator('details[open]').count(),0);
+            assert.equal((await state()).writes.length,0);
+            if(process.env.MT_IMAGES) await page.screenshot({path:path.join(process.env.MT_IMAGES,'platform.png')});
         }
         await page.setViewportSize({width:390,height:844});
+        if(process.env.MT_IMAGES) await page.screenshot({path:path.join(process.env.MT_IMAGES,'platform-mobile.png')});
+        if (realCatalog) {
+            await query.fill('Steam');
+            assert.equal(await row('PfSteamDownloadCn').count(),1);
+            if(process.env.MT_IMAGES) await page.screenshot({path:path.join(process.env.MT_IMAGES,'steam-mobile.png')});
+        }
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         assert.deepEqual(errors,[]);
         console.log('PASS real LuCI UCI + browser: brand/row order, old values, distinct Steam downloads, undo, 24-row pagination, safe labels, checked apply, new-rule order with simultaneous deletion, fail-closed on conflicts and partial saves, read-only/mobile' + (realCatalog ? ', catalogue '+realCatalog.length+' entries' : '') + '.');

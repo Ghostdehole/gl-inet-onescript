@@ -50,11 +50,37 @@ local function manifest(p,r)
         end
         n=n+1
     end
-    assert(n==8 and not next(allowed),'incomplete release')
-    return t,j.canonical_tag
+    if n==6 then
+        assert(j.native and allowed['geosite.dat'] and allowed['geoip.dat'],'incomplete SRS receipt')
+        allowed['geosite.dat']=nil;allowed['geoip.dat']=nil
+    else assert(n==8,'incomplete release') end
+    assert(not next(allowed),'incomplete release')
+    if j.native then
+        local m=j.native
+        assert(m.router_default=='srs' and m.router_conversion==false and m.xray_download=='on-demand')
+        assert(num(m.selectors,1000,5000) and hex(m.selectors_sha256))
+        assert(num(m.geosite,1200,8000) and num(m.geoip,210,2000))
+        for _,name in ipairs({'geosite.dat','geoip.dat'}) do
+            local d=j.legacy[name]
+            assert(hex(d.sha256) and m.dat_sha256[name]==d.sha256 and num(d.bytes,1024,99999999))
+        end
+    end
+    return t,j.canonical_tag,j.native,j.legacy
+end
+local function selectors(l,m)
+    if not m then assert(l.selectors==nil);return end
+    local objects,count={},0
+    for path,d in pairs(l.links) do if path:match('%.srs$') then objects[d]=true end end
+    for name,d in pairs(l.selectors) do
+        assert(#name<=140 and (name:match('^geosite%-[%w_!.@-]+$') or name:match('^geoip%-[%w_!.-]+$')))
+        assert(name==name:lower() and not name:find('..',1,true) and name~='geoip-cn-without-bgp')
+        assert(hex(d) and objects[d],'unbound Geo selector')
+        count=count+1
+    end
+    assert(count==m.selectors and l.selectors['geoip-cn'] and l.selectors['geosite-cn'],'missing native selectors')
 end
 local function pack(p,r,raw,dir)
-    local t,tag=manifest(p,r)
+    local t,tag,m=manifest(p,r)
     local h=assert(io.open(raw,'rb')); local zero=string.rep('\0',512)
     local function file()
         local a=assert(h:read(512),'short tar')
@@ -86,6 +112,7 @@ local function pack(p,r,raw,dir)
         targets[d]=kind; n=n+1
     end
     assert(n==t.files and not next(meta),'invalid layout')
+    selectors(l,m)
     local sums={t.layout_sha256..'  layout.json\n'}
     write('layout.json',data)
     for _=1,t.objects do
@@ -107,10 +134,25 @@ if arg[1]=='index' then checkindex(arg[2],arg[3])
 elseif arg[1]=='sums' then sums(arg[2])
 elseif arg[1]=='manifest' then
     local t=manifest(arg[2],arg[3]);print(t.sha256..' '..t.bytes..' '..t.layout_sha256)
+elseif arg[1]=='xray' then
+    local _,_,m,legacy=manifest(arg[2],arg[3])
+    assert(m,'requires a native release')
+    for _,name in ipairs({'geosite.dat','geoip.dat'}) do
+        print(legacy[name].sha256..' '..legacy[name].bytes..' '..name)
+    end
+elseif arg[1]=='references' then
+    local _,tag,m=manifest(arg[2],arg[3])
+    local l=loadfile_json(arg[4]..'/layout.json')
+    assert(tag==l.canonical_tag and m,'current feed has no native index')
+    selectors(l,m)
+    for key in io.lines(arg[5]) do
+        assert(l.selectors[key],'unpublished active Geo selector: '..key)
+    end
 elseif arg[1]=='checkcache' then
-    local t,tag=manifest(arg[2],arg[3])
+    local t,tag,m=manifest(arg[2],arg[3])
     local l=loadfile_json(arg[4]..'/layout.json')
     assert(l.canonical_tag==tag and l.schema==2)
+    selectors(l,m)
     local seen,n={},0
     for _,d in pairs(l.links) do
         assert(hex(d))

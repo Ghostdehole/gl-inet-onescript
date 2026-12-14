@@ -2,7 +2,8 @@ name: MT3600BE compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [master, 'verify/mt3600be-v150']
+    branches: [master, 'verify/mt3600be-v160']
+    tags: ['mt3600be-op25-v*']
     paths: ['router/mt3600be/**', 'main.sh', '.github/workflows/mt3600be.yml']
 permissions:
   contents: read
@@ -113,6 +114,13 @@ jobs:
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/channel-patched.js"
+          published=https://github.com/Ghostdehole/routing-rules/releases/download/rules-202612132204-f1299e0bca9b
+          export CATALOG_JSON="$RUNNER_TEMP/catalog.json" CATALOG_POLICY="$RUNNER_TEMP/policy.json"
+          export CATALOG_CSS="$RUNNER_TEMP/luci-ui-fixture/argon-css"
+          curl --retry 3 -fsSL "$published/catalog.json" -o "$CATALOG_JSON"
+          curl --retry 3 -fsSL "$published/policy.json" -o "$CATALOG_POLICY"
+          echo "12036a2f341337f66bdc8c7cad5459cb0215b16a14336d2185dbf12d16fdb905  $CATALOG_JSON" | sha256sum -c -
+          echo "bbfdf94e798eeb5e5d968d703ceb6f591dcad3d13487be2a5be7433c6ef6c4a2  $CATALOG_POLICY" | sha256sum -c -
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/luci-browser/node_modules/playwright" LUCI_UCI_JS="$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/uci.js" \
             node router/mt3600be/tests/platform-rows.cjs
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/view-cache-fix/browser-test.cjs \
@@ -122,3 +130,50 @@ jobs:
             "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/menu-argon.js" \
             "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/mt3600be-quickstart-menu-v1.js" \
             "$RUNNER_TEMP/luci-ui-fixture/argon-menu.html" "$RUNNER_TEMP/luci-ui-fixture/argon-login.html"
+
+  publish:
+    name: Publish verified MT3600BE release
+    needs: [packages, firmware]
+    if: github.repository == 'Ghostdehole/gl-inet-onescript' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mt3600be-op25-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mt3600be-release
+          path: dist
+      - name: Match the tested archive and publish only after upload verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          [[ "$tag" =~ ^mt3600be-op25-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="mt3600be-op25-${tag#mt3600be-op25-v}.tar.gz"
+          cd dist
+          [[ -f "$file" && ! -L "$file" && -f SHA256SUMS && ! -L SHA256SUMS ]]
+          [[ "$(cat SHA256SUMS)" == "$(sha256sum "$file")" ]]
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "$tag" --verify-tag --draft --title "GL-MT3600BE · OpenWrt 25 · ${tag#mt3600be-op25-v}" \
+            --notes 'LuCI 平台目录按平台和用途折叠，节点可逐项配置。分流增强支持云端预编译 SRS、独立的 Xray DAT 预备和可选 PRO + TIF Mini + 秋风。已安装 PassWall2 时可仅升级外围工具。安装说明和回退方法见随包 README。' \
+            "$file" SHA256SUMS
+          gh api "repos/$GH_REPO/releases?per_page=50" > "$RUNNER_TEMP/receipt.json"
+          python3 - "$RUNNER_TEMP/receipt.json" "$file" <<'PY'
+          from pathlib import Path
+          import json, sys, hashlib
+          import os
+          receipt, = [item for item in json.loads(Path(sys.argv[1]).read_bytes())
+                      if item['tag_name']==os.environ['GITHUB_REF_NAME']]
+          files = {a['name']:a for a in receipt['assets']}
+          assert receipt['draft'] and set(files) == {'SHA256SUMS', sys.argv[2]}
+          for name,a in files.items():
+              data=Path(name).read_bytes()
+              assert a['state'].lower()=='uploaded' and a['size']==len(data)
+              assert a['digest']=='sha256:'+hashlib.sha256(data).hexdigest()
+          PY
+          gh release edit "$tag" --draft=false --latest

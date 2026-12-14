@@ -1,5 +1,5 @@
 #!/bin/sh
-# Purge unused, content-addressed, root-owned RAM caches only. Keep both published versions.
+# Purge unused managed RAM caches and verified filter sidecars. Keep both rollback slots.
 set -eu
 umask 077
 parent=/tmp/routing-rules-v2
@@ -7,14 +7,24 @@ store=/usr/share/routing-rules
 here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
 [ -d "$parent" ] && [ ! -L "$parent" ] || exit 0
 keep=" "
+kept_feeds=" "
 for root in "$store/current" "$store/previous"; do
     [ -f "$root/v2-slot" ] || continue
     for slot in a b;do
         [ -d "$root/v2-$slot" ] || continue
         key=$("$here/pack.sh" list "$root/release" "$root/v2-$slot")
         keep="$keep$key "
+        feed=$(lua "$here/filters.lua" filter-key "$root/v2-$slot/index.json")
+        kept_feeds="$kept_feeds$feed "
     done
 done
+if [ -d "$store/filters" ] && [ ! -L "$store/filters" ];then
+    for dir in "$store/filters"/feeds-v1-*;do
+        [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+        case "$kept_feeds" in *" ${dir##*/} "*) continue;;esac
+        "$here/pack.sh" filters-retire "$store/current/release" "$dir" || echo 'Kept an unrecognized filter sidecar' >&2
+    done
+fi
 exec 7>"$parent/.prepare.lock"
 flock -w 30 7
 for dir in "$parent"/*;do

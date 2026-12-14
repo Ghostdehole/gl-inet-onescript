@@ -8,7 +8,7 @@ const submit = rpc.declare({
     object: 'mt3600be.routing', method: 'submit', params: ['operation', 'revision', 'bits', 'mode']
 });
 const keys = ['block_foreign_quic', 'reject_foreign_stun', 'block_encrypted_dns',
-              'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard'];
+              'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard', 'balanced_filter'];
 const policies = [
     ['block_foreign_quic', '阻断海外 QUIC', '仅拦截命中海外代理规则的 UDP 443，促使支持回退的应用改用 TCP。国内直连和微信保持原样。'],
     ['reject_foreign_stun', '阻断海外 STUN / TURN', '关闭时走代理。开启后部分海外音视频、游戏语音可能无法连接。'],
@@ -16,7 +16,8 @@ const policies = [
     ['triple_dns', '三路远程 DNS 回退', '按顺序使用 Cloudflare、Google、Quad9。关闭后只用 Cloudflare，失败仍不会转交国内 DNS。'],
     ['block_encrypted_dns', '阻断已知公共加密 DNS', '覆盖规则收录的公共 DoH 地址与 853 端口。关闭时这些请求走代理。'],
     ['firefox_canary', 'Firefox DoH 金丝雀', '向 Firefox 返回网络已设置 DNS 的信号。浏览器显式指定的 DoH 仍需单独管理。'],
-    ['startup_guard', '启动与故障保护', '主局域网 br-lan 的 IPv4 保护。代理不可用时阻止公网 TCP、UDP 及未接管的普通 DNS，直至服务恢复。']
+    ['startup_guard', '启动与故障保护', '主局域网 br-lan 的 IPv4 保护。代理不可用时阻止公网 TCP、UDP 及未接管的普通 DNS，直至服务恢复。'],
+    ['balanced_filter', 'PRO + TIF Mini + 秋风', '仅由 sing-box 拦截，保留微信直连。首次启用下载匹配当前规则的组合包和备用包。TIF 过期后，下次加载只用 PRO 和秋风。']
 ];
 const reasons = {
     invalid: '无法读取增强设置，请检查安装状态。', pending: 'PassWall2 有未应用的改动，请先完成或撤销这些改动。',
@@ -190,6 +191,15 @@ return view.extend({
             const chips = box('rr-chips');
             if (state.active) for (const label of ['微信直连保护','严格 DNS 分流','UDP · TProxy']) chips.append(el('span','rr-chip',label));
             if (state.guard) chips.append(el('span','rr-chip rr-warn','启动与故障保护已开启'));
+            if (state.active && state.native) chips.append(el('span','rr-chip','云端原生 SRS'));
+            if (state.options.balanced_filter) {
+                const text = state.filters === 'balanced' ? '三合一已生效' :
+                    state.filters === 'expired_pending' ? 'TIF 不在有效期，请更新并应用以切换备用包' :
+                    state.filters === 'fresh_pending' ? '备用包生效中，更新并应用可恢复 TIF' :
+                    state.filters === 'no_tif' ? 'PRO + 秋风 · TIF 已暂停' :
+                    state.filters === 'absent' ? '此离线版本没有扩展包，使用基础规则' : '扩展状态待核验';
+                chips.append(el('span',state.filters==='balanced'?'rr-chip':'rr-chip rr-warn',text));
+            }
             root.append(box('rr-box',box('rr-row',head('当前生效'),sub('sing-box '+state.core)),
                 box('rr-metrics',metric('TCP 转发',tcp),metric('规则集总数',state.total||'—'),
                     metric('路由规则',state.routes||'—'),metric('DNS 规则',state.dns||'—')),chips,
@@ -215,7 +225,7 @@ return view.extend({
                 return row;
             }
             root.append(box('rr-grid',
-                box('rr-box',head('应用与连接'),policy(0),policy(1),policy(2)),
+                box('rr-box',head('应用与连接'),policy(0),policy(1),policy(2),policy(7)),
                 box('rr-box',head('DNS 保护'),policy(3),policy(4),policy(5))));
             const selector=box('rr-segment');
             for (const option of ['tproxy','redirect']) {

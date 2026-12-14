@@ -5,15 +5,24 @@ local function object(p)return assert(j.parse(read(p)))end
 local function all(t)
     local a={};for _,r in ipairs(t)do assert(r.tag and not a[r.tag]);a[r.tag]=r end;return a
 end
-local function check(c,cache,options)
+local function check(c,cache,options,filters)
     local layout=object(cache..'/layout.json')
     local opts=object(cache..'/objects/'..assert(layout.links['v2/options.json'])).defaults
     local triple=not options or options.triple_dns~=false
     for k,v in pairs(options or {}) do
         assert(type(v)=='boolean')
-        if k~='triple_dns' and k~='startup_guard' then assert(type(opts[k])=='boolean');opts[k]=v end
+        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' then assert(type(opts[k])=='boolean');opts[k]=v end
     end
     local refs=all(c.route.rule_set)
+    if layout.selectors then
+        for k,v in pairs(refs) do
+            assert(not (v.path or ''):find('/singbox_srss/',1,true),'unverified generated rule')
+            if k:match('^geo%w+%-') then
+                assert(v.type=='local' and v.format=='binary' and
+                    v.path==cache..'/objects/'..assert(layout.selectors[k:lower()]),'wrong Geo binding')
+            end
+        end
+    end
     local count=0
     for p,digest in pairs(layout.links)do
         if p:match('%.srs$') then
@@ -111,6 +120,19 @@ local function check(c,cache,options)
     end
     optional_reject('rr2.group.firefox-canary',opts.firefox_canary)
     optional_reject('rr2.group.ads-cn-extra',opts.extra_ads)
+    local expected={}
+    if options and options.balanced_filter then
+        for _,part in ipairs(assert(filters)) do
+            local v=assert(refs[part.tag])
+            assert(v.type=='local' and v.format=='binary' and v.path==part.path)
+            assert(not expected[part.tag]);expected[part.tag]=true
+            optional_reject(part.tag,true)
+            assert(byTag[part.tag][2]>wx and dnsTag[part.tag][2]>dnsTag['rr2.split.PfWechat.names'][2])
+        end
+    end
+    for k in pairs(refs) do
+        if k:match('^rrfilter%.') then assert(expected[k],'unexpected filter shard') end
+    end
     if ads then assert(dnsTag['rr2.group.PfAdsSafe'][1]=='reject')end
     return count
 end

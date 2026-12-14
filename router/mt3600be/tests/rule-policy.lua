@@ -119,4 +119,20 @@ local before_second
 for n,id in ipairs(states.cross.order) do if id=='PfSecond' then before_second=n-1 end end
 cross:reorder('','PfOptional3',before_second)
 assert(not pcall(upgrade,'cross'),'publishing cannot silently cross an assigned custom policy')
+states.refs=copy(states.initial)
+local refs=cursor('refs')
+refs:set('','Shunt','type','sing-box')
+refs:set('','PfFirst','domain_list','geosite:google')
+refs:set('','Shunt','PfFirst','_default')
+run('references','refs','unused')
+for _,field in ipairs({'geosite_update','geoip_update'}) do
+    refs:set('','R',field,'1')
+    assert(not pcall(run,'references','refs','unused'),'multiple Geo update owners')
+    refs:set('','R',field,'0')
+end
+refs:set('','R','v2ray_location_asset','/usr/share/routing-rules/current')
+assert(not pcall(run,'references','refs','unused'),'a missing slash changes the directory seen by PW2')
+refs:set('','R','v2ray_location_asset','/usr/share/routing-rules/current/')
+refs:set('','Shunt','type','Xray')
+assert(not pcall(run,'references','refs','unused'),'primary changed while checking')
 print('PASS additions, withdrawal, rank changes, default migration, fresh/upgrade parity, custom fields, shunt selection, optional services, and conflicts')

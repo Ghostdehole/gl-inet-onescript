@@ -39,7 +39,7 @@ local function selector(c,u,node,recorded)
     return head,rows,order
 end
 
-local function render(c,cache,opts,recorded,adapter)
+local function render(c,cache,opts,recorded,adapter,filters)
     local u=require('uci').cursor()
     local g;u:foreach('passwall2','global',function(s) g=g or s end)
     local node=assert(u:get_all('passwall2',g.node))
@@ -55,7 +55,7 @@ local function render(c,cache,opts,recorded,adapter)
     local options=copy(prog.options)
     for k,v in pairs(opts or {}) do
         assert(type(v)=='boolean','invalid option')
-        if k~='triple_dns' and k~='startup_guard' then
+        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' then
             assert(type(options[k])=='boolean','unknown option')
             options[k]=v
         end
@@ -77,7 +77,16 @@ local function render(c,cache,opts,recorded,adapter)
     local function retain(t)
         if have[t] then return end
         local r=assert(original[t]);assert(r.type=='local' and r.format=='binary')
-        register(t,r.path)
+        -- Stock PassWall2 names a local cache path even when its DAT directory
+        -- is empty. Resolve by authenticated label only, never by cache content.
+        local key=r.path:match('^/tmp/etc/passwall2_tmp/singbox_srss/([^/]+)%.srs$')
+        if layout.selectors and key then
+            assert(t==key,'ambiguous Geo tag')
+            register(t,cache..'/objects/'..assert(layout.selectors[key:lower()],'unknown native selector'))
+        else
+            assert(not layout.selectors or not t:match('^geo%w+%-'),'unexpected Geo reference')
+            register(t,r.path)
+        end
     end
     local orig_dns=tagged(c.dns.servers)
     local remote=orig_dns.remote;local adg=orig_dns.direct
@@ -204,12 +213,19 @@ local function render(c,cache,opts,recorded,adapter)
         end
     end
     local protected={PfWechat=true,['rtc-cn']=true,['local-net']=true}
+    local blocks={}
+    if opts and opts.balanced_filter then
+        for _,part in ipairs(assert(filters)) do
+            register(part.tag,part.path);add(blocks,part.tag)
+        end
+    end
     local inserted=false
     for i,item in ipairs(prog.order) do
         local id,part=item.id,item.part
         assert(i==item.priority)
         if id=='PfAdsSafe' and part=='names' then
             add_extras('names')
+            if #blocks>0 then emit({rule_set=blocks},'reject','reject',false) end
             if options.extra_ads then emit({rule_set={tag('sing-box/ads-cn-extra.srs')}},'reject','reject',false) end
         end
         if id=='microsoft-download-cn' then extra('WorldFirst','names') end

@@ -21,7 +21,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert injectors == ["mt3600be/assets/glinjector-3.0.7-r11.apk"], injectors
         for name in ("personal/rules/v2/launch.sh", "personal/rules/v2/rpc.lua", "personal/rules/v2/overview.js",
                      "personal/rules/v2/menu.json", "personal/rules/v2/acl.json", "personal/previous.sha256",
-                     "personal/rules/v2/schedule.sh", "personal/rules/v2/transaction.sh"):
+                     "personal/rules/v2/schedule.sh", "personal/rules/v2/transaction.sh",
+                     "personal/rules/v2/xray.sh", "personal/rules/v2/filters.lua", "personal/rules/v2/filters.sh"):
             assert "mt3600be/"+name in members, name
         assert not any(x.endswith(("/hooks.awk","/options.json","/upstream.lua","/legacy.txt","/files.txt")) for x in members)
     compiled = (repository/"main.sh").read_text("utf-8")

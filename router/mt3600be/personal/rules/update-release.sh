@@ -3,10 +3,9 @@
 set -eu
 umask 077
 action=${1:-check}
-case "$action" in check|install|update|rollback|rollback-check|resume) ;; *) echo 'Use check, install, update, rollback-check, rollback or resume' >&2; exit 1;; esac
+case "$action" in check|install|update|rollback|rollback-check|resume|prepare-xray) ;; *) echo 'Use check, install, update, rollback-check, rollback, resume or prepare-xray' >&2; exit 1;; esac
 test "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt3600be
 base=/usr/share/routing-rules
-cache=/tmp/etc/passwall2_tmp/singbox_srss
 active=/tmp/etc/passwall2/acl/acl_default.json
 pkg=/etc/config/passwall2
 ui=/www/luci-static/resources/pw2-platform/catalog-v1.json
@@ -81,12 +80,6 @@ finish() {
                 if [ -n "$old_pointer" ]; then switch_link "$old_pointer" "$base/current"; else rm -f "$base/current"; fi
             fi
         fi
-        if [ "$phase" -ge 2 ] && [ -d "$work/old-cache" ]; then
-            if [ -d "$cache" ]; then mv "$cache" "$work/failed-cache"; fi
-            mv "$work/old-cache" "$cache"
-        elif [ "$phase" -ge 2 ] && [ "$had_cache" = 0 ] && [ -d "$cache" ] && [ ! -L "$cache" ]; then
-            mv "$cache" "$work/failed-cache"
-        fi
         if [ -L "$ui" ] && [ "$(readlink "$ui")" = "$ui_target" ] && [ -f "$work/original-ui" ]; then
             rm -f "$ui";copy_atomic "$work/original-ui" "$ui"
         elif [ "$missing_ui" = 1 ] && [ -L "$ui" ] && [ "$(readlink "$ui")" = "$ui_target" ]; then
@@ -105,7 +98,6 @@ finish() {
         recovered_config=$(semantic /etc/config) || recovered_files=0
         before_config=$(semantic "$work/old") || recovered_files=0
         [ -n "$before_config" ] && [ "$recovered_config" = "$before_config" ] || recovered_files=0
-        if [ "$had_cache" = 1 ] && [ ! -d "$cache" ]; then recovered_files=0; fi
         if timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- >"$work/rollback.log" 2>&1 && wait_runtime "$old_pointer" && [ "$recovered_files" = 1 ]; then
             echo 'Activation failed; previous configuration restored and running again.' >&2
         else
@@ -113,7 +105,7 @@ finish() {
         fi
     fi
     if [ -n "$disk_stage" ] && [ -d "$disk_stage" ]; then
-        case "$disk_stage" in "$base"/releases/.tmp-????????) rm -rf "$disk_stage";; esac
+        case "$disk_stage" in "$base"/releases/.tmp-????????|"$base"/xray/.tmp-????????) rm -rf "$disk_stage";; esac
     fi
     if [ "$code" -eq 0 ] || [ "$phase" = 0 ]; then rm -rf "$work"; else echo "Diagnostics in $work" >&2; fi
     if [ "$rr_guard" = 1 ]; then "$rrdir/gate.sh" off || echo "Check the temporary guard" >&2; fi
@@ -121,13 +113,9 @@ finish() {
 }
 trap finish EXIT
 trap 'exit 1' HUP INT TERM
-mkdir "$work/delta" "$work/files" "$work/cache" "$work/cfg" "$work/old"
+mkdir "$work/delta" "$work/files" "$work/cfg" "$work/old"
 pending || err 'Unapplied PassWall2 configuration'
-test ! -L "$cache" || err 'Unexpected cache symlink'
-[ "$offline" = 1 ] || test -s "$active" || err 'PassWall2 must be running'
-had_cache=0
-if [ -d "$cache" ]; then had_cache=1
-elif [ -e "$cache" ]; then err 'Unexpected active rule cache'; fi
+[ "$offline" = 1 ] || [ "$action" = prepare-xray ] || test -s "$active" || err 'PassWall2 must be running'
 config_hash=$(sha "$pkg")
 core=$(uci -q get 'passwall2.@global_app[0].sing_box_file' || :)
 core=${core:-sing-box}
@@ -176,12 +164,8 @@ elif [ -L "$ui" ]; then
 elif [ ! -e "$ui" ]; then
     missing_ui=1
 else err 'Platform catalogue link was changed'; fi
-if [ -s "$active" ]; then
-    if ! lua "$helper" cache-list "$active" > "$work/runtime-cache"; then
-        [ "$offline" = 1 ] || err 'Unable to read active rule-cache references'
-        : > "$work/runtime-cache"
-    fi
-else : > "$work/runtime-cache"
+if [ "$action" != prepare-xray ];then
+    [ "$core" = "$rrdir/launch.sh" ] && "$rrdir/state.sh" integrity || err 'Incompatible adapter or upstream package; no changes made'
 fi
 if [ "$action" = update ] && [ -f "$base/paused" ]; then echo 'Updates are paused after a manual rollback; run resume to follow latest again'; exit 0; fi
 
@@ -220,6 +204,11 @@ download() {
     done
     err 'Unable to download and verify the official rule release over the direct or local PassWall2 route.'
 }
+if [ "$action" = prepare-xray ];then
+    . "$rrdir/xray.sh"
+    rr_xray_prepare
+    exit 0
+fi
 if [ "$action" = rollback ] || [ "$action" = rollback-check ]; then
     previous=$(readlink "$base/previous") || err 'No previous subscription release available'
     valid_pointer "$previous" || err 'Invalid previous release'
@@ -227,12 +216,14 @@ if [ "$action" = rollback ] || [ "$action" = rollback-check ]; then
     source_dir="$base/$previous"
 else
     download https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest "$work/meta" 1048576 manifest
-    mv "$work/release.candidate" "$work/release"
+    mv "$work/release.candidate" "$work/full-receipt"
+    awk 'NR==1 || ($3!="geosite.dat" && $3!="geoip.dat")' "$work/full-receipt" >"$work/release"
+    [ "$(wc -l <"$work/release")" -eq 6 ] || err 'Incomplete native receipt'
     source_dir=$old_assets
 fi
 tag=$(head -n 1 "$work/release")
 tail -n +2 "$work/release" > "$work/expected"
-# The directory name is content-addressed, including the tag and three digests.
+# The receipt is content-addressed. Seven-asset snapshots remain valid offline.
 new_pointer=releases/$(sha "$work/release")
 newdir="$base/$new_pointer"
 cached=
@@ -245,16 +236,34 @@ derive_catalog() {
     ucode -e 'let rows=json(require("fs").readfile(ARGV[0]));if(length(rows)<900 || type(rows[0].ips)!="array")exit(1);' "$2"
 }
 rr_preflight
+validate_references() {
+    lua "$helper" references "$work/cfg" "$work/delta" > "$work/references"
+    if ! grep -Eq ' (geosite|geoip)\.dat$' "$work/release"; then
+        lua "$rrdir/bundle.lua" references "$rr_source/manifest-v2.json" "$work/release" "$rr_cache" "$work/references" ||
+            err 'A selected Geo label is unavailable. Previous rules retained.'
+    fi
+}
+if ! grep -Eq ' (geosite|geoip)\.dat$' "$work/release"; then
+    for name in geosite.dat geoip.dat;do
+        [ ! -e "$newdir/$name" ] && [ ! -L "$newdir/$name" ] || err 'Unexpected DAT in the native store. Refusing to mix releases.'
+    done
+fi
 repair_ui=0
+filter_current() {
+    [ "${want_filters:-0}" = 1 ] || return 0
+    [ "$(lua "$rrdir/bridge.lua" run "$active")" = verified ]
+}
 if [ "$old_pointer" = "$new_pointer" ]; then
     while read -r hash size name; do valid_download "$base/current/$name" "$hash" "$size" || err 'An installed asset was changed outside the updater'; done < "$work/expected"
     derive_catalog "$base/current" "$work/expected-ui" || err 'Unable to regenerate the current platform catalogue'
     if ! cmp -s "$base/current/catalog-v1.json" "$work/expected-ui"; then repair_ui=1; fi
-    repair_cache=0
-    while read -r name; do [ "$(head -c 3 "$cache/$name" 2>/dev/null || :)" = SRS ] || repair_cache=1; done < "$work/runtime-cache"
-    if [ "$repair_ui" = 1 ] || [ "$missing_ui" = 1 ] || [ "$had_cache" = 0 ] || [ "$repair_cache" = 1 ]; then
-        case "$action" in check) err 'Current release needs derived catalogue or cache repair; run update';; esac
-    elif [ "$rr_dirty" = 0 ] && { [ "$offline" = 0 ] && [ ! -s "$base/current/v2-slot" ] || runtime_ready "$old_pointer"; }; then
+    if [ "$repair_ui" = 1 ] || [ "$missing_ui" = 1 ]; then
+        case "$action" in check) err 'Current release needs derived catalogue repair; run update';; esac
+    elif [ "$rr_dirty" = 0 ] && filter_current && { [ "$offline" = 0 ] && [ ! -s "$base/current/v2-slot" ] || runtime_ready "$old_pointer"; }; then
+        # The user may have changed a node, Geo label or update owner since the last run.
+        cp -p "$pkg" "$work/cfg/passwall2"
+        validate_references
+        test "$config_hash" = "$(sha "$pkg")" && pending || err 'PassWall2 changed during verification'
         if [ "$action" = resume ]; then rm -f "$base/paused"; fi
         if [ "$action" = rollback ]; then : > "$base/paused"; fi
         echo "Already current: $tag";exit 0
@@ -263,6 +272,7 @@ fi
 while read -r hash size name; do
     if [ -n "$cached" ] && valid_download "$cached/$name" "$hash" "$size"; then cp "$cached/$name" "$work/files/$name"
     elif valid_download "$source_dir/$name" "$hash" "$size"; then cp "$source_dir/$name" "$work/files/$name"
+    elif [ -n "$rr_cache" ] && valid_download "$rr_cache/objects/$hash" "$hash" "$size"; then cp "$rr_cache/objects/$hash" "$work/files/$name"
     elif [ "$action" = rollback ] || [ "$action" = rollback-check ]; then err "Stored previous release failed checksum: $name"
     else download "https://github.com/Ghostdehole/routing-rules/releases/download/$tag/$name" "$work/files/$name" "$size" "$hash"; fi
     [ "$(wc -c < "$work/files/$name")" -eq "$size" ] && [ "$(sha "$work/files/$name")" = "$hash" ] || err "Broken release asset: $name"
@@ -273,24 +283,8 @@ elif [ "$action" != rollback ] && [ "$action" != rollback-check ] && [ -n "$old_
 fi
 lua "$helper" catalog "$work/files"
 derive_catalog "$work/files" "$work/files/catalog-v1.json"
-# Tests for every in-use tag follow the catalogue and size sanity checks.
-# Country tags can legitimately appear or disappear between database vendors.
-for kind in geosite geoip; do
-    nice -n 10 geoview -lowmem=true -type "$kind" -input "$work/files/$kind.dat" > "$work/raw"
-    awk '/^[A-Za-z0-9@_!.-]+$/ { print tolower($0) }' "$work/raw" | sort -u > "$work/$kind-new"
-    if [ "$kind" = geosite ]; then minimum=1200; important='cn google github youtube steam chaoxing geolocation-!cn'; else minimum=210; important='cn us private telegram'; fi
-    [ "$(wc -l < "$work/$kind-new")" -ge "$minimum" ] || err "Unexpected $kind database size"
-    for label in $important; do grep -Fqx -- "$label" "$work/$kind-new" || err "Missing critical $kind group $label"; done
-    if cmp -s "$old_assets/$kind.dat" "$work/files/$kind.dat"; then : > "$work/$kind.unchanged"; fi
-done
-for file in cn-supplement education-direct; do
-    "$core" rule-set decompile --output "$work/$file.json" "$work/files/$file.srs"
-    ucode -e 'let j=json(require("fs").readfile(ARGV[0])); if(!length(j.rules))exit(1);' "$work/$file.json"
-done
-if [ "$ads" = present ]; then
-    "$core" rule-set decompile --output "$work/ads.json" "$work/files/ads.srs"
-    ucode -e 'let j=json(require("fs").readfile(ARGV[0])),count=0;for(let r in j.rules){for(let k in keys(r))if(k!="domain"&&k!="domain_suffix"&&k!="ip_cidr")exit(1);count+=length(r.domain||[])+length(r.domain_suffix||[])+length(r.ip_cidr||[]);}if(!count)exit(1);' "$work/ads.json"
-fi
+# No DAT conversion and no mutation of PassWall2's cache. The authenticated
+# object graph was decoded by the installed sing-box in rr_preflight.
 cp -p "$pkg" "$work/cfg/passwall2";cp -p "$pkg" "$work/old/passwall2"
 if [ "$first_install" = 1 ]; then
     lua "$helper" config "$work/cfg" "$work/delta" "$work/files"
@@ -301,29 +295,11 @@ else
     echo 'Current release snapshot unavailable; keeping current UCI choices and validating the previous release offline.' >&2
 fi
 lua "$helper" ads "$work/cfg" "$work/delta" "$ads" "$work/files"
-lua "$helper" references "$work/cfg" "$work/delta" > "$work/references"
-cp "$work/runtime-cache" "$work/cache-names"
-for f in "$cache"/*.srs; do [ ! -f "$f" ] || printf '%s\n' "${f##*/}" >> "$work/cache-names"; done
-if [ "$had_cache" = 0 ] || [ ! -s "$active" ]; then sed 's/$/.srs/' "$work/references" >> "$work/cache-names"; fi
-sort -u "$work/cache-names" > "$work/cache-sorted"
-while read -r name; do
-    case "$name" in geosite-*.srs) kind=geosite;; geoip-*.srs) kind=geoip;; *) err 'Unrecognized cache file';; esac
-    f=$cache/$name
-    label=${name#*-}; label=${label%.srs}
-    case "$label" in ''|*[!A-Za-z0-9.@_!-]*) err 'Invalid cache label';; esac
-    if ! grep -Fqx -- "${label%@*}" "$work/$kind-new"; then
-        if grep -Fqx -- "$kind-$label" "$work/references"; then err "Release removed needed $kind group $label"; fi
-        continue
-    fi
-    if [ -f "$work/$kind.unchanged" ] && [ -f "$f" ] && [ "$(head -c 3 "$f")" = SRS ]; then cp "$f" "$work/cache/$name"; else
-        nice -n 10 geoview -type "$kind" -action convert -input "$work/files/$kind.dat" -list "$label" -output "$work/cache/$name" -lowmem=true >/dev/null
-    fi
-    [ "$(head -c 3 "$work/cache/$name")" = SRS ] || err "Unable to regenerate $name"
-done < "$work/cache-sorted"
+validate_references
 semantic "$work/cfg" > "$work/new.sha"
 lua "$helper" selections "$work/old" "$work/cfg" "$work/delta" "$work/egress-delta"
 test "$config_hash" = "$(sha "$pkg")" && pending || err 'PassWall2 changed during verification'
-if [ "$action" = check ] || [ "$action" = rollback-check ]; then echo "Verified $tag, $(wc -l < "$work/expected") assets, active groups, platform catalogue, refreshed cache and UCI preview"; exit 0; fi
+if [ "$action" = check ] || [ "$action" = rollback-check ]; then echo "Verified $tag, $(wc -l < "$work/expected") assets, active groups, platform catalogue, validated package and UCI preview"; exit 0; fi
 if [ ! -d "$base/releases" ]; then mkdir -p "$base/releases"; fi
 [ ! -L "$newdir" ] || err 'Unexpected stored release symlink'
 if [ ! -d "$newdir" ]; then
@@ -356,13 +332,6 @@ if [ "$first_install" = 1 ] || [ "$missing_ui" = 1 ]; then
     tmp_ui="$ui.new-${work##*.}";test ! -e "$tmp_ui" && test ! -L "$tmp_ui"
     ln -s "$ui_target" "$tmp_ui";lua "$helper" swap "$tmp_ui" "$ui"
 fi
-if [ "$had_cache" = 1 ]; then
-    mv "$cache" "$work/old-cache";phase=2
-else
-    test ! -e "$cache" && test ! -L "$cache" || err 'A concurrent client created the rule cache'
-    mkdir -p "${cache%/*}";phase=2
-fi
-mv "$work/cache" "$cache"
 if ! cmp -s "$work/cfg/passwall2" "$pkg"; then
     test "$config_hash" = "$(sha "$pkg")" && pending || err 'New user edits before UCI write; cancelling'
     phase=3
@@ -404,5 +373,5 @@ for dir in "$base"/releases/*; do
         if retirable "$dir"; then rm -rf "$dir"; else echo "Retaining changed release directory: $name" >&2; fi
     fi
 done
-"$rrdir/prune.sh" || echo 'V2 RAM cache cleanup deferred' >&2
-echo "Installed $tag; sing-box loaded the education and China rules and refreshed rule cache."
+"$rrdir/prune.sh" || echo 'Verified cache cleanup deferred' >&2
+echo "Installed $tag; sing-box runtime and platform catalogue verified."

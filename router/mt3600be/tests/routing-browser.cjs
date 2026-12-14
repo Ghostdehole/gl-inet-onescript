@@ -5,7 +5,7 @@ const source=fs.readFileSync(path.join(__dirname,'../personal/rules/v2/overview.
 const cssDir=process.argv[2];
 const themeCSS=cssDir?['base','admin'].map(k=>fs.readFileSync(path.join(cssDir,k+'.css'),'utf8')).join('\n'):'';
 const options={block_foreign_quic:false,reject_foreign_stun:false,block_encrypted_dns:true,
-    firefox_canary:true,extra_ads:false,triple_dns:true,startup_guard:false};
+    firefox_canary:true,extra_ads:false,triple_dns:true,startup_guard:false,balanced_filter:false};
 const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'tproxy',tcp:'tproxy',
     installed:'rules-202612112204-00188fcced15',previous:'rules-202612102204-000000000000',
     selected:true,attached:true,v2:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
@@ -43,7 +43,8 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             },{source,state:JSON.parse(JSON.stringify(state))});
             const byName=name=>page.getByRole('button',{name,exact:true});
             const quic=page.getByRole('switch',{name:'阻断海外 QUIC'});
-            assert.equal(await page.getByRole('switch').count(),7);
+            assert.equal(await page.getByRole('switch').count(),8);
+            assert.equal(await page.getByRole('switch',{name:'PRO + TIF Mini + 秋风'}).getAttribute('aria-checked'),'false');
             assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');
             if(process.env.MT_IMAGES)await page.screenshot({path:path.join(process.env.MT_IMAGES,'policy-'+w+'.png'),fullPage:true});
             for(const [attr,scheme,dark] of [['dark','light',true],['normal','dark',true],['light','dark',false]]){
@@ -61,13 +62,20 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
                 assert.ok(!screen.overflow&&screen.visible,'controls clipped at '+w);
             }
             assert.ok(await byName('保存并应用').isDisabled());
+            const balanced=page.getByRole('switch',{name:'PRO + TIF Mini + 秋风'});
+            assert.equal(await balanced.getAttribute('aria-checked'),'false');
+            await balanced.click();
+            assert.equal(await balanced.getAttribute('aria-checked'),'true');
+            assert.equal(await quic.getAttribute('aria-checked'),'false');
+            await byName('撤销').click();
+            assert.equal(await balanced.getAttribute('aria-checked'),'false');
             await quic.click();
             assert.equal(await quic.getAttribute('aria-checked'),'true');
             assert.ok(await byName('更新并应用').isDisabled());
             await byName('撤销').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
             await byName('REDIRECT').click();await byName('撤销').click();
             await quic.press('Space');await byName('保存并应用').click();
-            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'1011010',mode:'tproxy'});
+            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'10110100',mode:'tproxy'});
             await page.getByText(/完成，运行配置已核验/).waitFor({timeout:9000});
             assert.equal(await quic.getAttribute('aria-checked'),'true');
             await byName('恢复默认').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
@@ -84,6 +92,10 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             assert.ok(await byName('安装规则').isEnabled());assert.ok(await quic.isDisabled());
             await page.evaluate(()=>window.mount({paused:true}));
             assert.ok(await byName('恢复更新').isEnabled());
+            await page.evaluate(defaults=>window.mount({native:true,filters:'expired_pending',
+                options:{...defaults,balanced_filter:true}}),options);
+            assert.ok(await page.getByText('云端原生 SRS').isVisible());
+            assert.ok(await page.getByText(/TIF 不在有效期/).isVisible());
             await page.evaluate(()=>window.mount({job:{id:'b'.repeat(16),op:'apply',code:'restored'}}));
             assert.ok(await page.getByText(/应用失败，已恢复/).isVisible());
             await page.evaluate(()=>{window.readOnly=true;window.mount();});
@@ -91,6 +103,6 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             assert.deepEqual(errors,[]);
             await page.close();
         }
-        console.log('PASS LuCI desktop/mobile, light/dark, 7 controls, draft, undo, save, reload, error, rollback, resume and permission states');
+        console.log('PASS LuCI desktop/mobile, light/dark, 8 controls, draft, undo, save, reload, error, rollback, resume and permission states');
     }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

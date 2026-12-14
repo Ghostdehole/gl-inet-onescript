@@ -297,25 +297,28 @@ elseif command == 'selections' then
 elseif command=='references' then
     local cur=require('uci').cursor(arg[2],arg[3])
     local set={}
+    local node
+    cur:foreach('passwall2','global',function(g) assert(not node);node=cur:get_all('passwall2',g.node) end)
+    assert(node and node.type=='sing-box' and node.protocol=='_shunt' and node.shunt_group=='CN','requires an active CN sing-box shunt')
+    local owner
+    cur:foreach('passwall2','global_rules',function(r)
+        assert(not owner and r.geosite_update~='1' and r.geoip_update~='1','multiple Geo update owners')
+        owner=r.v2ray_location_asset
+        assert(owner=='/usr/share/routing-rules/current/','requires the managed Geo directory with its trailing slash')
+    end)
+    assert(owner,'missing Geo update owner')
     cur:foreach('passwall2','shunt_rules',function(r)
+        if r.group~=node.shunt_group or not node[r['.name']] or node[r['.name']]=='' or not r.remarks then return end
         for _,key in ipairs({'domain_list','ip_list'}) do
             for text in (r[key] or ''):gmatch('[^\n\r]+') do
+                text=text:match('^%s*(.-)%s*$')
                 local kind,tag=text:match('^(geo%w+):([%w_!@.-]+)$')
+                if text:match('^geosite:') or text:match('^geoip:') then assert(tag,'unrecognized Geo syntax') end
                 if kind=='geoip' or kind=='geosite' then set[kind..'-'..tag:lower()]=true end
             end
         end
     end)
     for k in pairs(set) do print(k) end
-elseif command=='cache-list' then
-    local runtime=assert(json.parse(read(arg[2])))
-    for _,s in ipairs(assert(runtime.route).rule_set or {}) do
-        local path=s.path
-        local name=type(path)=='string' and path:match('^/tmp/etc/passwall2_tmp/singbox_srss/([^/]+)$')
-        if name then
-            assert(name:match('^geo%w+%-[%w_.!@-]+%.srs$'),'Unexpected runtime cache name')
-            print(name)
-        end
-    end
 elseif command=='ads' then
     local cur=require('uci').cursor(arg[2],arg[3])
     local cfg,id='passwall2','PfAdsSafe'

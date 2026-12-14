@@ -37,20 +37,45 @@ local function cache()
     return value
 end
 local function options()return dofile(home..'/settings.lua').load()end
+local function filters(opts,validate,observed)
+    if not opts.balanced_filter then return {},'off' end
+    local pack=current..'/v2-'..assert(slot())
+    local feed=assert(j.parse(assert(read(pack..'/index.json'))))
+    local m=dofile(home..'/filters.lua')
+    m.key(feed)
+    local dir='/usr/share/routing-rules/filters/'..feed.feed_tag
+    if validate then
+        local h=assert(io.popen(home..'/pack.sh filters-local '..current..'/release '..pack))
+        local value=h:read('*l');h:close()
+        assert(value==dir or value=='absent','invalid optional filters')
+        if value=='absent' then return {},'absent' end
+    elseif not read(dir..'/index.json') then return {},'absent' end
+    return m.selected(dir,feed,observed)
+end
 local function apply(config,track,preview)
     local path=cache()
     local opts=preview or options()
-    local out=dofile(home..'/render.lua')(config,path,opts,track)
-    dofile(home..'/verify.lua')(out,path,opts)
+    local parts=filters(opts,true)
+    local out=dofile(home..'/render.lua')(config,path,opts,track,nil,parts)
+    dofile(home..'/verify.lua')(out,path,opts,parts)
     return out
 end
-local function test(config,preview)
+local function test(config,preview,observe)
     local id=assert(slot())
     local m=assert(j.parse(assert(read(current..'/v2-'..id..'/manifest-v2.json'))))
     local key=m.router.sha256
     assert(#key==64 and key:match('^[0-9a-f]+$'))
     local path='/tmp/routing-rules-v2/'..key
     assert(m.canonical_tag==read(current..'/release'):match('^[^\r\n]+'))
-    return dofile(home..'/verify.lua')(config,path,preview or options())
+    local opts=preview or options()
+    local observed
+    if observe and opts.balanced_filter then
+        for _,part in ipairs(config.route.rule_set) do
+            if part.tag=='rrfilter.balanced-combined-001' then observed=true end
+            if part.tag=='rrfilter.cn-app-lite-001' then observed=false end
+        end
+    end
+    local parts,state,expires=filters(opts,false,observed)
+    return dofile(home..'/verify.lua')(config,path,opts,parts),state,expires,m.native~=nil
 end
 return {eligible=eligible,enabled=enabled,apply=apply,test=test,slot=slot}

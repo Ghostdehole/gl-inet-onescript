@@ -16,27 +16,65 @@ function earlier(a, b) {
 
 // These lists define display order only. Each entry retains its own routing ID.
 const families = [
-    ['Google', 'Google', 'Google GoogleGmail GoogleDrive GoogleMaps GoogleScholar GoogleGemini Youtube YoutubeMusic Android GooglePlay Googlefcm GooglefcmIntl Gstatic GoogleTrustServices GoogleRegistry GoogleRegistryTld'],
-    ['Microsoft', 'Microsoft · 微软', 'Microsoft Microsoft365 Onedrive Bing Linkedin Github GithubCopilot GithubTelemetry Azure MicrosoftDev MicrosoftPki Xbox ActivisionBlizzard Activision Blizzard'],
+    ['Google', 'Google · 谷歌', 'Google GoogleGmail GoogleDrive GoogleMaps GoogleScholar GoogleGemini Youtube YoutubeMusic Android GooglePlay Googlefcm GooglefcmIntl GoogleConnectivity Gstatic GoogleTrustServices GoogleRegistry GoogleRegistryTld Alphabet Firebase Flutter'],
+    ['Microsoft', 'Microsoft · 微软', 'Microsoft Microsoft365 Onedrive Bing Linkedin MicrosoftCopilot Github Github1s GithubCopilot GithubTelemetry Azure MicrosoftDev MicrosoftPki Msn Xbox Forza Mojang ActivisionBlizzard Activision Blizzard'],
     ['Steam', 'Steam · Valve', 'Steam SteamStore SteamCommunity SteamDownloadCn SteamDownloadWorld'],
-    ['Apple', 'Apple · 苹果', 'Apple Icloud Icloudprivaterelay AppleMusic ApplePodcasts AppleTvplus AppleIntelligence AppleDev AppleUpdate'],
-    ['Meta', 'Meta', 'Meta Facebook FacebookDev Messenger Instagram Threads Whatsapp Oculus'],
+    ['Apple', 'Apple · 苹果', 'Apple Icloud Icloudprivaterelay AppleMusic ApplePodcasts AppleTvplus AppleIntelligence AppleDev AppleUpdate Itunes Beats'],
+    ['Meta', 'Meta', 'Meta Facebook FacebookDev Messenger Instagram Threads Whatsapp Oculus MetaAi'],
     ['Tencent', '腾讯 · Tencent', 'TencentIntl Wetv TencentGamesIntl Riot QcloudIntl'],
-    ['Amazon', 'Amazon · 亚马逊', 'Amazon Primevideo Twitch Aws Amazontrust'],
+    ['Amazon', 'Amazon · 亚马逊', 'Amazon Primevideo Twitch Aws Amazontrust Kindle Kindle4rss Audible'],
     ['ByteDance', '字节跳动 · ByteDance', 'BytedanceIntl Tiktok Capcut LarkGlobal BytedanceAiCn'],
     ['Alibaba', '阿里巴巴 · Alibaba', 'AlibabaIntl YoukuIntl AlibabacloudIntl AliyunIntl'],
-    ['Bilibili', '哔哩哔哩 · Bilibili', 'BilibiliIntl BilibiliCdnIntl'],
+    ['Bilibili', '哔哩哔哩 · Bilibili', 'BilibiliIntl BilibiliCdnIntl Bilibili2'],
     ['Disney', 'Disney · 迪士尼', 'Disney Hulu'],
     ['Huawei', '华为 · Huawei', 'HuaweiIntl HuaweicloudIntl'],
     ['Mozilla', 'Mozilla', 'Mozilla Firefox'],
     ['Adobe', 'Adobe', 'Adobe AdobeActivation'],
     ['Sony', 'Sony · 索尼', 'Sony Playstation Sonypictures'],
     ['Atlassian', 'Atlassian', 'Atlassian Trello'],
-    ['Jetbrains', 'JetBrains', 'Jetbrains JetbrainsAi']
+    ['Jetbrains', 'JetBrains', 'Jetbrains JetbrainsAi'],
+    ['X', 'X · Twitter', 'Twitter Xai'],
+    ['Cloudflare', 'Cloudflare', 'Cloudflare CloudflareIpfs']
+];
+// Navigation only. Never infer a route, add a UCI section or reorder a rule on load.
+// A service has one row, even when it also appears in searches for another topic.
+const topics = [
+    ['AI', 'AI 与智能助手', 'Openai Anthropic Perplexity Huggingface Cursor Groq Cerebras Elevenlabs Windsurf Poe Manus Comfy ComfyUiLauncher Kaggle Neuralink Youmind Dola'],
+    ['Chat', '聊天与会议', 'Telegram Nicegram Discord Signal Line Kakao Viber Matrix Slack Zoom Teamspeak Webex Talkatone Clubhouse UuChat Keybase Freenode Chatango Twilio'],
+    ['Stream', '影视与直播', 'Netflix Hbo Dazn Abema Amc Hulu Hotstar Discoveryplus Espn Paramountplus Nbcuniversal Showtimeanytime Viu Tubi Vimeo Dailymotion Roku Plex Kodi Ftv Plutotv Filimo Hdrezka Kinopoisk Kinopub Mubi Mytvsuper Niconico Unext Tvb Tver Rthk Hamivideo Litv Kktv Now Catchplay Streamable Kick Rumble Rutube IqiyiIntl Iyf Gimy Olevod Mudvod Openrec KinoPub Okko Sling Starplus Jwplayer'],
+    ['Audio', '音乐与播客', 'Spotify Tidal Soundcloud Bandcamp Lastfm Deezer Musixmatch Radiko Kkbox Pocketcasts Sonemic Metabrainz'],
+    ['Games', '游戏与联机', 'Nintendo Epicgames Gog Ea Origin Ubisoft Hoyoverse NeteaseIntl HypergryphIntl KurogamesIntl Yostar XdIntl 2kgames Asobo Bethesda Bluearchive Bohemia Bushiroad Cdprojekt Chesscom Curseforge Cygames Embark Eneba Escapefromtarkov Faceit Fflogs Funpay Gaijin Gamesplanet Garena Ggsel Humblebundle Itchio Johren Konami Lowiro Modrinth Newgrounds Nexon Nexusmods Nikke Osu Pandanet Peppy Playcover Projectmoon Projectpoi Projectsekai Pubg Purikonejp Roblox Rockstar Snk Supercell TakeTwo Trackernetwork Unity Vatsim Vrchat Wargaming Wbgames Ynoproject Zynga'],
+    ['Code', '开发工具与软件包', 'Gitlab Codeberg Docker Gitbook Npmjs Python Rust Nodejs Openjsfoundation Java Golang Dart Haskell Scala Swift Ruby V8 Perl Jquery Anaconda Bootstrap Code Codeforces Collabora Electron Gemfury Grafanalabs Hashicorp Homebrew Jfrog Jsdelivr Kubernetes Launchpad Mdn Mongodb Nginx Ngrok Opensourceinsights Pastebin Polymer Qt Readthedocs Redis Sentry Sourceforge Sourcehut Stackexchange Tidelift Virtualbox'],
+    ['Systems', '系统与应用下载', 'Linux Ubuntu Archlinux Debian Fedora Redhat Nixos Openwrt Thelinuxfoundation Kernel Canonical DeepinIntl FDroid Apkcombo Apkmirror Apkpure Aptoide Grapheneos Flatpak Snapcraft Termux Xda Vmware Librewolf Okaapps Setapp Iina Madshi Svp Tonec'],
+    ['Cloud', '云服务、网络与 CDN', 'Akamai Anexia Bandwagonhost Beget Cdn77 Cloudcone Cloudinary Digitalocean Dmit Flyio Fastly Heroku Hetzner Hurricaneelectric Imgix Infrapedia Limelight Netcup Netlify Oracle Pagecdn Quantil Scaleflex Selectel Stackpath Timeweb Vercel Vultr Xtom Linode Hinet Hkbn Hkt Icable Megafon Pccw Rostelecom Smartone Softbank Telekom Verizon Vodafone Att Giffgaff MtsRu T2Ru Transtelecom'],
+    ['Protect', '域名、证书与安全', 'Actalis Adblock Adblockplus Adguard Agilebits Amazontrust Bitwarden Buypass Certinomis Certum Cloudns Comodo Cybertrust Digicert Drweb Entrust Eset Gandi Globalsign GmoInternet Godaddy GroupIb Haveibeenpwned Hcaptcha HinetEca Identrust Kaspersky Lastpass Letsencrypt NicRu PositiveTechnologies Regru Secom Sectigo Spaceship Sslcom Starfieldtech Swisssign Symantec SymantecPki Trustwave Twca Verisign VerisignPki Wisekey Zscaler'],
+    ['Mesh', '组网与网络诊断', 'Tailscale Speedtest Openspeedtest TestIpv6 Synology Qnap Teamviewer Mikrotik Ubiquiti Dyna Dynu Noip Softether Tor Torproject Vpngate Nordvpn Ceno Lantern V2ray Remnawave IdecoRu IpipIntl Netcraze'],
+    ['Files', '云盘与文件分发', 'Dropbox Mega Terabox Pikpak Cloudconvert Usersdrive 0x0 1337x Btdig Bttzyw Demonoid Nyaa Piratebay Rarbg Rutracker TokyoToshokan'],
+    ['Work', '办公、邮件与协作', 'Notion Figma Evernote Protonmail Tutanota Mailcom Mailru Mxroute Spacemail TempMail Zoho Canva Autodesk Salesforce Contentful Intercom Quip Bitrix Localizejs Teamviewer MyofficeRu Framer Webflow Wix Wordpress Zendesk Zeplin'],
+    ['Payments', '银行、支付与证券', 'Paypal Stripe Wise Ibkr Visa Mastercard Squareup Futu Itiger Longbridge Schwab Hsbc Standardchartered N26 BocIntl CcbIntl IcbcIntl CiticIntl CmbIntl PinganIntl EastmoneyIntl Fibank Ifast Intuit Otpbank Raiffeisenbank Redotpay Sber Sberbank Straitsx TbankRu'],
+    ['Crypto', '数字资产', 'Binance Ethereum Okx Bybit Kraken Gateio Kucoin Bitflyer Coinone Huobi Safepal Trustwallet Deribit Nexo Asproex Bestchange Bitsquare Lighter Localbitcoins Onekey'],
+    ['Study', '高校、学术与教育', 'Ieee Elsevier Springer Sciencedirect Clarivate Doi Wiley Cern Cambridge Chegg CityuHk Cuhk Eduhk Hkbu Hkedcity Hku Hkust Polyu Imperialcollege Mit Oup Proquest Taylorfrancis Zotero Archive InternetArchive Archivetoday AnnasArchive Libgen SciHub ZLibrary Codecademy Coursera Udacity Udemy Edx Duolingo Egghead Freecodecamp Khanacademy Masterclass Oreilly Pearson Skillshare Ted W3schools Brilliant Betterexplained Laracasts Nist Embl Tex Wikimedia Translatewiki Wikihow'],
+    ['Community', '社区与社交', 'Reddit Bluesky Tumblr Snap Pinterest Quora Medium Vk Misskey MisskeyUniverse Mixi Mastodon Discourse Disqus Gravatar Livejournal Ycombinator Dcard Ptt Lihkg Hkgolden Bahamut Linuxdo Nodeseek V2ex 2ch 4chan 4pda 4plebs 5ch 6park Blogspot Habr Mobile01 Pixnet Miraheze Steemit Stackexchange Fanfiction Fandom Xingrz Dzen Matters'],
+    ['Art', '创作、图片与字体', 'Blender Dribbble Deviantart Artstation Flickr Imgur Pixiv Gettyimages Wallhaven Gfycat Imgbb Imagebam Imageshack Postimages Pixhost Casimages Envato Corel Lumion Inshot Glyphs Fontawesome Fonts Fontsinuse Fontshop Monotype Myfonts Typekit Typography Webtype Morisawa Fontexplorer Linotype Jiyukobo Arphic'],
+    ['Tech', '硬件与科技', 'Acer Amd Asus Broadcom Canon Cisco Dell Gigabyte Hp Hpe Ibm Intel IntelDev Lg Logitech Motorola Msi Nvidia Panasonic Qualcomm Razer Samsung Westerndigital AnkerIntl OppoIntl XiaomiIntl VivoIntl Anandtech Cnet Techpowerup Techtimes Techcrunch Cnbeta Lifewire Neowin 9to5 Ixbt Idg Dslreports OverclockersRu'],
+    ['Shopping', '电商、零售与消费', 'Ebay Shopify Shopee Walmart Costco Target Bestbuy Wish Newegg Coupang Rakuten Ikea JdIntl DewuIntl Amazon Adidas Nike Gucci Hm Louisvuitton Farfetch Muji Miniso Homedepot Wholefoodsmarket SurugaYa Wildberries Ozon Nordstrom Familymart Starbucks Mcdonalds Pchome Ruten Ebuyer Magnit Mvideo Craigslist Avito Sokolov'],
+    ['Transport', '交通、旅行与地图', 'Airbnb Booking Aviasales CtripIntl AirchinaIntl Uber DidiIntl Openstreetmap Organicmaps Mapbox Tesla Bmw Volvo Mini Bridgestone Spacex Theboringcompany Hongkongpost Cdek Accuweather Windy Openweather Gismeteo Esri 2gis Mosmetro Whoosh'],
+    ['News', '新闻与出版', 'Bbc Cnn Reuters Bloomberg Economist Wsj Cnbc Nytimes Theguardian Ft Forbes Newsmax Dw Rferl Ap Afp Aljazeera Abc 9news Asahi Barrons Cbs CSpan Dailymail Dowjones Fox Huffpost Insider Mainichi Newscorp Nhk Nikkei Nypost Scmp Setn Sankei Thetimes Thesun Thomsonreuters Udn Voanews Yomiuri Zaobao Feedly Inoreader Rsshub Strikingly Oan Meduza Rt Gannett Globo Nationalgeographic Hketgroup Kyodonews Singtaonewscorp Theinitium Voxmedia Huffpost'],
+    ['Reading', '阅读、动漫与影视资料', 'Goodreads Books Webnovel Imdb Tmdb Tvdb Metacritic Subscene Bangumi Dandanplay Copymanga Manhuagui Volmoe Archiveofourown Harpercollins Newgrounds Pixiv Reabble Marvel Kodik'],
+    ['Base', '基础分区与过滤', 'DomainsCn DomainsWorld DomesticRegion OverseasRegion AdsSafe Adjust Amplitude Addthis Addtoany Taboola Openx Pubmatic Sharethis Segment Ogury']
 ];
 const familyById = new Map();
 for (const [key, label, members] of families)
     for (const name of members.split(' ')) familyById.set('Pf' + name, {key, label});
+for (const [key, label, members] of topics) {
+    const available = [];
+    for (const name of members.split(' ')) {
+        if (familyById.has('Pf' + name)) continue;
+        familyById.set('Pf' + name, {key, label});
+        available.push(name);
+    }
+    families.push([key, label, available.join(' ')]);
+}
 
 return view.extend({
     load() {
@@ -94,11 +132,23 @@ return view.extend({
         const collator = new Intl.Collator('zh-CN', {numeric: true});
         const other = entries.filter(item => !familyById.has(item.id)).sort((a, b) =>
             collator.compare(a.label, b.label) || a.id.localeCompare(b.id));
+        const discovery = {
+            Youtube:'油管 视频 流媒体', YoutubeMusic:'油管 音乐', GoogleGemini:'AI', GoogleScholar:'学术 教育',
+            GoogleDrive:'网盘 云盘', GoogleGmail:'邮件', GoogleMaps:'地图', Github:'开发', GithubCopilot:'AI 开发',
+            Twitter:'社交 推特', Xai:'AI Grok', AppleIntelligence:'AI', Openai:'ChatGPT', Anthropic:'Claude',
+            Steam:'游戏', SteamDownloadCn:'游戏下载 国内 CDN', SteamDownloadWorld:'游戏下载 海外 CDN',
+            Playstation:'游戏 PSN', Xbox:'游戏', Blizzard:'游戏 战网', Riot:'游戏', MicrosoftCopilot:'AI',
+            Onedrive:'网盘 云盘', Tiktok:'视频', Whatsapp:'聊天 通讯', Aws:'云服务', Azure:'云服务'
+        };
         const searchable = new Map(entries.map(item => [item.id, [
-            item.label, item.id.slice(2), ...(item.aliases || []), ...(item.domains || []), ...(item.ips || [])
+            item.label, item.id.slice(2), discovery[item.id.slice(2)] || '', ...(item.aliases || []), ...(item.domains || []), ...(item.ips || [])
         ].join(' ').toLowerCase()]));
         const query = E('input', {type: 'search', class: 'cbi-input-text pfc-search',
-            'aria-label': '搜索服务', placeholder: '搜索平台或服务'});
+            'aria-label': '搜索服务', placeholder: '搜索平台、用途、服务或域名'});
+        const scope = E('select', {class:'cbi-input-select pfc-scope', 'aria-label':'显示范围'});
+        for (const [value,label] of [['all','全部服务'], ['set','已设置出站'], ['edited','本次修改']])
+            scope.add(new Option(label, value));
+        const collapse = E('button', {type:'button', class:'cbi-button pfc-collapse'}, '收起全部');
         const list = E('div', {class: 'pfc-list'});
         const matches = E('span', {class: 'pfc-muted', role: 'status'});
         const feedback = E('div', {class: 'pfc-message', role: 'alert'});
@@ -106,7 +156,7 @@ return view.extend({
         const reset = E('button', {type: 'button', class: 'cbi-button pfc-reset'}, '撤销本页更改');
         const save = E('button', {type: 'button', class: 'cbi-button cbi-button-apply pfc-save'}, '保存并应用');
         const pageSize = 24;
-        const openFamilies = new Set([familiesInOrder[0]?.key]);
+        const openFamilies = new Set();
         let page = 0;
         let busy = false;
         let staged = false;
@@ -147,10 +197,20 @@ return view.extend({
             const term = query.value.trim().toLowerCase();
             const children = [];
             let total = 0;
+            let brand = false, subject = false;
+            const inScope = item => scope.value === 'all' || (scope.value === 'edited' ? edits.has(item.id) :
+                Boolean(edits.has(item.id) ? edits.get(item.id) : originalValue.get(item.id)));
             for (const group of familiesInOrder) {
                 const allMatch = !term || (group.key + ' ' + group.label).toLowerCase().includes(term);
-                const rows = allMatch ? group.rows : group.rows.filter(row => searchable.get(row.id).includes(term));
+                const rows = group.rows.filter(row => inScope(row) && (allMatch || searchable.get(row.id).includes(term)));
                 if (!rows.length) continue;
+                if (topics.some(([key]) => group.key === key)) {
+                    if (!subject) children.push(E('h3', {class:'pfc-heading'}, '按用途'));
+                    subject = true;
+                } else if (!brand) {
+                    children.push(E('h3', {class:'pfc-heading'}, '按平台'));
+                    brand = true;
+                }
                 total += rows.length;
                 const body = E('div', {class: 'pfc-rows'});
                 const details = E('details', {class: 'pfc-group', 'data-family': group.key}, [
@@ -163,10 +223,10 @@ return view.extend({
                         filled = true;
                     }
                 }
-                details.open = Boolean(term) || openFamilies.has(group.key);
+                details.open = Boolean(term) || scope.value !== 'all' || openFamilies.has(group.key);
                 fill();
                 details.addEventListener('toggle', () => {
-                    if (!term) {
+                    if (!term && scope.value === 'all' && details.isConnected) {
                         if (details.open) openFamilies.add(group.key);
                         else openFamilies.delete(group.key);
                     }
@@ -174,7 +234,7 @@ return view.extend({
                 });
                 children.push(details);
             }
-            const remaining = term ? other.filter(item => searchable.get(item.id).includes(term)) : other;
+            const remaining = other.filter(item => inScope(item) && (!term || searchable.get(item.id).includes(term)));
             total += remaining.length;
             if (remaining.length) {
                 const pages = Math.ceil(remaining.length / pageSize);
@@ -205,7 +265,7 @@ return view.extend({
             }
             if (!total) children.push(E('p', {class: 'pfc-empty'}, '没有找到匹配的服务。'));
             list.replaceChildren(...children);
-            matches.textContent = (term ? '找到 ' : '共 ') + total + ' 项服务';
+            matches.textContent = (term || scope.value !== 'all' ? '找到 ' : '共 ') + total + ' 项服务';
             updateActions();
         }
 
@@ -318,20 +378,28 @@ return view.extend({
         }
 
         query.addEventListener('input', () => { page = 0; renderList(); });
+        scope.addEventListener('change', () => { page = 0; renderList(); });
+        collapse.addEventListener('click', () => {
+            openFamilies.clear();
+            for (const item of list.querySelectorAll('details[open]')) item.open = false;
+        });
         reset.addEventListener('click', () => {
             if (staged || busy) return;
             edits.clear();
+            if (scope.value === 'edited') scope.value = 'all';
             feedback.textContent = '';
             renderList();
         });
         save.addEventListener('click', applyEdits);
         renderList();
         const style = [
-            '.pfc{max-width:72rem;margin:1rem auto 2rem;font:inherit;color:inherit}',
+            '.pfc{box-sizing:border-box;width:100%;max-width:72rem;margin:1rem auto 2rem;font:inherit;color:inherit}',
             '.pfc *{box-sizing:border-box}.pfc [hidden]{display:none!important}',
             '.pfc-tools,.pfc-actions,.pfc-pages,.pfc-other-head{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}',
             '.pfc-tools{justify-content:space-between;margin-bottom:.8rem}.pfc-tools .pfc-search{width:min(27rem,100%);max-width:100%;min-height:2.5rem}',
             '.pfc-list{display:grid;gap:.55rem}.pfc-group{border:1px solid rgba(128,139,159,.35);border-radius:.55rem;overflow:hidden}',
+            '.pfc-list>.pfc-heading{grid-column:1/-1;font-size:1em;margin:.6rem 0 .15rem;padding:0;background:none;box-shadow:none;border:none;color:inherit}.pfc-tools .pfc-scope{width:auto;min-width:8rem;max-width:100%}',
+            '@media(min-width:940px){.pfc-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.pfc-list>details[open],.pfc-list>section,.pfc-list>.pfc-empty{grid-column:1/-1}}',
             '.pfc-group>summary,.pfc-other-head{padding:.8rem 1rem;background-color:rgba(120,132,155,.07);font-weight:600;min-height:2.85rem}',
             '.pfc-group>summary{display:list-item;cursor:pointer}.pfc-group>summary:focus-visible{outline:2px solid currentColor;outline-offset:-3px}',
             '.pfc-group small{font-weight:normal;opacity:.75;margin-inline-start:.6rem}.pfc-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:1rem;padding:.5rem 1rem;border-top:1px solid rgba(128,139,159,.19)}',
@@ -342,7 +410,7 @@ return view.extend({
         ].join('\n');
         return E('div', {class: 'cbi-map'}, [E('h2', {}, '平台出站目录'), E('style', {}, style),
             E('div', {class: 'pfc'}, [
-                E('div', {class: 'pfc-tools'}, [query, matches]),
+                E('div', {class: 'pfc-tools'}, [query, scope, collapse, matches]),
                 E('div', {class: 'pfc-actions'}, [changed, reset, save]),
                 feedback, list,
                 E('p', {}, E('a', {href: L.url('admin/services/passwall2/settings')}, 'PassWall2 基本设置'))

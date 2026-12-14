@@ -1,6 +1,6 @@
 #!/bin/sh
 # Independent MT3600BE integration. No hooks, bind mounts, overlays or patches
-# in the PassWall2 package. Only authenticated older edits can be RESTORED.
+# in the PassWall2 package. Unknown vendor builds must be reviewed separately.
 set -eu
 umask 077
 src=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
@@ -53,25 +53,10 @@ skip(){
 regular "$cfg" && regular "$gen" && regular "$dns" || skip '未找到受支持的 PassWall2 文件。'
 app=$(uci -q get 'passwall2.@global_app[0].sing_box_file' || :)
 case "$app" in ''|/usr/bin/sing-box|"$v/launch.sh") ;; *) skip '保留自定义 sing-box 路径。';;esac
-gen_before=$(sha "$gen")
-dns_before=$(sha "$dns")
-old=0
 case "$action" in remove|detach) [ -f "$root/files" ] || exit 0 ;;
 *)
-    case "$gen_before" in
-        "$stock") ;;
-        3530f075cc5307dc5e0dc26e403fcac2edb8f726eaf2c107dd60856a4a7740b4|ef4ad2ff9655711a32fcf4447645a70ed474e3b2d512ac205980824e43584803|098e52abfeadbeb0dbeeac6679ea36980e609a548cfb32da7c89f10866bb0191)
-            match /etc/mt3600be-pw2-dns/upstream.lua "$stock" || fail 'Missing verified upstream copy'
-            old=1 ;;
-        *) skip '生成器版本变化，需重新核验。' ;;
-    esac
-    case "$dns_before" in
-        "$helper") ;;
-        ded4df70de415f450298b18a07165c61b5812461ae58e4479e603c3c47a160ed)
-            match "$v/original/helper_dnsmasq.lua" "$helper" || fail 'Missing verified dnsmasq copy'
-            old=1 ;;
-        *) skip 'DNS 助手版本变化，需重新核验。' ;;
-    esac
+    match "$gen" "$stock" || skip '生成器版本变化，保留原文件，需重新核验。'
+    match "$dns" "$helper" || skip 'DNS 助手版本变化，保留原文件，需重新核验。'
     match /usr/share/passwall2/app.sh 39d439a69ef46f84b38cf881584c668adb90fca467cbae0700f5f539a0b27a8d &&
         match /usr/share/passwall2/utils.sh e5b80f77413ec0bba513998b1ba28bba318b4657dfadc732143ecdd5a73912d2 || skip '启动流程版本变化，需重新核验。'
     case "$(/usr/bin/sing-box version | head -1)" in 'sing-box version 1.14.7'|'sing-box version 1.14.9') ;;
@@ -138,6 +123,10 @@ running(){
 }
 plan(){
     local source=$1 dst=$2 mode=$3 initial=- target=-
+    case "$dst" in
+        /usr/share/passwall2/*|/usr/lib/lua/luci/passwall2/*|/etc/init.d/passwall2|/usr/bin/sing-box|/usr/bin/xray|/usr/bin/geoview)
+            fail 'Refusing to write to an upstream component' ;;
+    esac
     [ ! -L "$dst" ] || fail "Unsafe path $dst"
     if [ -e "$dst" ];then regular "$dst" || fail "Unexpected type $dst";initial=$(sha "$dst");fi
     if [ "$source" != - ];then regular "$source" || fail "Missing input $source";target=$(sha "$source");fi
@@ -230,36 +219,50 @@ LUA
         plan "$work/legacy" "$root/legacy-releases" 600
     fi
     plan "$work/files" "$root/files" 600
-    # v1.4.2 and the original V2 pilot touched two vendor files. A migration
-    # can only put back the two exact package files, never generate replacements.
-    if [ "$gen_before" != "$stock" ];then plan /etc/mt3600be-pw2-dns/upstream.lua "$gen" 644;fi
-    if [ "$dns_before" != "$helper" ];then plan "$v/original/helper_dnsmasq.lua" "$dns" 644;fi
-    if [ "$old" = 1 ];then
-        for name in mt3600be_dns.lua mt3600be_default_cache.lua;do
-            dst=/usr/share/passwall2/$name
-            if [ -f "$dst" ];then
-                case "$name" in mt3600be_dns.lua) input=mt3600be_dns.lua;; *) input=default-cache.lua;;esac
-                cmp -s "$src/dns/$input" "$dst" || fail 'Unknown old helper'
-                plan - "$dst" 644
-            fi
-        done
+fi
+geo=$(uci -q get 'passwall2.@global_rules[0].v2ray_location_asset' || :)
+next_geo=$geo
+if [ -L "$store/current" ] && [ -s "$store/current/release" ] && ! grep -q ' geosite.dat$' "$store/current/release";then
+    case "$geo" in "$store/current/"|"$store/xray/current/") ;; *) fail 'Unknown Geo data directory. No changes made.';;esac
+    next_geo="$store/current/"
+    if [ "$action" = detach ] || [ "$action" = remove ];then
+        # A detached stock generator needs a complete, matching DAT pair.
+        # Preparation is explicit and uses the same immutable release.
+        key=$(sha "$store/current/release")
+        slot=$(cat "$store/current/v2-slot")
+        case "$slot" in a|b) ;;*)fail 'Unknown native slot';;esac
+        next_geo="$store/xray/current/"
+        test ! -L "$store/xray" && test ! -L "$store/xray/$key" &&
+            test "$(readlink "$store/xray/current")" = "$key" ||
+            fail "请先运行 $bin/update-release.sh prepare-xray 准备同版 DAT，原配置已保留。"
+        sh "$pkg/v2/pack.sh" list "$store/current/release" "$store/current/v2-$slot" >/dev/null
+        lua "$pkg/v2/bundle.lua" xray "$store/current/v2-$slot/manifest-v2.json" "$store/current/release" >"$work/dat-pair"
+        while read -r digest bytes name;do
+            match "$next_geo$name" "$digest" || fail 'Xray assets changed. No changes made.'
+        done <"$work/dat-pair"
     fi
 fi
-if [ "${app:-default}" != "$newapp" ];then
+if [ "${app:-default}" != "$newapp" ] || [ "$geo" != "$next_geo" ];then
     mkdir "$work/conf" "$work/delta"
     cp -p "$cfg" "$work/conf/passwall2"
     # -P tells this UCI CLI not to commit. With -t, save only to the
     # private tree and confirm that a new cursor sees the same physical file.
     staged(){ uci -q -c "$work/conf" -t "$work/delta" "$@"; }
-    if [ "$newapp" = default ];then staged delete 'passwall2.@global_app[0].sing_box_file'
-    else staged set "passwall2.@global_app[0].sing_box_file=$newapp";fi
+    if [ "${app:-default}" != "$newapp" ];then
+        if [ "$newapp" = default ];then staged delete 'passwall2.@global_app[0].sing_box_file'
+        else staged set "passwall2.@global_app[0].sing_box_file=$newapp";fi
+    fi
+    if [ "$geo" != "$next_geo" ];then
+        staged set "passwall2.@global_rules[0].v2ray_location_asset=$next_geo"
+    fi
     staged commit passwall2
     [ ! -s "$work/delta/passwall2" ] || fail 'UCI staging did not commit the file'
     test "$(uci -q -c "$work/conf" get 'passwall2.@global_app[0].sing_box_file' || echo default)" = "$newapp"
     test "$(staged get 'passwall2.@global_app[0].sing_box_file' || echo default)" = "$newapp"
     # Compare all UCI entries, including subscriptions, order, secrets and egress selections.
-    uci -q show passwall2 | grep -v '^passwall2\.[^.]*\.sing_box_file=' >"$work/a"
-    staged show passwall2 | grep -v '^passwall2\.[^.]*\.sing_box_file=' >"$work/b"
+    test "$(staged get 'passwall2.@global_rules[0].v2ray_location_asset' || :)" = "$next_geo"
+    uci -q show passwall2 | grep -Ev '^passwall2\.[^.]*\.(sing_box_file|v2ray_location_asset)=' >"$work/a"
+    staged show passwall2 | grep -Ev '^passwall2\.[^.]*\.(sing_box_file|v2ray_location_asset)=' >"$work/b"
     cmp -s "$work/a" "$work/b" || fail 'Unrelated UCI change'
     plan "$work/conf/passwall2" "$cfg" 600
 fi
@@ -279,7 +282,7 @@ if [ "$action" = stage ] && [ "$app" = "$v/launch.sh" ] && [ -x "$v/state.sh" ] 
     views_only=1
 fi
 if [ "$views_only" = 0 ] && [ -s /tmp/etc/passwall2/acl/acl_default.json ] && [ "$(uci -q get 'passwall2.@global[0].enabled' || :)" = 1 ];then
-    if [ -s "$store/current/v2-slot" ] || [ "$old" = 1 ];then restart=1;fi
+    if [ -s "$store/current/v2-slot" ];then restart=1;fi
 fi
 if [ "$restart" = 1 ];then
     sh "$pkg/v2/gate.sh" check

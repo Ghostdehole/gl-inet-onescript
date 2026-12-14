@@ -28,12 +28,12 @@ with tempfile.TemporaryDirectory() as temp:
     write('fs/tool/v2/transaction.sh','''rrdir="$scriptdir/v2"
 rr_guard=0
 rr_dirty=0
-rr_preflight(){ :; }
+rr_preflight(){ rr_cache=; rr_source=; }
 rr_stage(){ :; }
 rr_switch(){ :; }
 rr_unswitch(){ :; }
 ''')
-    for tool in ('gate','prune'):
+    for tool in ('gate','prune','state'):
         write('fs/tool/v2/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
     base='fs/usr/share/routing-rules'
     cfg='fs/etc/config/passwall2'
@@ -44,7 +44,7 @@ rr_unswitch(){ :; }
     write('fs/tmp/sysinfo/board_name','glinet,gl-mt3600be')
     write(cfg,'private original configuration')
     def release(tag):
-        contents={k:tag+'/'+k for k in ['geosite.dat','geoip.dat','policy.json','catalog.json','cn-supplement.srs','education-direct.srs']}
+        contents={k:tag+'/'+k for k in ['policy.json','catalog.json','cn-supplement.srs','education-direct.srs','ads.srs'] + (['geoip.dat','geosite.dat'] if tag=='good' else [])}
         manifest=tag+'\n'+''.join(f'{hashlib.sha256(v.encode()).hexdigest()} {len(v)} {k}\n' for k,v in contents.items())
         pointer='releases/'+hashlib.sha256(manifest.encode()).hexdigest()
         for k,v in dict(contents,release=manifest).items(): write(f'{base}/{pointer}/{k}',v)
@@ -60,27 +60,19 @@ case "$2" in
   sync) test -s "$5/policy.json";;
   swap) mv -Tf "$3" "$4";;
   references) echo geosite-cn;;
-  cache-list) echo geosite-cn.srs;;
   semantic) cat "$3/passwall2";;
   test) test "$(cat "$3")" = ready;;
   *) exit 2;;
 esac
 ''')
     write('bin/uci','''#!/bin/sh
-case "$*" in *v2ray_location_asset) printf '%s/fs/usr/share/routing-rules/current/\n' "$FIX";; esac
+case "$*" in *sing_box_file) echo "$FIX/fs/tool/v2/launch.sh";; *v2ray_location_asset) printf '%s/fs/usr/share/routing-rules/current/\n' "$FIX";; esac
 ''')
     write('bin/ucode','''#!/bin/sh
 case "$2" in *'rows=[]'*) cut -d/ -f1 "$3/policy.json" | tr -d '\\n';; esac
 ''')
-    write('bin/geoview','''#!/bin/sh
-if echo "$*" | grep -q -- '-action convert'; then
-    while [ "$1" != -output ]; do shift; done
-    printf SRS-test > "$2"
-else
-    printf '%s\n' cn us private telegram google github youtube steam chaoxing 'geolocation-!cn'
-    awk 'BEGIN { for(i=1;i<=1200;i++) print "x"i }'
-fi
-''')
+    write('bin/geoview','#!/bin/sh\ntouch "$FIX/unexpected-conversion";exit 41\n')
+    write('fs/tool/v2/launch.sh','#!/bin/sh\nexec sing-box "$@"\n').chmod(0o755)
     write('bin/sing-box','''#!/bin/sh
 if [ "$1" = check ]; then test "$(cat "$3")" = ready; else echo '{"rules":[{}]}' > "$4"; fi
 ''')
@@ -118,7 +110,7 @@ printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
     invoke('rollback')
     assert run(f'head -n1 {base}/current/release').strip()=='good'
     assert (root/'start-tags').read_text().splitlines()==['good']
-    assert (root/cache/'geosite-cn.srs').read_bytes().startswith(b'SRS') and (root/base/'paused').is_file()
+    assert not (root/'unexpected-conversion').exists() and (root/base/'paused').is_file()
     assert not (root/'netlog').exists() and (root/cfg).read_bytes()==expected_cfg
     assert not (root/base/expired).exists() and (root/base/modified/'geo').is_file()
     # Preserve the previous pointer even if the current symlink has disappeared.
@@ -139,10 +131,10 @@ printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
     (root/'fail-all').unlink()
     # A single schedule pass repairs missing derivative files for the same version.
     write('online','bad');write(active,'ready');(root/base/'paused').unlink(missing_ok=True)
-    run(f'rm {base}/current/catalog-v1.json {ui} {cache}/geosite-cn.srs')
+    run(f'rm {base}/current/catalog-v1.json {ui}')
     assert 'needs derived' in invoke('check',ok=False)
     invoke('update')
-    assert run(f'cat {ui}')=='bad' and (root/cache/'geosite-cn.srs').read_bytes().startswith(b'SRS')
+    assert run(f'cat {ui}')=='bad' and not (root/'unexpected-conversion').exists()
     assert run(f'readlink {base}/previous').strip()==a
     assert 'Already current' in invoke('update') and (root/cfg).read_bytes()==expected_cfg
     print('PASS offline preview/activation without runtime, missing current pointer, checked recovery failure, same-version repair and retry')

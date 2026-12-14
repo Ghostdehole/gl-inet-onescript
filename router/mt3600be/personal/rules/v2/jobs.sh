@@ -11,7 +11,7 @@ queue)
     case "$op" in apply|check|install|update|rollback|resume) ;;*)exit 2;;esac
     case "$rev" in *[!0-9a-f]*)exit 2;;esac
     test "${#rev}" = 24
-    case "$bits" in [01][01][01][01][01][01][01]) ;;*)exit 2;;esac
+    case "$bits" in [01][01][01][01][01][01][01][01]) ;;*)exit 2;;esac
     case "$mode" in redirect|tproxy) ;;*)exit 2;;esac
     exec 9>"$dir/submit.lock";flock -n 9 || { echo busy;exit; }
     [ "$rev" = "$("$home/state.sh" rev)" ] || { echo stale;exit; }

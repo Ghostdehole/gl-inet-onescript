@@ -48,6 +48,7 @@ esac
     write('bin/lua', '''#!/bin/sh
 case "$1 $2" in
     *portable.lua*) echo ok;;
+    *"bundle.lua manifest") test "$4" = "$FIX/work/full-receipt";;
     *"options.lua encode") echo "$3";;
     *"options.lua bits") cat "$FIX/fs/etc/mt3600be-routing/options.json";;
     *"bridge.lua preview") echo v2;;
@@ -94,7 +95,7 @@ test ! -e "$newdir/v2-slot"
     write('fs/tmp/sysinfo/board_name', 'glinet,gl-mt3600be\n')
     write('fs/etc/version.build', '1204\n')
     write(guard + '/native.json', 'synthetic\n')
-    write(opts,'0011010\n')
+    write(opts,'00110100\n')
     original = b"config global_forwarding\n\toption tcp_proxy_way 'tproxy'\nconfig nodes 'SavedChoice'\n"
     write(cfg,original.decode())
     write(home+'control.sh',localize('control.sh'))
@@ -131,7 +132,7 @@ fi
 ''')
     run(f'sha256sum {pwd}/{guard}/native.json > {guard}/prepared')
     ctl = 'bash '+home+'control.sh '
-    cmd = ctl+'apply 1011010 redirect 0123456789abcdef01234567'
+    cmd = ctl+'apply 10110100 redirect 0123456789abcdef01234567'
     assert 'stale' in run(cmd + '0',False)
     for failure in ['pending','modified','invalid']:
         write(failure,'blocked')
@@ -142,20 +143,20 @@ fi
         write(failure,'fail')
         assert 'restored' in run(cmd,False)
         assert (root/cfg).read_bytes() == original
-        assert (root/opts).read_bytes() == b'0011010\n'
+        assert (root/opts).read_bytes() == b'00110100\n'
         assert (root/'gated').read_text().endswith('on\noff\n')
     assert 'verified' in run(cmd)
-    assert (root/opts).read_bytes() == b'1011010\n'
+    assert (root/opts).read_bytes() == b'10110100\n'
     assert (root/cfg).read_bytes() == original.replace(b'tproxy', b'redirect')
-    assert 'verified' in run(ctl+'apply 0011010 tproxy 0123456789abcdef01234567')
+    assert 'verified' in run(ctl+'apply 00110100 tproxy 0123456789abcdef01234567')
     assert (root/cfg).read_bytes() == original
     # An interrupted job must be recoverable even after its client disconnected.
     crash = guard+'/apply.abcdefgh'
     write(crash+'/pending','1')
-    write(crash+'/before.json','0011010\n')
-    write(crash+'/after.json','1011010\n')
-    write(opts,'1011010\n')
+    write(crash+'/before.json','00110100\n')
+    write(crash+'/after.json','10110100\n')
+    write(opts,'10110100\n')
     assert 'restored' in run(ctl+'recover "' + pwd+'/'+crash+'"')
     assert not (root/crash).exists()
-    assert (root/opts).read_bytes() == b'0011010\n'
+    assert (root/opts).read_bytes() == b'00110100\n'
     print('PASS offline V1/V2, A/B rollback, stale/pending/integrity, dry-run, startup and health failure, apply and crash recovery')

@@ -24,12 +24,11 @@ with tempfile.TemporaryDirectory() as instance:
     write('fs/usr/libexec/routing-rules/update-release.sh',localize('update-release.sh'))
     write('fs/usr/libexec/routing-rules/check-scheduled.sh',localize('check-scheduled.sh'))
     write('fs/usr/libexec/routing-rules/release-helper.lua','fixture')
-    # These minimal synthetic releases exercise the old seven-file path;
-    # test the paired V2 transaction separately with a real, pinned archive.
+    # Include the DAT digests in metadata, never request the two large files.
     write('fs/usr/libexec/routing-rules/v2/transaction.sh','''rrdir="$scriptdir/v2"
 rr_guard=0
 rr_dirty=0
-rr_preflight(){ :; }
+rr_preflight(){ rr_cache=; rr_source=; }
 rr_stage(){ :; }
 rr_switch(){ :; }
 rr_unswitch(){ :; }
@@ -38,15 +37,20 @@ rr_unswitch(){ :; }
     for tool in ('gate','prune'):
         write('fs/usr/libexec/routing-rules/v2/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
     rules=fs/'usr/share/routing-rules'
-    def manifest(tag, asset):
-        return f'{tag}\n{hashlib.sha256(asset).hexdigest()} {len(asset)} geosite.dat\n'
+    common=['policy.json','cn-supplement.srs','education-direct.srs','ads.srs']
+    def manifest(tag, asset, full=False, size=None):
+        data={k:b'same' for k in common}
+        data['catalog.json']=asset
+        if full: data.update({'geosite.dat':b'large1','geoip.dat':b'large2'})
+        return tag+'\n'+''.join(f'{hashlib.sha256(v).hexdigest()} {size if size and k=="catalog.json" else len(v)} {k}\n' for k,v in data.items())
     prior=b'previous-good'
     meta=manifest('prior',prior).encode()
     current='releases/'+hashlib.sha256(meta).hexdigest()
     stored=rules/current
     stored.mkdir(parents=True)
     (stored/'release').write_bytes(meta)
-    (stored/'geosite.dat').write_bytes(prior)
+    for name in common: (stored/name).write_bytes(b'same')
+    (stored/'catalog.json').write_bytes(prior)
     (stored/'catalog-v1.json').write_bytes(b'["previous"]')
     write('fs/tmp/sysinfo/board_name','glinet,gl-mt3600be\n')
     write('fs/etc/config/passwall2','existing service preferences')
@@ -64,16 +68,16 @@ case "$*" in
 ''')
     write('bin/flock','#!/bin/sh\nexit 0\n')
     write('bin/logger','#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIX/scheduler-log"\n')
-    write('previous-manifest',meta.decode())
-    write('new-manifest',manifest('new',b'newgood'))
+    write('previous-manifest',manifest('prior',prior,True))
+    write('new-manifest',manifest('new',b'newgood',True))
     write('bin/ucode','''#!/bin/sh
 case "$2" in *'rows=[]'*) printf '["previous"]';; *'rows=json'*) exit 0;; *) echo 57575;; esac
 ''')
     write('bin/lua','''#!/bin/sh
 case "$2" in
-  cache-list) exit 0;;
   manifest) case "$(cat "$3")" in prior|new) if [ "$(cat "$3")" = prior ]; then cat "$FIX/previous-manifest"; else cat "$FIX/new-manifest"; fi;; *) exit 9;; esac;;
-  catalog) test "$(cat "$3/geosite.dat")" = newgood && touch "$FIX/validated-new-asset"; exit 17;;
+  references) test ! -f "$FIX/reject-label" || exit 54; echo geosite-cn;;
+  catalog) test "$(cat "$3/catalog.json")" = newgood && touch "$FIX/validated-new-asset"; exit 17;;
   *) exit 18;; esac
 ''')
     write('bin/curl','''#!/bin/sh
@@ -87,7 +91,7 @@ while [ "$1" != -o ]; do
   esac
   shift
 done
-case "$3" in https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest) kind=meta;; https://github.com/Ghostdehole/routing-rules/releases/download/new/geosite.dat) kind=asset;; *) exit 83;; esac
+case "$3" in https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest) kind=meta;; https://github.com/Ghostdehole/routing-rules/releases/download/new/catalog.json) kind=asset;; *) echo unexpected >>"$FIX/network-log"; exit 83;; esac
 echo "$route-$kind" >> "$FIX/network-log"
 echo "$route-$kind $connect $total $speed $stall $size" >> "$FIX/timeout-log"
 case "$MODE:$route:$kind" in
@@ -101,13 +105,17 @@ case "$MODE:$route:$kind" in
     write('fs/etc/init.d/passwall2','#!/bin/sh\necho unexpected-service-reload >> "$FIX/reloads"\n')
     run('chmod +x bin/* fs/etc/init.d/passwall2; test -L fs/usr/share/routing-rules/current')
     def snapshot():
-        command='readlink fs/usr/share/routing-rules/current; sha256sum fs/etc/config/passwall2 fs/tmp/etc/passwall2/acl/acl_default.json fs/tmp/etc/passwall2_tmp/singbox_srss/geosite-cn.srs fs/usr/share/routing-rules/current/geosite.dat fs/www/luci-static/resources/pw2-platform/catalog-v1.json'
+        command='readlink fs/usr/share/routing-rules/current; sha256sum fs/etc/config/passwall2 fs/tmp/etc/passwall2/acl/acl_default.json fs/tmp/etc/passwall2_tmp/singbox_srss/geosite-cn.srs fs/usr/share/routing-rules/current/catalog.json fs/www/luci-static/resources/pw2-platform/catalog-v1.json'
         return run(command).stdout
     before=snapshot()
     write('detached','1')
     run('export PATH="$FIX/bin:$PATH"; sh fs/usr/libexec/routing-rules/check-scheduled.sh')
     assert not (root/'network-log').exists() and 'Deferred' in (root/'scheduler-log').read_text()
     (root/'detached').unlink()
+    write('reject-label','1')
+    run('export PATH="$FIX/bin:$PATH"; sh fs/usr/libexec/routing-rules/check-scheduled.sh','direct-up',False)
+    assert (root/'network-log').read_text().splitlines()==['direct-meta'] and snapshot()==before
+    (root/'reject-label').unlink()
     for mode,good,calls in [
         ('direct-up',True,'direct-meta'),
         ('proxy-only',True,'direct-meta proxy-meta'),
@@ -127,8 +135,7 @@ case "$MODE:$route:$kind" in
     # A large asset that continues at 16 KiB/s gets time to finish. Both routes
     # use the same cap, stall cutoff and metadata budget.
     for size,seconds in [(7,60),(23_280_817,1451),(99_999_999,1800)]:
-        new_sum=hashlib.sha256(b'newgood').hexdigest()
-        write('new-manifest',f'new\n{new_sum} {size} geosite.dat\n')
+        write('new-manifest',manifest('new',b'newgood',True,size))
         write('timeout-log','')
         run('export PATH="$FIX/bin:$PATH"; sh fs/usr/libexec/routing-rules/update-release.sh update','bad-digest',False)
         assert (root/'timeout-log').read_text().splitlines()==[
@@ -138,11 +145,11 @@ case "$MODE:$route:$kind" in
     # manifest. Only a regular, digest-verified file in the named snapshot
     # can replace downloading that particular asset.
     latest=manifest('new',b'newgood')
-    write('new-manifest',latest)
+    write('new-manifest',manifest('new',b'newgood',True))
     cached=rules/'releases'/hashlib.sha256(latest.encode()).hexdigest()
     cached.mkdir()
     (cached/'release').write_text(latest,encoding='utf8',newline='\n')
-    (cached/'geosite.dat').write_bytes(b'newgood')
+    (cached/'catalog.json').write_bytes(b'newgood')
     write('fs/usr/share/routing-rules/paused','')
     def resume(source_ok):
         write('network-log','')
@@ -160,10 +167,10 @@ case "$MODE:$route:$kind" in
     resume(False)
     run(f'rm "{cached.relative_to(root).as_posix()}/release"')
     (cached/'release').write_text(latest,encoding='utf8',newline='\n')
-    (cached/'geosite.dat').write_bytes(b'corrupt')
+    (cached/'catalog.json').write_bytes(b'corrupt')
     resume(False)
-    (cached/'geosite.dat').unlink()
+    (cached/'catalog.json').unlink()
     write('external-asset','newgood')
-    run(f'ln -s "$FIX/external-asset" "{cached.relative_to(root).as_posix()}/geosite.dat"')
+    run(f'ln -s "$FIX/external-asset" "{cached.relative_to(root).as_posix()}/catalog.json"')
     resume(False)
     print('PASS direct/proxy fallback, slow-link budgets, verified stored assets, corrupt/symlink rejection, retry and selection retention')
