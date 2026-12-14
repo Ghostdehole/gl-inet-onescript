@@ -88,7 +88,22 @@ render_template() {
         print(render(call, template, null, scope));
     ' "$1" "${2:-/usr/share/ucode/luci/template/view.ut}"
 }
-target /bin/sh /tmp/personal/hosts-fix/install.sh check
+# The stock squashfs can omit the network/hosts route. Check that a fresh
+# install leaves it alone, then exercise the same Ucode cache path with
+# the shipped module in the isolated test root. Never alter the real menu.
+host_view=$root/www/luci-static/resources/view/network/hosts.js
+host_menu=/usr/share/luci/menu.d/luci-mod-network.json
+host_fixture=false
+if [[ -f $root$host_menu ]] && [[ $(target /usr/bin/jsonfilter -i "$host_menu" -e '@["admin/network/hosts"].action.path' || :) == network/hosts ]]; then
+    target /bin/sh /tmp/personal/hosts-fix/install.sh check
+    cmp "$component/hosts-fix/hosts.js" "$host_view"
+else
+    [[ ! -e $host_view && ! -L $host_view && ! -e $root/usr/libexec/mt3600be-hosts ]]
+    [[ $(render_template network/hosts) != *-glui1-* ]]
+    echo 'No network/hosts menu in this image. Testing cache with a temporary copy of the released module.'
+    install -D -m 0644 "$root/tmp/personal/hosts-fix/hosts.js" "$host_view"
+    host_fixture=true
+fi
 for view in network/interfaces network/hosts status/channel_analysis status/nftables pw2-platform/catalog mt3600be-routing/overview status/overview; do
     page=$(render_template "$view")
     if [[ $view == status/overview ]]; then
@@ -101,6 +116,10 @@ for view in network/interfaces network/hosts status/channel_analysis status/nfta
         printf '%s\n' "$page" > "$LUCI_BROWSER_FIXTURE/rendered/$view.html"
     fi
 done
+if [[ $host_fixture == true ]]; then
+    rm -- "$host_view"
+    [[ $(render_template network/hosts) != *-glui1-* ]]
+fi
 # Render synthetic legacy-table states through the same firmware interpreter.
 # Substitute only the proc path in a test copy; the host kernel is never touched.
 fixture_dir=/tmp/personal-ci/legacy-tables
