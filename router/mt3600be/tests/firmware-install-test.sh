@@ -22,7 +22,14 @@ for arg do
     if [ "$arg" = add ]; then
         printf '%s\n' "$*" >> /tmp/personal-ci/add-calls
         case " $* " in *"/glinjector-3.0.7-r11.apk"*) exec /usr/bin/apk "$@";; esac
-        exec /usr/bin/apk "$@" --no-scripts --no-commit-hooks
+        /usr/bin/apk "$@" --no-scripts --no-commit-hooks || exit $?
+        # Reproduce only the package's first-install config copy. Services and
+        # unrelated script hooks remain disabled in this isolated chroot.
+        case " $* " in
+            *"/luci-app-passwall2-26.12.1-r1.apk"*)
+                test -s /etc/config/passwall2 || cp /usr/share/passwall2/0_default_config /etc/config/passwall2 || exit 1 ;;
+        esac
+        exit 0
     fi
 done
 exec /usr/bin/apk "$@"

@@ -53,6 +53,9 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await page.getByRole('switch',{name:'启动与故障保护'}).click();
             await byName('保存并应用').click();await byName('取消').click();await byName('撤销').click();
             await byName('回退规则').click();await byName('取消').click();
+            await page.evaluate(()=>window.mount({active:false,attached:false,intact:false}));
+            assert.ok(await quic.isDisabled());
+            await page.getByText(/已暂停写入/).waitFor({timeout:3000});
             await page.evaluate(()=>window.mount({pending:true}));
             assert.ok(await quic.isDisabled());
             await page.evaluate(()=>window.mount({active:false,installed:null,previous:null,v2:false}));

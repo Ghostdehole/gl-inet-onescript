@@ -34,6 +34,7 @@ rr_stage(){ :; }
 rr_switch(){ :; }
 rr_unswitch(){ :; }
 ''')
+    write('fs/usr/libexec/routing-rules/v2/state.sh','#!/bin/sh\ntest "$1" = integrity && test ! -e "$FIX/detached"\n').chmod(0o755)
     for tool in ('gate','prune'):
         write('fs/usr/libexec/routing-rules/v2/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
     rules=fs/'usr/share/routing-rules'
@@ -57,6 +58,8 @@ rr_unswitch(){ :; }
     write('bin/uci','''#!/bin/sh
 case "$*" in
   *v2ray_location_asset) printf '%s\\n' "$FIX/fs/usr/share/routing-rules/current";;
+  *global_app*sing_box_file) echo "$FIX/fs/usr/libexec/routing-rules/v2/launch.sh";;
+  *active.type) echo sing-box;;
   *global*enabled) echo 1;; *global*node) echo active;; *active.protocol) echo _shunt;; *active.shunt_group) echo CN;; esac
 ''')
     write('bin/flock','#!/bin/sh\nexit 0\n')
@@ -101,6 +104,10 @@ case "$MODE:$route:$kind" in
         command='readlink fs/usr/share/routing-rules/current; sha256sum fs/etc/config/passwall2 fs/tmp/etc/passwall2/acl/acl_default.json fs/tmp/etc/passwall2_tmp/singbox_srss/geosite-cn.srs fs/usr/share/routing-rules/current/geosite.dat fs/www/luci-static/resources/pw2-platform/catalog-v1.json'
         return run(command).stdout
     before=snapshot()
+    write('detached','1')
+    run('export PATH="$FIX/bin:$PATH"; sh fs/usr/libexec/routing-rules/check-scheduled.sh')
+    assert not (root/'network-log').exists() and 'Deferred' in (root/'scheduler-log').read_text()
+    (root/'detached').unlink()
     for mode,good,calls in [
         ('direct-up',True,'direct-meta'),
         ('proxy-only',True,'direct-meta proxy-meta'),
