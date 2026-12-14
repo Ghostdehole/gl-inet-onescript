@@ -206,6 +206,13 @@ target /bin/sh -c '
     # A view-only upgrade must leave the active services and saved options alone.
     page=/tmp/personal/personal/rules/v2/overview.js
     cfg_before=$(sha256sum /etc/config/passwall2 /etc/mt3600be-routing/options.json)
+    # A no-op or partial upgrade must repair older cache templates as well.
+    /bin/sh /tmp/personal/view-cache-fix/install.sh uninstall
+    /bin/sh /tmp/personal/personal/rule-tools.sh check
+    test ! -e /usr/libexec/mt3600be-view-cache
+    /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "无需重载"
+    /bin/sh /tmp/personal/view-cache-fix/install.sh check
+    test "$cfg_before" = "$(sha256sum /etc/config/passwall2 /etc/mt3600be-routing/options.json)"
     cp "$page" /tmp/personal-ci/overview.js
     echo "// test view update" >> "$page"
     /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "未重载 PassWall2"

@@ -29,7 +29,7 @@ sudo python3 router/mt3600be/build/glinjector-upstream/verify.py
 2. 校验器提取 APK 的 16 个文件，逐个核对内容、路径、权限及归属。作者原有 14 个文件中，10 个在原位置保持字节一致，包括登录脚本 `/etc/glinjector/core.js`。另四处改动是上传 RPC、允许写入的临时路径、RPC 参数校验和个性化页面的上传传输。新增的两个内部模块分别包含作者的设置读写函数和独立图片处理实现。
 3. 安装、升级、卸载前的原作者钩子分别映射为 APK 的 `post-install`、`post-upgrade` 和 `pre-deinstall`。构建阶段核对钩子内容，安装器在实际升级前核验原页面与恢复资料。机型回归见[原厂固件工作流](../../../.github/workflows/mt3600be.yml)。
 
-r9 的旧实现和当时的构建步骤保存在 [v1.4.1 历史标签](https://github.com/Ghostdehole/gl-inet-onescript/tree/mt3600be-op25-v1.4.1/router/mt3600be/build)。v1.6.0 发行归档中的三个 Argon 包采用作者发布的 APK，和 r11 一起列入 `assets/SHA256SUMS`。
+r9 的旧实现和当时的构建步骤保存在 [v1.4.1 历史标签](https://github.com/Ghostdehole/gl-inet-onescript/tree/mt3600be-op25-v1.4.1/router/mt3600be/build)。v1.6.1 发行归档中的三个 Argon 包采用作者发布的 APK，和 r11 一起列入 `assets/SHA256SUMS`。
 
 这些 APK 通过发布对象的固定 SHA-256 校验。本仓库构建的 GlInjector 使用未签名 APK，发布时不生成或分发长期私钥。使用仓库发布版本时，要从可信版本取得校验清单，再核对 APK。
 

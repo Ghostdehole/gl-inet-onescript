@@ -3,11 +3,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {gunzipSync} = require('node:zlib');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { wrap, emptyRpc } = require('./luci-page.cjs');
 
 const www = path.resolve(process.argv[2]);
 const native = '/cgi-bin/luci';
 const protectedPath = native + '/admin/network/hosts';
 const correct = 'Fixture:/ 中+&=';
+// Use the entries read back from the installed menu, not a direct LuCI
+// address. The separate Chromium cache test leaves HTTP caching enabled.
+const fixture = process.argv[3] && path.resolve(process.argv[3]);
+const menus = new Map();
+if (fixture) {
+    for (const name of ['pw2-platform-catalog', 'mt3600be-routing']) {
+        const spec = JSON.parse(fs.readFileSync(path.join(fixture, name + '.json'), 'utf8'));
+        for (const [route, item] of Object.entries(spec)) {
+            assert.match(route, /^admin\/services\/[a-z0-9_]+$/);
+            assert.equal(item.action.type, 'view');
+            assert.match(item.action.path, /^[a-z0-9-]+\/[a-z]+$/);
+            const file = path.join(fixture, 'rendered', item.action.path + '.html');
+            const resource = '/luci-static/resources/view/' + item.action.path + '.js';
+            menus.set(native + '/' + route, {title:item.title, resource, page:wrap(fs.readFileSync(file, 'utf8'))});
+        }
+    }
+    assert.deepEqual([...menus.values()].map(row => row.title), ['平台出站目录', '分流增强']);
+}
 // Read the homepage and the generated runtime from a clean ARM64 all installation.
 const home = fs.readFileSync(path.join(www, 'gl_home.html'), 'utf8');
 const tags = [...home.matchAll(/<script src="(\/js\/glinjector-\d+\.js)"><\/script>/g)];
@@ -15,9 +34,9 @@ assert.equal(tags.length, 1, 'The installed homepage must load exactly one GlInj
 assert.ok(fs.statSync(path.join(www, tags[0][1])).isFile());
 const login = '<form><input name="luci_username"><input type="password" name="luci_password"></form>';
 
-function serveStatic(route, resource) {
-    const file = path.resolve(www, '.' + resource);
-    if (!file.startsWith(www + path.sep)) return route.abort();
+function serveStatic(route, resource, root = www) {
+    const file = path.resolve(root, '.' + resource);
+    if (!file.startsWith(root + path.sep)) return route.abort();
     const compressed = !fs.existsSync(file);
     const source = compressed ? file + '.gz' : file;
     if (!fs.existsSync(source) || !fs.statSync(source).isFile()) return route.fulfill({status: 404, body: ''});
@@ -66,8 +85,16 @@ async function check(browser, scheme, mode) {
             if (typed !== correct) return html(403, login);
             return html(200, '<p>Authenticated</p>', {'set-cookie': cookie + '=fixture; Path=/cgi-bin/luci; SameSite=Strict; HttpOnly' + (scheme === 'https' ? '; Secure' : '')});
         }
-        if (u.pathname.startsWith(native)) return await hasSession(req)
-            ? html(200, '<a href="/cgi-bin/luci/admin/network/hosts">Network</a>') : html(403, login);
+        if (fixture && u.pathname.startsWith('/luci-static/'))
+            return serveStatic(route, decodeURIComponent(u.pathname), path.join(fixture, 'www'));
+        if (fixture && req.method() === 'POST' && u.pathname.startsWith('/ubus'))
+            return route.fulfill({json:emptyRpc(req.postDataJSON())});
+        if (u.pathname.startsWith(native)) {
+            if (!await hasSession(req)) return html(403, login);
+            if (menus.has(u.pathname)) return html(200, menus.get(u.pathname).page);
+            return html(200, '<a href="/cgi-bin/luci/admin/network/hosts">Network</a>' +
+                [...menus].map(([url,item]) => `<a href="${url}">${item.title}</a>`).join(''));
+        }
         return serveStatic(route, decodeURIComponent(u.pathname));
     });
     try {
@@ -93,6 +120,23 @@ async function check(browser, scheme, mode) {
         } else await luci.click();
         assert.equal((await auth).status(), mode === 'invalid' ? 403 : 200);
         if (mode === 'valid') await page.waitForURL(origin + native + '/');
+        if (mode === 'valid' && fixture) {
+            for (const [url, item] of menus) {
+                const loaded = page.waitForResponse(r => new URL(r.url()).pathname === item.resource, {timeout:10000});
+                await page.getByRole('link', {name:item.title, exact:true}).click();
+                const response = await loaded;
+                assert.equal(page.url(), origin + url);
+                const target = new URL(response.url());
+                assert.equal(target.origin, origin);
+                assert.match(target.searchParams.get('v'), /^stock-glui1-[0-9-]+$/);
+                assert.equal(response.status(), 200);
+                const src = item.title === '分流增强' ? 'v2/overview.js' : 'platform-catalog.js';
+                const expected = fs.readFileSync(path.join(__dirname, '../personal/rules', src), 'utf8').replaceAll('\r\n', '\n');
+                assert.equal((await response.text()) === expected, true, 'wrong served script for ' + item.title);
+                await page.goto(origin + native + '/');
+            }
+            console.log('PASS GlInjector LuCI button, installed menu and versioned service files on the login origin', scheme);
+        }
         if (mode === 'invalid') {
             await page.locator('input[type=password]:visible').first().waitFor();
             assert.equal(new URL(page.url()).hash, '#/login');

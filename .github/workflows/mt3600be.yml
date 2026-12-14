@@ -2,7 +2,7 @@ name: MT3600BE compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [master, 'verify/mt3600be-v160']
+    branches: [master, 'verify/mt3600be-*']
     tags: ['mt3600be-op25-v*']
     paths: ['router/mt3600be/**', 'main.sh', '.github/workflows/mt3600be.yml']
 permissions:
@@ -102,14 +102,14 @@ jobs:
           echo "474edfbc87d3469e6b0ae35e24319fee59bdf1bd187a9c11e571b54379132a54  $previous/assets/glinjector-3.0.7-r9.apk" | sha256sum --check
           echo "4d7054cf19e24880217de584b19a9cbc2c75b7d874e3c4863c487c948ad7681d  $previous/assets/glinjector-3.0.7-r10.apk" | sha256sum --check
           sudo env GITHUB_ACTIONS=true DNS_HISTORY="$GITHUB_WORKSPACE/.ci-v142/router/mt3600be/personal/dns/hooks.awk" GLINJECTOR_HISTORY="$previous" LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
-      - name: Verify interfaces, WAN saving, channels, cached LuCI modules and QuickStart navigation in Chromium
+      - name: Verify GlInjector login, same-origin service views, warm caches, QuickStart and WAN in Chromium
         run: |
           node router/mt3600be/tests/hosts-view.cjs "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/validation.js"
           npm install --prefix "$RUNNER_TEMP/luci-browser" --no-audit --no-fund --ignore-scripts playwright@1.62.1
           "$RUNNER_TEMP/luci-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/routing-browser.cjs "$RUNNER_TEMP/luci-ui-fixture/argon-css"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/upstream-login-browser.cjs \
-            "$RUNNER_TEMP/luci-ui-fixture/gl-www"
+            "$RUNNER_TEMP/luci-ui-fixture/gl-www" "$RUNNER_TEMP/luci-ui-fixture"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/interfaces-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \
@@ -125,6 +125,8 @@ jobs:
             node router/mt3600be/tests/platform-rows.cjs
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/view-cache-fix/browser-test.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www"
+          NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/view-cache-fix/browser-test.cjs \
+            "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/rendered"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/quickstart-sidebar.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" \
             "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/menu-argon.js" \
@@ -160,7 +162,7 @@ jobs:
           [[ "$(cat SHA256SUMS)" == "$(sha256sum "$file")" ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --verify-tag --draft --title "GL-MT3600BE · OpenWrt 25 · ${tag#mt3600be-op25-v}" \
-            --notes 'LuCI 平台目录按平台和用途折叠，节点可逐项配置。分流增强支持云端预编译 SRS、独立的 Xray DAT 预备和可选 PRO + TIF Mini + 秋风。已安装 PassWall2 时可仅升级外围工具。安装说明和回退方法见随包 README。' \
+            --notes '修复从 GlInjector 登录 LuCI 后仍显示旧版平台出站目录和分流增强的问题。已装 v1.6.0 的设备可单独执行 sh install.sh view-cache-fix，重新进入页面即可，无需清浏览器缓存或重启代理。完整安装和 routing-enhance 同步包含修复。原版登录、代理核心与规则接口保持不变。' \
             "$file" SHA256SUMS
           gh api "repos/$GH_REPO/releases?per_page=50" > "$RUNNER_TEMP/receipt.json"
           python3 - "$RUNNER_TEMP/receipt.json" "$file" <<'PY'

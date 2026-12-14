@@ -161,6 +161,10 @@ apk info -e glinjector=3.0.7-r11 || apk --no-network --repositories-file /dev/nu
     for patch in view_patches:
         calls = root / (patch + "-calls")
         assert calls.read_text().splitlines()[-1] == "install"
+        cache_calls = root / "view-cache-fix-calls"
+        previous = cache_calls.read_text().splitlines()
+        assert " add " not in run([patch])
+        assert cache_calls.read_text().splitlines() == previous + ["install"], patch
         assert " add " not in run(["uninstall-" + patch])
         assert calls.read_text().splitlines()[-1] == "uninstall"
     assert "--repository https://istore.istoreos.com/repo-apk/all/nas_luci/packages.adb" in seq

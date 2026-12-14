@@ -266,6 +266,14 @@ if [ "${app:-default}" != "$newapp" ] || [ "$geo" != "$next_geo" ];then
     cmp -s "$work/a" "$work/b" || fail 'Unrelated UCI change'
     plan "$work/conf/passwall2" "$cfg" 600
 fi
+# Even if the JS files are up to date, older installations can serve them
+# with LuCI's unchanged APK version. Repair the shared view template first.
+# The template has its own checksum, lock, original and standalone uninstaller.
+case "$action" in
+    stage|if-supported)
+        sh "$src/../view-cache-fix/install.sh" install 7>&- 8>&- ||
+            skip 'LuCI 页面版本补丁未通过核验，已保留分流配置。' ;;
+esac
 if [ ! -s "$work/plan" ];then echo '分流增强已是当前版本，无需重载。';exit 0;fi
 if [ "$action" = check ];then echo "Verified $(wc -l <"$work/plan") planned file changes. No activation.";exit 0;fi
 # A change confined to the two existing JS views and their checksums cannot

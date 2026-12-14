@@ -88,9 +88,18 @@ render_template() {
         print(render(call, template, null, scope));
     ' "$1" "${2:-/usr/share/ucode/luci/template/view.ut}"
 }
-for view in network/interfaces status/channel_analysis status/nftables; do
+target /bin/sh /tmp/personal/hosts-fix/install.sh check
+for view in network/interfaces network/hosts status/channel_analysis status/nftables pw2-platform/catalog mt3600be-routing/overview status/overview; do
     page=$(render_template "$view")
-    [[ $page == *-glui1-* ]]
+    if [[ $view == status/overview ]]; then
+        [[ $page != *-glui1-* ]]
+    else
+        [[ $page == *-glui1-* ]] || { echo "Missing per-view key for $view" >&2; exit 1; }
+    fi
+    if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
+        mkdir -p "$LUCI_BROWSER_FIXTURE/rendered/${view%/*}"
+        printf '%s\n' "$page" > "$LUCI_BROWSER_FIXTURE/rendered/$view.html"
+    fi
 done
 # Render synthetic legacy-table states through the same firmware interpreter.
 # Substitute only the proc path in a test copy; the host kernel is never touched.
@@ -111,6 +120,9 @@ target /bin/sh "$cache_control" uninstall
 if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
     fixture=$LUCI_BROWSER_FIXTURE
     mkdir -p -m 0755 "$fixture"
+    for name in pw2-platform-catalog mt3600be-routing; do
+        install -m 0644 "$root/usr/share/luci/menu.d/$name.json" "$fixture/$name.json"
+    done
     mkdir -p "$fixture/www/luci-static/bootstrap"
     target /bin/sh /tmp/personal/interfaces-fix/install.sh uninstall
     target /bin/sh /tmp/personal/channel-fix/install.sh uninstall

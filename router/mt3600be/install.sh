@@ -72,7 +72,7 @@ status() {
     for pkg in luci-theme-argon luci-app-store luci-app-quickstart quickstart glinjector luci-app-passwall2 luci-i18n-passwall2-zh-cn sing-box; do
         if apk info -e "$pkg" >/dev/null 2>&1; then apk list --installed "$pkg"; else printf '%s 尚未安装\n' "$pkg"; fi
     done
-    for patch in interfaces-fix channel-fix firewall-view-fix view-cache-fix quickstart-menu-fix; do
+    for patch in interfaces-fix channel-fix firewall-view-fix hosts-fix view-cache-fix quickstart-menu-fix; do
         if [ -f "$base/$patch/install.sh" ]; then
             sh "$base/$patch/install.sh" status || :
         fi
@@ -389,10 +389,10 @@ case "$action" in
             install_supported_view quickstart-menu-fix
         fi
         exit 0 ;;
-    interfaces-fix|channel-fix|firewall-view-fix)
+    interfaces-fix|channel-fix|firewall-view-fix|hosts-fix)
         sh "$base/$action/install.sh" install
         exec sh "$base/view-cache-fix/install.sh" install ;;
-    view-cache-fix|quickstart-menu-fix|hosts-fix) exec sh "$base/$action/install.sh" install ;;
+    view-cache-fix|quickstart-menu-fix) exec sh "$base/$action/install.sh" install ;;
     uninstall-*) exec sh "$base/${action#uninstall-}/install.sh" uninstall ;;
 esac
 case "$action" in

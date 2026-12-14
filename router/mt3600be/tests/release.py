@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as directory:
         injectors = [n for n in members if n.endswith(".apk") and "/glinjector-" in n]
         assert injectors == ["mt3600be/assets/glinjector-3.0.7-r11.apk"], injectors
         for name in ("personal/rules/v2/launch.sh", "personal/rules/v2/rpc.lua", "personal/rules/v2/overview.js",
+                     "view-cache-fix/install.sh", "view-cache-fix/view.ut", "hosts-fix/install.sh", "hosts-fix/hosts.js",
+                     "personal/rule-tools.sh", "personal/rules/menu.json", "personal/rules/platform-catalog.js",
                      "personal/rules/v2/menu.json", "personal/rules/v2/acl.json", "personal/previous.sha256",
                      "personal/rules/v2/schedule.sh", "personal/rules/v2/transaction.sh",
                      "personal/rules/v2/xray.sh", "personal/rules/v2/filters.lua", "personal/rules/v2/filters.sh"):
@@ -66,7 +68,7 @@ with tempfile.TemporaryDirectory() as directory:
     test(True, "glinjector")
     test(False, "rollback-glinjector")
     test(False, "gl-login-fix")
-    for patch in ("interfaces-fix", "channel-fix", "firewall-view-fix", "view-cache-fix", "quickstart-menu-fix"):
+    for patch in ("interfaces-fix", "channel-fix", "firewall-view-fix", "hosts-fix", "view-cache-fix", "quickstart-menu-fix"):
         test(True, patch)
         test(True, "uninstall-" + patch)
     test(False,"legacy")

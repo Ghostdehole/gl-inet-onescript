@@ -6,29 +6,50 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { wrap, emptyRpc } = require('../tests/luci-page.cjs');
 
 const root = process.argv[2];
+const rendered = process.argv[3];
 if (!root) throw Error('Usage: node browser-test.cjs <firmware www or extracted luci_ipks directory>');
 const roots = fs.existsSync(path.join(root, 'luci-static')) ? [root] :
     fs.readdirSync(root).map(name => path.join(root, name, 'www'));
-const views = ['network/interfaces', 'status/channel_analysis', 'status/nftables'];
+const views = ['network/interfaces', 'network/hosts', 'status/channel_analysis', 'status/nftables',
+    'pw2-platform/catalog', 'mt3600be-routing/overview'];
 const template = fs.readFileSync(path.join(__dirname, 'view.ut'), 'utf8');
+const covered = new Set([...template.matchAll(/\bview\s*==\s*'([^']+)'/g)].map(m => m[1]));
+assert.deepEqual(covered, new Set(views), 'cache template and upgrade test matrix disagree');
+const personal = path.join(__dirname, '..', 'personal');
+const installer = fs.readFileSync(path.join(personal, 'rule-tools.sh'), 'utf8');
+const assets = new Set([...installer.matchAll(/\$web\/view\/([\w/-]+)\.js/g)].map(m => m[1]));
+const menus = new Set();
+function inspectMenus(dir) {
+    for (const entry of fs.readdirSync(dir, {withFileTypes:true})) {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) inspectMenus(file);
+        else if (entry.name.endsWith('.json')) {
+            for (const spec of Object.values(JSON.parse(fs.readFileSync(file, 'utf8'))))
+                if (spec?.action?.type === 'view') menus.add(spec.action.path);
+        }
+    }
+}
+inspectMenus(path.join(personal, 'rules'));
+assert.ok(menus.size >= 2);
+assert.deepEqual(menus, assets, 'service menus must match installed JS paths');
+for (const view of menus) assert.ok(covered.has(view), 'missing cache key for ' + view);
 const script = template.match(/<script>([\s\S]+?)<\/script>/)[1];
 const installed = new Set();
 let templateInstalled = false;
 const loads = [];
 
 function html(view) {
-    const module = installed.has(view) ? 'patched' : 'stock';
-    const fields = { inode: 1, size: module.length, mtime: 100, ctime: 101 };
+    if (rendered && templateInstalled && (installed.has(view) || view === 'status/overview'))
+        return wrap(fs.readFileSync(path.join(rendered, view + '.html'), 'utf8'));
+    // Same-size replacement, same reproducible mtime and same-second ctime.
+    const fields = { inode: installed.has(view) ? 2 : 1, size: 100, mtime: 0, ctime: 101 };
     const conditional = /{% if \(asset\): %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/;
-    const js = script.replace(conditional, templateInstalled && views.includes(view) ? '$1' : '$2')
+    const js = script.replace(conditional, templateInstalled && covered.has(view) ? '$1' : '$2')
         .replaceAll('{{ view }}', view).replace(/{{ \+asset\.(\w+) }}/g, (_, key) => fields[key]);
-    return `<!doctype html><html><meta charset="utf-8"><body><div id="indicators"></div><div id="maincontent"><div id="view"></div></div>
-<script src="/luci-static/resources/cbi.js"></script><script src="/luci-static/resources/luci.js?v=stock"></script>
-<script>window.L = new LuCI({resource:'/luci-static/resources',media:'/luci-static/bootstrap',documentroot:'/www',
-scriptname:'/cgi-bin/luci',ubuspath:'/ubus',requestpath:['admin','status'],nodespec:{satisfied:true,readonly:false},
-sessionid:'00000000000000000000000000000000',token:'fixture'});</script><script>${js}</script></body></html>`;
+    return wrap(`<div id="view"></div><script>${js}</script>`);
 }
 
 function serve(req, res) {
@@ -42,16 +63,14 @@ function serve(req, res) {
         let body = '';
         req.on('data', piece => { body += piece; });
         req.on('end', () => {
-            const m = JSON.parse(body);
-            const reply = msg => ({jsonrpc:'2.0',id:msg.id,result:msg.method === 'list' ? {} : [0,{}]});
-            finish('application/json','no-store',JSON.stringify(Array.isArray(m) ? m.map(reply) : reply(m)));
+            finish('application/json','no-store',JSON.stringify(emptyRpc(JSON.parse(body))));
         });
         return;
     }
     if (!url.pathname.startsWith('/luci-static/')) { res.writeHead(404); res.end(); return; }
     const name = url.pathname.match(/^\/luci-static\/resources\/view\/(.+)\.js$/)?.[1];
     if (name && [...views, 'status/overview'].includes(name)) {
-        const marker = installed.has(name) ? 'patched' : 'stock';
+        const marker = installed.has(name) ? 'fixed' : 'stock';
         loads.push([name, url.searchParams.get('v'), marker]);
         return finish('application/javascript','private, max-age=3600',
             `'require view'; return view.extend({render(){return E('strong',{id:'marker'},'${marker}');}});`);
@@ -80,17 +99,22 @@ function serve(req, res) {
         for (const view of views) await viewPage(view, 'stock');
         assert.equal(loads.length, views.length, 'old assets must actually come from browser cache');
         templateInstalled = true;
+        // First isolate invalidate-on-replace even when only the inode changes.
+        // Then exercise the real board-rendered script for the installed views.
         for (const view of views) {
-            await viewPage(view, 'patched');
+            await viewPage(view, 'fixed');
             const patchedVersion = loads.at(-1)[1];
             assert.match(patchedVersion, /^stock-glui1-/);
+            const count = loads.length;
+            await viewPage(view, 'fixed');
+            assert.equal(loads.length, count, 'unchanged views should stay cacheable');
             installed.delete(view);
             await viewPage(view, 'stock');
             assert.notEqual(loads.at(-1)[1], patchedVersion);
         }
         await viewPage('status/overview', 'stock');
         assert.equal(loads.at(-1)[1], 'stock');
-        console.log('PASS actual Chromium cache, 3 stale modules recovered, independent removal, other views retain stock version');
+        console.log('PASS actual Chromium cache, %d stale modules recovered, stable reuse, independent removal, stock isolation (%s)', views.length, rendered ? 'firmware template' : 'equal-size fixture');
     } finally {
         if (browser) await browser.close();
         server.closeAllConnections();
