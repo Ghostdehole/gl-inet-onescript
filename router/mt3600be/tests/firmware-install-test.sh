@@ -26,6 +26,7 @@ for arg do
         # Reproduce only the package's first-install config copy. Services and
         # unrelated script hooks remain disabled in this isolated chroot.
         case " $* " in
+            *" --simulate "*|*" -s "*) exit 0 ;;
             *"/luci-app-passwall2-26.12.1-r1.apk"*)
                 test -s /etc/config/passwall2 || cp /usr/share/passwall2/0_default_config /etc/config/passwall2 || exit 1 ;;
         esac
@@ -159,7 +160,7 @@ for action in glinjector glinjector-upstream argon istore quickstart passwall2 a
 [[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]
 target /bin/sh -c 'cat > /tmp/personal-ci/old-hooks.awk' < "${DNS_HISTORY:?missing v1.4.2}"
 target /bin/sh -c '
-    set -eu
+    set -eux
     generator=/usr/lib/lua/luci/passwall2/util_sing-box.lua
     check_package(){
         echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
@@ -205,6 +206,7 @@ target /bin/sh -c '
     mv /tmp/personal-ci/dns-current.lua "$generator"
     /bin/sh /tmp/personal/install.sh uninstall-rule-tools
     check_package
+    set +x
     test ! -e /usr/libexec/rpcd/mt3600be.routing
     test ! -e /www/luci-static/resources/view/mt3600be-routing/overview.js
     test ! -e /www/luci-static/resources/view/pw2-platform/catalog.js
