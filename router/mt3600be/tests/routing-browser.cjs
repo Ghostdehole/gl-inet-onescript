@@ -2,6 +2,8 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const source=fs.readFileSync(path.join(__dirname,'../personal/rules/v2/overview.js'),'utf8');
+const cssDir=process.argv[2];
+const themeCSS=cssDir?['base','admin'].map(k=>fs.readFileSync(path.join(cssDir,k+'.css'),'utf8')).join('\n'):'';
 const options={block_foreign_quic:false,reject_foreign_stun:false,block_encrypted_dns:true,
     firefox_canary:true,extra_ads:false,triple_dns:true,startup_guard:false};
 const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'tproxy',tcp:'tproxy',
@@ -10,10 +12,16 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
 (async()=>{
     const browser=await chromium.launch({headless:true,executablePath:process.env.MT_BROWSER||undefined});
     try{
-        for(const w of [1400,390]){
+        for(const w of (themeCSS?[1400,1024,390,320]:[1400,390])){
             const page=await browser.newPage({viewport:{width:w,height:w>500?1000:844}});
             const errors=[];page.on('pageerror',e=>errors.push(e.message));
-            await page.setContent('<html lang="zh"><meta charset="UTF-8"><style>body{background:#f4f6f9;font-family:system-ui,"Microsoft YaHei";margin:15px}button{font-family:inherit}</style><main></main></html>');
+            await page.route('**/*',route=>route.abort());
+            await page.setContent('<!doctype html><html lang="zh" data-argon-mode="light"><meta charset="UTF-8">'+
+                '<body class="lang_zh-cn logged-in" data-page="admin-services-mt3600be_routing">'+
+                '<div class="main"><div class="main-left"><div class="sidenav-header"><a class="brand">GL MT3600BE</a></div></div>'+
+                '<div class="main-right"><header class="bg-primary"><div class="fill"><div class="container"></div></div></header>'+
+                '<main id="maincontent"><div class="container"><div id="view"></div></div></main></div></div></body></html>');
+            await page.addStyleTag({content:themeCSS||'body{background:#f4f6f9;font-family:system-ui;margin:15px}button{font-family:inherit}'});
             await page.evaluate(({source,state})=>{
                 const rpc={declare:spec=>async(...args)=>{
                     if(spec.method==='status')return structuredClone(state);
@@ -29,8 +37,8 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
                 }};
                 const ui={showModal:(_,nodes)=>{const d=document.createElement('dialog');d.append(...nodes);document.body.append(d);d.showModal();},
                     hideModal:()=>document.querySelector('dialog').remove()};
-                const view=new Function('view','rpc','ui','L',source)({extend:o=>o},rpc,ui,{url:(...paths)=>'/'+paths.join('/')});
-                window.mount=(overrides={})=>document.querySelector('main').replaceChildren(view.render({...structuredClone(state),...overrides}));
+                const view=new Function('view','rpc','ui','L',source)({extend:o=>o},rpc,ui,{url:(...paths)=>'/'+paths.join('/'),hasViewPermission:()=>!window.readOnly});
+                window.mount=(overrides={})=>document.querySelector('#view').replaceChildren(view.render({...structuredClone(state),...overrides}));
                 window.mount();
             },{source,state:JSON.parse(JSON.stringify(state))});
             const byName=name=>page.getByRole('button',{name,exact:true});
@@ -38,6 +46,20 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             assert.equal(await page.getByRole('switch').count(),7);
             assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');
             if(process.env.MT_IMAGES)await page.screenshot({path:path.join(process.env.MT_IMAGES,'policy-'+w+'.png'),fullPage:true});
+            for(const [attr,scheme,dark] of [['dark','light',true],['normal','dark',true],['light','dark',false]]){
+                await page.emulateMedia({colorScheme:scheme});
+                const screen=await page.evaluate(attr=>{
+                    document.documentElement.setAttribute('data-argon-mode',attr);
+                    const bg=selector=>getComputedStyle(document.querySelector(selector)).backgroundColor;
+                    const root=document.getElementById('mt-route');
+                    const buttons=[...root.querySelectorAll('button')].map(b=>b.getBoundingClientRect());
+                    return {header:bg('.rr-top'),card:bg('.rr-box'),overflow:root.scrollWidth>root.clientWidth+1,
+                        visible:buttons.every(b=>b.width>0&&b.left>=-1&&b.right<=innerWidth+1)};
+                },attr);
+                assert.equal(screen.header,screen.card,'title must cover the Argon header stripe');
+                assert.equal(screen.card,dark?'rgb(37, 43, 55)':'rgb(255, 255, 255)');
+                assert.ok(!screen.overflow&&screen.visible,'controls clipped at '+w);
+            }
             assert.ok(await byName('保存并应用').isDisabled());
             await quic.click();
             assert.equal(await quic.getAttribute('aria-checked'),'true');
@@ -64,9 +86,11 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             assert.ok(await byName('恢复更新').isEnabled());
             await page.evaluate(()=>window.mount({job:{id:'b'.repeat(16),op:'apply',code:'restored'}}));
             assert.ok(await page.getByText(/应用失败，已恢复/).isVisible());
+            await page.evaluate(()=>{window.readOnly=true;window.mount();});
+            assert.ok(await quic.isDisabled());assert.ok(await byName('更新并应用').isDisabled());
             assert.deepEqual(errors,[]);
             await page.close();
         }
-        console.log('PASS LuCI desktop/mobile, 7 controls, draft, undo, save, reload, error, rollback, resume and permission states');
+        console.log('PASS LuCI desktop/mobile, light/dark, 7 controls, draft, undo, save, reload, error, rollback, resume and permission states');
     }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

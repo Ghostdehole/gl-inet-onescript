@@ -265,7 +265,20 @@ if [ "${app:-default}" != "$newapp" ];then
 fi
 if [ ! -s "$work/plan" ];then echo '分流增强已是当前版本，无需重载。';exit 0;fi
 if [ "$action" = check ];then echo "Verified $(wc -l <"$work/plan") planned file changes. No activation.";exit 0;fi
-if [ -s /tmp/etc/passwall2/acl/acl_default.json ] && [ "$(uci -q get 'passwall2.@global[0].enabled' || :)" = 1 ];then
+# A change confined to the two existing JS views and their checksums cannot
+# affect traffic. No daemon or client cache needs to be restarted in this case.
+views_only=0
+if [ "$action" = stage ] && [ "$app" = "$v/launch.sh" ] && [ -x "$v/state.sh" ] &&
+    sh "$pkg/v2/state.sh" integrity &&
+    awk -v a="$web/view/mt3600be-routing/overview.js" -v b="$web/view/pw2-platform/catalog.js" -v list="$root/files" '
+        NF!=5 || $1=="-" || $4=="-" {exit 1}
+        $2==a || $2==b {view=1;next}
+        $2==list {digest=1;next}
+        {exit 1}
+        END {if(!view || !digest)exit 1}' "$work/plan";then
+    views_only=1
+fi
+if [ "$views_only" = 0 ] && [ -s /tmp/etc/passwall2/acl/acl_default.json ] && [ "$(uci -q get 'passwall2.@global[0].enabled' || :)" = 1 ];then
     if [ -s "$store/current/v2-slot" ] || [ "$old" = 1 ];then restart=1;fi
 fi
 if [ "$restart" = 1 ];then
@@ -308,6 +321,11 @@ if [ "$action" != remove ] && [ "$action" != detach ];then
     "$v/state.sh" integrity || fail "Adapter verification failed"
     "$v/launch.sh" version >/dev/null
     /usr/libexec/rpcd/mt3600be.routing list | grep -q submit
+    if [ "$views_only" = 1 ];then
+        started=0
+        echo '分流页面已更新，未重载 PassWall2 和 rpcd。'
+        exit 0
+    fi
     if ! /etc/init.d/mt3600be-routing enabled;then
         init_changed=1
         /etc/init.d/mt3600be-routing enable

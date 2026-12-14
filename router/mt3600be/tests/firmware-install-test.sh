@@ -195,6 +195,17 @@ target /bin/sh -c '
     test ! -e "$feature" && test ! -e /usr/share/passwall2/mt3600be_dns.lua
     test "$(path)" = "$v/launch.sh"
     /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "无需重载"
+    # A view-only upgrade must leave the active services and saved options alone.
+    page=/tmp/personal/personal/rules/v2/overview.js
+    cfg_before=$(sha256sum /etc/config/passwall2 /etc/mt3600be-routing/options.json)
+    cp "$page" /tmp/personal-ci/overview.js
+    echo "// test view update" >> "$page"
+    /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "未重载 PassWall2"
+    cmp "$page" /www/luci-static/resources/view/mt3600be-routing/overview.js
+    mv /tmp/personal-ci/overview.js "$page"
+    /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "未重载 PassWall2"
+    test "$cfg_before" = "$(sha256sum /etc/config/passwall2 /etc/mt3600be-routing/options.json)"
+    "$v/state.sh" integrity
     cp "$v/launch.sh" /tmp/personal-ci/launch.sh
     echo unexpected >"$v/launch.sh"
     if "$v/state.sh" integrity;then exit 1;fi

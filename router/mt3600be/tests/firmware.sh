@@ -115,6 +115,8 @@ if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
     target /bin/sh /tmp/personal/interfaces-fix/install.sh uninstall
     target /bin/sh /tmp/personal/channel-fix/install.sh uninstall
     cp -R "$root/www/luci-static/resources" "$fixture/www/luci-static/"
+    mkdir -p "$fixture/argon-css"
+    cp "$root/www/luci-static/argon/css/"{base,admin}.css "$fixture/argon-css/"
     # Exercise the actual installed footers, including each one's is_login
     # argument to page_scripts.ut, with the firmware's own template engine.
     for part in footer footer_login; do
