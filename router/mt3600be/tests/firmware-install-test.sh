@@ -170,6 +170,8 @@ target /bin/sh -c '
     path(){ uci -q get "passwall2.@global_app[0].sing_box_file" || echo default; }
     check_package
     test "$(path)" = "$v/launch.sh"
+    test -z "$(uci changes passwall2)"
+    grep -Fq "$v/launch.sh" /etc/config/passwall2
     "$v/state.sh" integrity
     "$v/launch.sh" version | grep -F "1.14.9"
     /usr/libexec/rpcd/mt3600be.routing list | grep -q submit

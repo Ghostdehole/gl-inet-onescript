@@ -248,10 +248,14 @@ fi
 if [ "${app:-default}" != "$newapp" ];then
     mkdir "$work/conf" "$work/delta"
     cp -p "$cfg" "$work/conf/passwall2"
-    staged(){ uci -q -c "$work/conf" -P "$work/delta" "$@"; }
+    # -P tells this UCI CLI not to commit. With -t, save only to the
+    # private tree and confirm that a new cursor sees the same physical file.
+    staged(){ uci -q -c "$work/conf" -t "$work/delta" "$@"; }
     if [ "$newapp" = default ];then staged delete 'passwall2.@global_app[0].sing_box_file'
     else staged set "passwall2.@global_app[0].sing_box_file=$newapp";fi
     staged commit passwall2
+    [ ! -s "$work/delta/passwall2" ] || fail 'UCI staging did not commit the file'
+    test "$(uci -q -c "$work/conf" get 'passwall2.@global_app[0].sing_box_file' || echo default)" = "$newapp"
     test "$(staged get 'passwall2.@global_app[0].sing_box_file' || echo default)" = "$newapp"
     # Compare all UCI entries, including subscriptions, order, secrets and egress selections.
     uci -q show passwall2 | grep -v '^passwall2\.[^.]*\.sing_box_file=' >"$work/a"
@@ -298,6 +302,7 @@ while read -r source dst perm initial target;do
         match "$dst" "$target"
     fi
 done <"$work/plan"
+test "$(uci -q get 'passwall2.@global_app[0].sing_box_file' || echo default)" = "$newapp" || fail 'Core path was not persisted'
 if [ "$action" != remove ] && [ "$action" != detach ];then
     match "$gen" "$stock" && match "$dns" "$helper" || fail 'Package integrity check failed'
     "$v/state.sh" integrity || fail "Adapter verification failed"
