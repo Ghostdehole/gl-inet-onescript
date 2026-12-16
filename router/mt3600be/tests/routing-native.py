@@ -50,6 +50,9 @@ def paired(root):
     api='https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest'
     for attempt in range(3):
         try:
+            if 'MT_RELEASE_METADATA' in os.environ:
+                meta=json.loads(Path(os.environ['MT_RELEASE_METADATA']).read_bytes())
+                break
             with urllib.request.urlopen(api, timeout=45) as source:
                 meta=json.load(source)
             break

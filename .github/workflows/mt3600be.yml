@@ -42,13 +42,23 @@ jobs:
           fixture=$(mktemp -d)
           mkdir "$fixture/old" "$fixture/new"
           lua5.1 router/mt3600be/tests/rule-policy.lua router/mt3600be/personal/rules/release-helper.lua "$fixture"
+      - name: Resolve public rule digests with read-only API quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if gh api repos/Ghostdehole/routing-rules/releases/latest > "$RUNNER_TEMP/rule-release.json"; then exit 0; fi
+          done
+          exit 1
       - name: Test policy transactions, DNS invariants and two real sing-box versions
         run: |
           python3 -m pip install --only-binary=:all: --target "$RUNNER_TEMP/mt3600be-lua" lupa==2.6
           export PYTHONPATH="$RUNNER_TEMP/mt3600be-lua"
           python3 router/mt3600be/tests/routing-transaction.py
           python3 router/mt3600be/tests/routing-layout.py
-          python3 router/mt3600be/tests/routing-native.py
+          MT_RELEASE_METADATA="$RUNNER_TEMP/rule-release.json" python3 router/mt3600be/tests/routing-native.py
       - name: Test QuickStart repository checks against valid and failed indexes
         run: python3 router/mt3600be/quickstart-fix/test.py
       - name: Check firewall warning decisions against synthetic rule snapshots
