@@ -42,7 +42,8 @@ jobs:
           fixture=$(mktemp -d)
           mkdir "$fixture/old" "$fixture/new"
           lua5.1 router/mt3600be/tests/rule-policy.lua router/mt3600be/personal/rules/release-helper.lua "$fixture"
-      - name: Resolve public rule digests with read-only API quota
+      - &resolve-rule-digests
+        name: Resolve public rule digests with read-only API quota
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -113,6 +114,7 @@ jobs:
           echo "474edfbc87d3469e6b0ae35e24319fee59bdf1bd187a9c11e571b54379132a54  $previous/assets/glinjector-3.0.7-r9.apk" | sha256sum --check
           echo "4d7054cf19e24880217de584b19a9cbc2c75b7d874e3c4863c487c948ad7681d  $previous/assets/glinjector-3.0.7-r10.apk" | sha256sum --check
           sudo env GITHUB_ACTIONS=true DNS_HISTORY="$GITHUB_WORKSPACE/.ci-v142/router/mt3600be/personal/dns/hooks.awk" GLINJECTOR_HISTORY="$previous" LUCI_BROWSER_FIXTURE="$RUNNER_TEMP/luci-ui-fixture" bash router/mt3600be/tests/firmware.sh
+      - *resolve-rule-digests
       - name: Verify GlInjector login, same-origin service views, warm caches, QuickStart and WAN in Chromium
         run: |
           node router/mt3600be/tests/hosts-view.cjs "$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/validation.js"
@@ -125,15 +127,14 @@ jobs:
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/channel-patched.js"
-          curl --retry 3 -fsSL https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest -o "$RUNNER_TEMP/edition.json"
-          tag=$(jq -er '.tag_name | select(test("^rules-[0-9]{12}-[a-f0-9]{12}$"))' "$RUNNER_TEMP/edition.json")
+          tag=$(jq -er '.tag_name | select(test("^rules-[0-9]{12}-[a-f0-9]{12}$"))' "$RUNNER_TEMP/rule-release.json")
           published="https://github.com/Ghostdehole/routing-rules/releases/download/$tag"
           export CATALOG_JSON="$RUNNER_TEMP/catalog.json" CATALOG_POLICY="$RUNNER_TEMP/policy.json"
           export CATALOG_CSS="$RUNNER_TEMP/luci-ui-fixture/argon-css"
           curl --retry 3 -fsSL "$published/catalog.json" -o "$CATALOG_JSON"
           curl --retry 3 -fsSL "$published/policy.json" -o "$CATALOG_POLICY"
           for file in catalog.json policy.json; do
-            pin=$(jq -er --arg name "$file" '.assets[]|select(.name==$name)|.digest|select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/edition.json")
+            pin=$(jq -er --arg name "$file" '.assets[]|select(.name==$name)|.digest|select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/rule-release.json")
             printf '%s  %s\n' "${pin#sha256:}" "$RUNNER_TEMP/$file" | sha256sum -c -
           done
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/luci-browser/node_modules/playwright" LUCI_UCI_JS="$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/uci.js" \
