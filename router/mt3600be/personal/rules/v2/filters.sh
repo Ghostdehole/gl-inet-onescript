@@ -1,7 +1,10 @@
 # Sourced by pack.sh; reuse its strict HTTPS, direct-then-local-SOCKS transport.
 # The caller holds the update/apply lock. All downloads and checks run in RAM.
+profile=${mode%%-*}
+case "$profile" in filters|phishing) ;; *) exit 2;;esac
+mode=filters-${mode#*-}
 filter_plan() {
-    lua "$here/filters.lua" filter-plan "$1" "$pack/index.json" "$stage/body" >"$stage/plan" || return 1
+    lua "$here/filters.lua" filter-plan "$1" "$pack/index.json" "$stage/body" "$profile" >"$stage/plan" || return 1
     edition=$(head -n1 "$stage/plan") || return 1
     [ "$(sha "$stage/body"|cut -c1-16)" = "${edition##*-}" ] || return 1
     tail -n+2 "$stage/plan" >"$stage/parts"
@@ -21,7 +24,7 @@ filter_check(){
         esac
     done
 }
-filter_store=/usr/share/routing-rules/filters
+filter_store=/usr/share/routing-rules/$profile
 test ! -L "$filter_store"
 if [ "$mode" = filters-retire ];then
     # Only prune the exact, complete, verified sidecar for a retired feed.

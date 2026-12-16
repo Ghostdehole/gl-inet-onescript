@@ -37,20 +37,32 @@ local function cache()
     return value
 end
 local function options()return dofile(home..'/settings.lua').load()end
-local function filters(opts,validate,observed)
-    if not opts.balanced_filter then return {},'off' end
+local function filters(opts,validate,observed,seen_phishing)
+    local info={status='off',count=0}
+    if not opts.balanced_filter and not opts.phishing_active then return {},'off',nil,info end
     local pack=current..'/v2-'..assert(slot())
     local feed=assert(j.parse(assert(read(pack..'/index.json'))))
     local m=dofile(home..'/filters.lua')
     m.key(feed)
-    local dir='/usr/share/routing-rules/filters/'..feed.feed_tag
-    if validate then
-        local h=assert(io.popen(home..'/pack.sh filters-local '..current..'/release '..pack))
-        local value=h:read('*l');h:close()
-        assert(value==dir or value=='absent','invalid optional filters')
-        if value=='absent' then return {},'absent' end
-    elseif not read(dir..'/index.json') then return {},'absent' end
-    return m.selected(dir,feed,observed)
+    local parts={}
+    local function append(profile,seen)
+        local dir='/usr/share/routing-rules/'..profile..'/'..feed.feed_tag
+        if validate then
+            local h=assert(io.popen(home..'/pack.sh '..profile..'-local '..current..'/release '..pack))
+            local value=h:read('*l');h:close()
+            assert(value==dir or value=='absent','invalid optional filters')
+            if value=='absent' then return 'absent',nil,0 end
+        elseif not read(dir..'/index.json') then return 'absent',nil,0 end
+        local rows,status,expires,count=m.selected(dir,feed,seen,profile)
+        for _,item in ipairs(rows) do parts[#parts+1]=item end
+        return status,expires,#rows>0 and count or 0
+    end
+    local status,expires='off'
+    if opts.balanced_filter then status,expires=append('filters',observed) end
+    if opts.phishing_active then
+        info.status,info.expires,info.count=append('phishing',seen_phishing)
+    end
+    return parts,status,expires,info
 end
 local function apply(config,track,preview)
     local path=cache()
@@ -68,14 +80,16 @@ local function test(config,preview,observe)
     local path='/tmp/routing-rules-v2/'..key
     assert(m.canonical_tag==read(current..'/release'):match('^[^\r\n]+'))
     local opts=preview or options()
-    local observed
-    if observe and opts.balanced_filter then
+    local observed,seen_phishing
+    if observe and (opts.balanced_filter or opts.phishing_active) then
+        seen_phishing=false
         for _,part in ipairs(config.route.rule_set) do
             if part.tag=='rrfilter.balanced-combined-001' then observed=true end
             if part.tag=='rrfilter.cn-app-lite-001' then observed=false end
+            if part.tag=='rrfilter.phishing-active-001' then seen_phishing=true end
         end
     end
-    local parts,state,expires=filters(opts,false,observed)
-    return dofile(home..'/verify.lua')(config,path,opts,parts),state,expires,m.native~=nil
+    local parts,state,expires,phishing=filters(opts,false,observed,seen_phishing)
+    return dofile(home..'/verify.lua')(config,path,opts,parts),state,expires,m.native~=nil,phishing
 end
 return {eligible=eligible,enabled=enabled,apply=apply,test=test,slot=slot}

@@ -55,7 +55,7 @@ local function render(c,cache,opts,recorded,adapter,filters)
     local options=copy(prog.options)
     for k,v in pairs(opts or {}) do
         assert(type(v)=='boolean','invalid option')
-        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' then
+        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' and k~='phishing_active' then
             assert(type(options[k])=='boolean','unknown option')
             options[k]=v
         end
@@ -214,7 +214,7 @@ local function render(c,cache,opts,recorded,adapter,filters)
     end
     local protected={PfWechat=true,['rtc-cn']=true,['local-net']=true}
     local blocks={}
-    if opts and opts.balanced_filter then
+    if opts and (opts.balanced_filter or opts.phishing_active) then
         for _,part in ipairs(assert(filters)) do
             register(part.tag,part.path);add(blocks,part.tag)
         end

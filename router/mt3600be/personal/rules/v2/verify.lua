@@ -11,7 +11,7 @@ local function check(c,cache,options,filters)
     local triple=not options or options.triple_dns~=false
     for k,v in pairs(options or {}) do
         assert(type(v)=='boolean')
-        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' then assert(type(opts[k])=='boolean');opts[k]=v end
+        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' and k~='phishing_active' then assert(type(opts[k])=='boolean');opts[k]=v end
     end
     local refs=all(c.route.rule_set)
     if layout.selectors then
@@ -121,8 +121,13 @@ local function check(c,cache,options,filters)
     optional_reject('rr2.group.firefox-canary',opts.firefox_canary)
     optional_reject('rr2.group.ads-cn-extra',opts.extra_ads)
     local expected={}
-    if options and options.balanced_filter then
+    if options and (options.balanced_filter or options.phishing_active) then
         for _,part in ipairs(assert(filters)) do
+            if part.tag:match('^rrfilter%.phishing%-active%-%d%d%d$') then
+                assert(options.phishing_active,'unexpected phishing pack')
+            else
+                assert(options.balanced_filter,'unexpected balanced pack')
+            end
             local v=assert(refs[part.tag])
             assert(v.type=='local' and v.format=='binary' and v.path==part.path)
             assert(not expected[part.tag]);expected[part.tag]=true

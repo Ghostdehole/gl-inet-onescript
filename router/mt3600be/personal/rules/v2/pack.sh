@@ -65,7 +65,7 @@ download() {
 }
 [ ! -L "$pack" ]
 case "$mode" in
-filters-prepare|filters-check|filters-local|filters-retire)
+filters-prepare|filters-check|filters-local|filters-retire|phishing-prepare|phishing-check|phishing-local|phishing-retire)
     . "$here/filters.sh"
     exit 0 ;;
 fetch)

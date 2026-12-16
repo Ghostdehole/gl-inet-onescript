@@ -3,10 +3,11 @@ local j = require('luci.jsonc')
 local model = {}
 model.path = '/etc/mt3600be-routing/options.json'
 model.keys = { 'block_foreign_quic', 'reject_foreign_stun', 'block_encrypted_dns',
-               'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard', 'balanced_filter' }
+               'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard', 'balanced_filter', 'phishing_active' }
 model.defaults = {
     block_foreign_quic=false, reject_foreign_stun=false, block_encrypted_dns=true,
-    firefox_canary=true, extra_ads=false, triple_dns=true, startup_guard=false, balanced_filter=false
+    firefox_canary=true, extra_ads=false, triple_dns=true, startup_guard=false, balanced_filter=false,
+    phishing_active=false
 }
 function model.read(path)
     local f = io.open(path,'rb')
@@ -35,8 +36,10 @@ function model.load(path, migrate)
     local raw=assert(model.read(path or model.path),'missing settings')
     assert(#raw<=2048,'invalid length')
     local o=assert(j.parse(raw))
-    -- An installed seven-switch profile must not silently opt in.
+    -- Old settings files never opt into new filters. Stale browser requests
+    -- must still pass the full-width decode() check.
     if o.balanced_filter==nil then o.balanced_filter=false end
+    if o.phishing_active==nil then o.phishing_active=false end
     if migrate then
         for _,k in ipairs({'triple_dns','startup_guard'}) do
             if o[k]==nil then o[k]=model.defaults[k] end

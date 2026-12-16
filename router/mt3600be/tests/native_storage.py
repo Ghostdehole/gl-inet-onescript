@@ -46,12 +46,12 @@ def storage(tmp, v2, sb, xr, mf, pack, receipt, dat, fetch, base, feed):
     slot.mkdir(parents=True)
     (active/'release').write_bytes(receipt.encode())
     (active/'v2-slot').write_bytes(b'a\n')
-    pins={'index.json':'49c9c50da62a2f2c7393c2242872cff2af65ebbf51cf176fe6064c03ea61b2ff',
-          'SHA256SUMS':'9bcb215b3a77c8f62b67308f88f591969fc6296472afbb241164dab7b1d3ff95'}
+    pins={'index.json':'d9c321396314e9ae82cac04a144c4f7ebdb4d3907efd2ba147a2c5e34f47ae3d',
+          'SHA256SUMS':'049939f6a132608aaaab78e37752e651a0805d962dcaf5e4f069fe653fb1e664'}
     for name, sha in pins.items():
         if 'MT_CORE_HOME' in os.environ:
             d=Path(os.environ['MT_CORE_HOME'])
-            shutil.copyfile(d/('feeds-stable.json' if name=='index.json' else 'data/SHA256SUMS'),slot/name)
+            shutil.copyfile(d/('feeds-stable.json' if name=='index.json' else 'export/data/SHA256SUMS'),slot/name)
             assert hashlib.sha256((slot/name).read_bytes()).hexdigest()==sha
         else:
             url='https://raw.githubusercontent.com/Ghostdehole/routing-rules/'+feed if name=='index.json' else base
@@ -111,7 +111,31 @@ cp "$ROOT/remote/$file" "$2"
     sample.write_bytes(raw)
     filt('prepare')
     assert filt('local')==posix+'/state/filters/'+feed
-    assert len(list(installed.glob('*.srs')))==16
+    groups=json.loads((installed/'index.json').read_bytes())['groups']
+    assert len(list(installed.glob('*.srs')))==sum(len(groups[n]['shards']) for n in ('balanced-combined','global-pro','cn-app-lite'))
+    assert not list(installed.glob('phishing*'))
+    anti=state/'phishing'/feed
+    def phish(mode,ok=True):
+        return run('./pack.sh phishing-'+mode+' state/current/release state/current/v2-a',ok)
+    assert phish('local')=='absent'
+    phish('check')
+    assert not anti.exists()
+    candidate=next((root/'remote'/'sing-box').glob('phishing-active-*.srs'))
+    original=candidate.read_bytes()
+    candidate.write_bytes(b'SRS-corrupt')
+    phish('prepare',False)
+    assert not anti.exists() and filt('local')==posix+'/state/filters/'+feed
+    candidate.write_bytes(original)
+    phish('prepare')
+    assert phish('local')==posix+'/state/phishing/'+feed
+    assert {p.name for p in anti.glob('*.srs')}=={p['id']+'.srs' for p in groups['phishing-active']['shards']}
+    chosen=anti/candidate.name
+    chosen.write_bytes(b'SRS-corrupt')
+    phish('local',False)
+    chosen.write_bytes(original)
+    phish_retire='./pack.sh phishing-retire state/current/release "$ROOT/state/phishing/'+feed+'"'
+    run(phish_retire)
+    assert anti.exists()
     (installed/'unowned').write_bytes(b'keep')
     retire='./pack.sh filters-retire state/current/release "$ROOT/state/filters/'+feed+'"'
     run(retire,False)
@@ -121,9 +145,11 @@ cp "$ROOT/remote/$file" "$2"
     assert installed.exists()
     run('mv state/current/v2-a state/current/retired')
     run(retire)
-    assert not installed.exists()
+    assert not installed.exists() and anti.exists()
+    run(phish_retire)
+    assert not anti.exists()
     run('mv state/current/retired state/current/v2-a')
-    print('PASS shell filters: dry-run, corrupt shard, 16 verified shards, unknown files, active protection and retirement')
+    print('PASS isolated balanced and phishing storage, dry run, damaged shards, unknown files, active protection and retirement')
     script('prepare',r'''#!/bin/sh
 set -eu
 rrdir=$ROOT

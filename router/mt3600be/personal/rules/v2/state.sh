@@ -42,7 +42,7 @@ ready(){
 }
 revision(){
     {
-        for p in "$opts" "$cfg" "$store/current/release" "$store/current/v2-slot" "$store/previous/release" "$store/paused" "$home/launch.sh";do
+        for p in "$opts" "$cfg" "$store/current/release" "$store/current/v2-slot" "$store/previous/release" "$store/paused" "$home/launch.sh" /etc/mt3600be-routing/files;do
             if [ -f "$p" ];then sha256sum "$p";else echo absent;fi
         done
     } | sha256sum |cut -c1-24

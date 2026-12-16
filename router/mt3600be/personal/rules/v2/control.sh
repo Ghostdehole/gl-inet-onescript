@@ -100,11 +100,17 @@ trap finish EXIT
 trap 'exit 1' HUP INT TERM
 cp -p "$opts" "$work/before.json"
 lua "$home/options.lua" encode "$bits" >"$work/after.json"
-case "$bits" in ???????1)
+case "$bits" in ???????1?|????????1)
     root=/usr/share/routing-rules/current
     slot=$(cat "$root/v2-slot")
     case "$slot" in a|b) ;; *) exit 1;; esac
-    "$home/pack.sh" filters-prepare "$root/release" "$root/v2-$slot" >/dev/null
+    case "$bits" in ???????1?) "$home/pack.sh" filters-prepare "$root/release" "$root/v2-$slot" >/dev/null;;esac
+    case "$bits" in ????????1)
+        phish=$("$home/pack.sh" phishing-prepare "$root/release" "$root/v2-$slot")
+        if [ "$(lua "$home/options.lua" get phishing_active)" = 0 ];then
+            lua "$home/filters.lua" filter-fresh "$phish/index.json" "$root/v2-$slot/index.json"
+        fi
+    ;;esac
     ;;
 esac
 old=$(mode)

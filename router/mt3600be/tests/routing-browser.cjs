@@ -5,7 +5,7 @@ const source=fs.readFileSync(path.join(__dirname,'../personal/rules/v2/overview.
 const cssDir=process.argv[2];
 const themeCSS=cssDir?['base','admin'].map(k=>fs.readFileSync(path.join(cssDir,k+'.css'),'utf8')).join('\n'):'';
 const options={block_foreign_quic:false,reject_foreign_stun:false,block_encrypted_dns:true,
-    firefox_canary:true,extra_ads:false,triple_dns:true,startup_guard:false,balanced_filter:false};
+    firefox_canary:true,extra_ads:false,triple_dns:true,startup_guard:false,balanced_filter:false,phishing_active:false};
 const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'tproxy',tcp:'tproxy',
     installed:'rules-202612112204-00188fcced15',previous:'rules-202612102204-000000000000',
     selected:true,attached:true,v2:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
@@ -43,7 +43,7 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             },{source,state:JSON.parse(JSON.stringify(state))});
             const byName=name=>page.getByRole('button',{name,exact:true});
             const quic=page.getByRole('switch',{name:'阻断海外 QUIC'});
-            assert.equal(await page.getByRole('switch').count(),8);
+            assert.equal(await page.getByRole('switch').count(),9);
             assert.equal(await page.getByRole('switch',{name:'PRO + TIF Mini + 秋风'}).getAttribute('aria-checked'),'false');
             assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');
             if(process.env.MT_IMAGES)await page.screenshot({path:path.join(process.env.MT_IMAGES,'policy-'+w+'.png'),fullPage:true});
@@ -63,6 +63,12 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             }
             assert.ok(await byName('保存并应用').isDisabled());
             const balanced=page.getByRole('switch',{name:'PRO + TIF Mini + 秋风'});
+            const phishing=page.getByRole('switch',{name:'活跃仿冒网站防护'});
+            assert.equal(await phishing.getAttribute('aria-checked'),'false');
+            await phishing.click();
+            assert.equal(await phishing.getAttribute('aria-checked'),'true');
+            assert.equal(await balanced.getAttribute('aria-checked'),'false');
+            await byName('撤销').click();
             assert.equal(await balanced.getAttribute('aria-checked'),'false');
             await balanced.click();
             assert.equal(await balanced.getAttribute('aria-checked'),'true');
@@ -75,7 +81,7 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await byName('撤销').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
             await byName('REDIRECT').click();await byName('撤销').click();
             await quic.press('Space');await byName('保存并应用').click();
-            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'10110100',mode:'tproxy'});
+            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'101101000',mode:'tproxy'});
             await page.getByText(/完成，运行配置已核验/).waitFor({timeout:9000});
             assert.equal(await quic.getAttribute('aria-checked'),'true');
             await byName('恢复默认').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
@@ -96,6 +102,11 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
                 options:{...defaults,balanced_filter:true}}),options);
             assert.ok(await page.getByText('云端原生 SRS').isVisible());
             assert.ok(await page.getByText(/TIF 不在有效期/).isVisible());
+            for (const [phishing,expected] of [['active','仿冒防护 · 12,345'],['absent','当前版本未配套仿冒名单'],
+                ['expired','仿冒防护已暂停'],['expired_pending','旧名单仍在内存中']]) {
+                await page.evaluate(data=>window.mount(data),{phishing,phish_count:12345,options:{...options,phishing_active:true}});
+                assert.ok(await page.getByText(expected).isVisible());
+            }
             await page.evaluate(()=>window.mount({job:{id:'b'.repeat(16),op:'apply',code:'restored'}}));
             assert.ok(await page.getByText(/应用失败，已恢复/).isVisible());
             await page.evaluate(()=>{window.readOnly=true;window.mount();});
@@ -103,6 +114,6 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             assert.deepEqual(errors,[]);
             await page.close();
         }
-        console.log('PASS LuCI desktop/mobile, light/dark, 8 controls, draft, undo, save, reload, error, rollback, resume and permission states');
+        console.log('PASS LuCI desktop/mobile, light/dark, 9 controls, draft, undo, save, reload, expiry, rollback, resume and permission states');
     }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

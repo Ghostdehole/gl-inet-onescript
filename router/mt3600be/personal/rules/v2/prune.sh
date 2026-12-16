@@ -18,13 +18,14 @@ for root in "$store/current" "$store/previous"; do
         kept_feeds="$kept_feeds$feed "
     done
 done
-if [ -d "$store/filters" ] && [ ! -L "$store/filters" ];then
-    for dir in "$store/filters"/feeds-v1-*;do
+for profile in filters phishing;do
+    [ -d "$store/$profile" ] && [ ! -L "$store/$profile" ] || continue
+    for dir in "$store/$profile"/feeds-v1-*;do
         [ -d "$dir" ] && [ ! -L "$dir" ] || continue
         case "$kept_feeds" in *" ${dir##*/} "*) continue;;esac
-        "$here/pack.sh" filters-retire "$store/current/release" "$dir" || echo 'Kept an unrecognized filter sidecar' >&2
+        "$here/pack.sh" "$profile-retire" "$store/current/release" "$dir" || echo 'Kept an unrecognized filter sidecar' >&2
     done
-fi
+done
 exec 7>"$parent/.prepare.lock"
 flock -w 30 7
 for dir in "$parent"/*;do

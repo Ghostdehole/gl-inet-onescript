@@ -8,7 +8,7 @@ const submit = rpc.declare({
     object: 'mt3600be.routing', method: 'submit', params: ['operation', 'revision', 'bits', 'mode']
 });
 const keys = ['block_foreign_quic', 'reject_foreign_stun', 'block_encrypted_dns',
-              'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard', 'balanced_filter'];
+              'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard', 'balanced_filter', 'phishing_active'];
 const policies = [
     ['block_foreign_quic', '阻断海外 QUIC', '仅拦截命中海外代理规则的 UDP 443，促使支持回退的应用改用 TCP。国内直连和微信保持原样。'],
     ['reject_foreign_stun', '阻断海外 STUN / TURN', '关闭时走代理。开启后部分海外音视频、游戏语音可能无法连接。'],
@@ -17,7 +17,8 @@ const policies = [
     ['block_encrypted_dns', '阻断已知公共加密 DNS', '覆盖规则收录的公共 DoH 地址与 853 端口。关闭时这些请求走代理。'],
     ['firefox_canary', 'Firefox DoH 金丝雀', '向 Firefox 返回网络已设置 DNS 的信号。浏览器显式指定的 DoH 仍需单独管理。'],
     ['startup_guard', '启动与故障保护', '主局域网 br-lan 的 IPv4 保护。代理不可用时阻止公网 TCP、UDP 及未接管的普通 DNS，直至服务恢复。'],
-    ['balanced_filter', 'PRO + TIF Mini + 秋风', '仅由 sing-box 拦截，保留微信直连。首次启用下载匹配当前规则的组合包和备用包。TIF 过期后，下次加载只用 PRO 和秋风。']
+    ['balanced_filter', 'PRO + TIF Mini + 秋风', '仅由 sing-box 拦截，保留微信直连。首次启用下载匹配当前规则的组合包和备用包。TIF 过期后，下次加载只用 PRO 和秋风。'],
+    ['phishing_active', '活跃仿冒网站防护', '按完整主机名拦截近期仿冒网站，保留微信和已核实的例外。独立于广告过滤，过期后下次加载暂停使用。']
 ];
 const reasons = {
     invalid: '无法读取增强设置，请检查安装状态。', pending: 'PassWall2 有未应用的改动，请先完成或撤销这些改动。',
@@ -200,6 +201,15 @@ return view.extend({
                     state.filters === 'absent' ? '此离线版本没有扩展包，使用基础规则' : '扩展状态待核验';
                 chips.append(el('span',state.filters==='balanced'?'rr-chip':'rr-chip rr-warn',text));
             }
+            if (state.options.phishing_active) {
+                const active=state.active && state.phishing==='active' && state.phish_count>0;
+                const note=active ? '仿冒防护 · '+Number(state.phish_count).toLocaleString('zh-CN')+' 个主机名' :
+                    state.phishing==='expired_pending' ? '仿冒名单已过期，旧名单仍在内存中，请更新并应用' :
+                    state.phishing==='fresh_pending' ? '仿冒名单待加载，请更新并应用' :
+                    state.phishing==='expired' ? '仿冒防护已暂停，等待有效名单' :
+                    state.phishing==='absent' ? '当前版本未配套仿冒名单，请更新规则' : '仿冒防护待核验';
+                chips.append(el('span',active?'rr-chip':'rr-chip rr-warn',note));
+            }
             root.append(box('rr-box',box('rr-row',head('当前生效'),sub('sing-box '+state.core)),
                 box('rr-metrics',metric('TCP 转发',tcp),metric('规则集总数',state.total||'—'),
                     metric('路由规则',state.routes||'—'),metric('DNS 规则',state.dns||'—')),chips,
@@ -226,7 +236,7 @@ return view.extend({
             }
             root.append(box('rr-grid',
                 box('rr-box',head('应用与连接'),policy(0),policy(1),policy(2),policy(7)),
-                box('rr-box',head('DNS 保护'),policy(3),policy(4),policy(5))));
+                box('rr-box',head('DNS 与网站保护'),policy(8),policy(3),policy(4),policy(5))));
             const selector=box('rr-segment');
             for (const option of ['tproxy','redirect']) {
                 const choice=button(option==='tproxy'?'TProxy':'REDIRECT',()=>{mode=option;sync();});
@@ -277,7 +287,7 @@ return view.extend({
             const count=sub('');
             const undo=button('撤销',()=>{draft=Object.assign({},state.options);mode=state.mode;sync();});
             const reset=button('恢复默认',()=>{draft=Object.assign({},state.defaults);mode=state.mode;sync();});
-            reset.title='恢复七项开关的默认值，保留设备的 TCP 模式。保存后生效。';
+            reset.title='恢复各项开关的默认值，保留设备的 TCP 模式。保存后生效。';
             const save=button('保存并应用',()=>{
                 if (draft.startup_guard && !state.options.startup_guard)
                     confirmDialog('开启启动与故障保护','若代理不可用，主局域网设备将无法通过 IPv4 直连公网。仍可通过局域网管理路由器。',()=>send('apply'));

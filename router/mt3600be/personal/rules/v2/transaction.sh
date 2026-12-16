@@ -8,7 +8,8 @@ rr_guard=0
 rr_source=
 rr_cache=
 rr_preflight() {
-    local oldpack= oldhash= oldfeed= newfeed= fresh= newhash=
+    local oldpack= oldhash= oldfeed= newfeed= fresh= newhash= profile flag enabled filter_mode
+    want_filters=0
     if [ -e "$newdir/v2-slot" ];then
         regular_file "$newdir/v2-slot" || err 'Unexpected V2 slot'
         rr_prev=$(cat "$newdir/v2-slot")
@@ -37,13 +38,16 @@ rr_preflight() {
         lua "$rrdir/bundle.lua" manifest "$rr_source/manifest-v2.json" "$work/full-receipt" >/dev/null ||
             err 'The SRS feed does not match the complete canonical release'
         if [ -f /etc/mt3600be-routing/options.json ];then
-            want_filters=$(lua "$rrdir/options.lua" get balanced_filter)
-            if [ "$want_filters" = 1 ];then
-                filter_mode=filters-prepare
-                if [ "$action" = check ];then filter_mode=filters-check;fi
+            for profile in filters phishing;do
+                case "$profile" in filters) flag=balanced_filter;;phishing) flag=phishing_active;;esac
+                enabled=$(lua "$rrdir/options.lua" get "$flag")
+                if [ "$enabled" != 1 ];then continue;fi
+                want_filters=1
+                filter_mode=$profile-prepare
+                if [ "$action" = check ];then filter_mode=$profile-check;fi
                 "$rrdir/pack.sh" "$filter_mode" "$work/release" "$rr_source" >/dev/null ||
                     err 'Matching filter extension unavailable. Keeping current release.'
-            fi
+            done
         fi
     fi
     lua "$rrdir/portable.lua" "$fresh" >"$work/portable.json" || err 'V2 portable profile invalid'

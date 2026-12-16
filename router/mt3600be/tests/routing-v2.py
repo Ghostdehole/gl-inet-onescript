@@ -15,12 +15,12 @@ from lupa.lua51 import LuaRuntime, lua_type, LuaError
 
 repo = Path(__file__).resolve().parents[1]
 v2 = repo / 'personal/rules/v2'
-feed = 'feeds-v1-202612132204-f1299e0bca9b-7bd145e241962418'
-sidecar = 'extensions-v1-202612132204-f1299e0bca9b-e43acf6bfe66062d'
+feed = 'feeds-v1-202612152204-59d134cc90ef-20ee7f655676933b'
+sidecar = 'extensions-v1-202612152204-59d134cc90ef-5dd755f4b752902b'
 base = 'https://github.com/Ghostdehole/routing-rules/releases/download/' + feed
-digest = 'dabadb3b3f4c9a9911f452a94fc8e0432f0905c981db5c1123b51bff75db0eea'
-manifest_pin='8dd3678eb2de8312a49764002cd8af47598ff98c93c40f11f2b87deb7f5d946a'
-sidecar_pin='ece8be2bb4977aface97dfd57375336060352744a6d98c1629aa10ba41851b23'
+digest = 'e7a23f0ae9b9591cba115a9ccbb0f9c14c124ffb2a6254a083794ec6ba7468a9'
+manifest_pin='f2977db0d4d6750f41a22f0282cdeb9792122e2c8b00796dc78e5abd3091c56d'
+sidecar_pin='d0a2797d60cabe35150357bc2e9bd1e703b77d9e6ab45c615f69a24982b051d8'
 targets = {
     '1.14.9': 'c2fb424dcdea87e0e17df60dfc87d42bed3e729c8b5ef01d3343c26ac3509f71',
     '1.14.7': 'eeefe94753321ecf679d5f12e5e7c287889304be50a7185b975a55a6e900fc39'
@@ -56,7 +56,7 @@ def paired(root):
         assert re.fullmatch(r'sing-box/[a-z0-9-]+\.srs',f['path'])
         fetch(raw+f['path'],path/f['path'],f['sha256'])
     with ThreadPoolExecutor(4) as group:
-        list(group.map(part,[s['files']['srs'] for key in ('balanced-combined','global-pro','cn-app-lite')
+        list(group.map(part,[s['files']['srs'] for key in ('balanced-combined','global-pro','cn-app-lite','phishing-active')
                              for s in data['groups'][key]['shards']]))
     os.environ['MT_FILTERS']=str(path)
 
@@ -261,15 +261,19 @@ with tempfile.TemporaryDirectory() as tmp:
         from native_storage import storage
         storage(tmp,v2,cores['1.14.9'],xr,mf,pack,receipt,tmp/'xray-only',fetch,base,feed)
     dns = (repo/'personal/dns/mt3600be_dns.lua').as_posix()
-    assert settings.bits(settings.defaults)=='00110100'
+    assert settings.bits(settings.defaults)=='001101000'
     old=pythonize(settings.defaults)
+    old.pop('phishing_active')
+    old['balanced_filter']=True
+    (tmp/'old.json').write_text(json.dumps(old))
+    assert settings.bits(settings.load((tmp/'old.json').as_posix()))=='001101010'
     old.pop('balanced_filter')
     (tmp/'old.json').write_text(json.dumps(old))
-    assert settings.bits(settings.load((tmp/'old.json').as_posix()))=='00110100'
-    for bad in ('',True,'111','11111121','0000000;', '1234567'):
+    assert settings.bits(settings.load((tmp/'old.json').as_posix()))=='001101000'
+    for bad in ('',True,'111','111111121','00000000;', '1234567','00110100','1111111111'):
         expect_error(settings.decode,bad)
-    for i in range(256):
-        bits = f'{i:08b}'
+    for i in range(512):
+        bits = f'{i:09b}'
         assert settings.bits(settings.decode(bits))==bits
     checks=0
     if os.environ.get('MT_FILTERS'):
@@ -296,13 +300,13 @@ with tempfile.TemporaryDirectory() as tmp:
         lua.execute('real_date=os.date;os.date=function() return test_utc end')
         for t,status in [(life['source_utc'],'balanced'),(life['expires_utc'],'no_tif'),('1970-01-01T00:00:00Z','no_tif')]:
             lua.globals().test_utc=t
-            parts,actual,_=filt.selected(folder.as_posix(),feed)
+            parts,actual,_,_=filt.selected(folder.as_posix(),feed)
             assert status==actual and len(parts)>0
-            prior,report,_=filt.selected(folder.as_posix(),feed,status!='balanced')
+            prior,report,_,_=filt.selected(folder.as_posix(),feed,status!='balanced')
             assert report==('fresh_pending' if status=='balanced' else 'expired_pending')
             assert len(prior)+len(parts)==len(allparts)
             assert all(('balanced-combined' in p['tag'])==(status=='balanced') for p in pythonize(parts))
-            for bits in ('00110101','11111111'):
+            for bits in ('001101010','111111110'):
                 options=settings.decode(bits)
                 obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns,parts)
                 assert verify(obj,cache,options,parts)==stats.assets
@@ -311,10 +315,58 @@ with tempfile.TemporaryDirectory() as tmp:
                 for core in cores.values():
                     subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
                 expect_error(verify,obj,cache,settings.defaults)
+        phish=x['groups']['phishing-active']
+        validity=phish['validity']
+        _,pbody,phishparts,_=filt.bind(raw,feed,'phishing')
+        assert pbody==body and len(phishparts)==len(phish['shards'])>0
+        for rec in pythonize(phishparts):
+            data=(source/'sing-box'/rec['name']).read_bytes()
+            assert rec['name'].startswith('phishing-active-')
+            assert hashlib.sha256(data).hexdigest()==rec['digest'] and len(data)==rec['bytes']
+            (folder/rec['name']).write_bytes(data)
+        for field,value in [('source','other'),('count',phish['count']+1),
+                            ('validity',dict(validity,expires_utc='2099-01-01T00:00:00Z')),
+                            ('validity',dict(validity,on_expiry=['global-pro']))]:
+            altered=json.loads(raw)
+            altered['groups']['phishing-active'][field]=value
+            expect_error(filt.bind,json.dumps(altered,separators=(',',':'),sort_keys=True),feed,'phishing')
+        legacy=json.loads(raw)
+        del legacy['groups']['phishing-active']
+        legacy=json.dumps(legacy,separators=(',',':'),sort_keys=True)
+        filt.bind(legacy,feed)
+        expect_error(filt.bind,legacy,feed,'phishing')
+        for t,on in [(validity['source_utc'],True),(validity['expires_utc'],False),('1970-01-01T00:00:00Z',False)]:
+            lua.globals().test_utc=t
+            ps,status,expires,count=filt.selected(folder.as_posix(),feed,None,'phishing')
+            assert (len(ps)>0)==on and status==('active' if on else 'expired')
+            assert expires==validity['expires_utc'] and count==phish['count']
+            last,reported,_,_=filt.selected(folder.as_posix(),feed,not on,'phishing')
+            assert bool(len(last))!=on and reported==('fresh_pending' if on else 'expired_pending')
+            for combined in [False,True]:
+                parts=filt.selected(folder.as_posix(),feed)[0] if combined else lua.table()
+                for i in range(1,len(ps)+1):
+                    parts[len(parts)+1]=ps[i]
+                options=settings.decode('001111011' if combined else '001111001')
+                obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns,parts)
+                assert verify(obj,cache,options,parts)==stats.assets
+                conf=pythonize(obj)
+                for section,key,want in [('route','action','reject'),('dns','rcode','NXDOMAIN')]:
+                    rules=conf[section]['rules']
+                    signs=[(i,r.get(key)) for i,r in enumerate(rules)
+                           if any(tag.startswith('rrfilter.phishing-active-') for tag in r.get('rule_set',[]))]
+                    wx=next(i for i,r in enumerate(rules) if 'rr2.split.PfWechat.names' in r.get('rule_set',[]))
+                    assert bool(signs)==on and all(i>wx and value==want for i,value in signs)
+                if on:
+                    options.phishing_active=False
+                    expect_error(verify,obj,cache,options,parts)
+                cfg.write_text(json.dumps(conf),encoding='utf-8')
+                for core in cores.values():
+                    subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
+        print('PASS 12 phishing checks on both cores including combined, standalone, expired and clock skew')
         lua.execute('os.date=real_date')
         print('PASS 12 filter checks on both real cores with active, expired and not-yet-valid TIF')
     for i in range(64):
-        bits = f'{i:06b}00'
+        bits = f'{i:06b}000'
         options=settings.decode(bits)
         obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns)
         assert verify(obj,cache,options)==stats.assets and stats.assets>=1100

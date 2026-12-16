@@ -4,7 +4,7 @@ set -eu
 umask 077
 release=mt3600be-op25-v1.6.2
 archive=mt3600be-op25-1.6.2.tar.gz
-archive_sha=74ea37d1348057ac42d6f80d7f7ef43bc509071f434c2ab19e47e0405a6fb11c
+archive_sha=10589b6c431e5fa6dfaf326a6c24492d934b5cd478594b7bc0ea194a3e85e26f
 upstream=ff7ddd1e4059506e42679722e7d9d8b886ea593a
 upstream_sha=b62f28f137586bb20cf1066a20d83dddf8256047257fd273b5ee3f8b215911be
 repo=https://github.com/Ghostdehole/gl-inet-onescript
