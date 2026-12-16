@@ -66,6 +66,7 @@ const topics = [
 const familyById = new Map();
 const security = [
     ['Qihoo','360 · 软件与推广'], ['Nav','2345 · 软件与推广'], ['Tool','其他软件与工具'],
+    ['Desk','桌面软件与分发'], ['Store','商店应用独立站'], ['Addon','浏览器扩展风险'],
     ['Pua','下载器与推广链路'], ['Depot','下载站整站'], ['Stat','网页统计与跟踪'],
     ['Mobile','应用跟踪与归因'], ['Diag','设备诊断与遥测'], ['Ad','平台广告'], ['Alert','仿冒网站通报']
 ];
@@ -86,7 +87,7 @@ return view.extend({
     load() {
         return Promise.all([
             uci.load(config),
-            request.get(L.resource('pw2-platform/catalog-v1.json'), { cache: false }).then(r => {
+            request.get(L.resource('pw2-platform/services.json'), { cache: false }).then(r => {
                 if (!r.ok) throw new Error('读取平台目录失败');
                 return r.json();
             })

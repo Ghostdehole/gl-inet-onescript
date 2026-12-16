@@ -1,4 +1,4 @@
-local s=dofile('/usr/libexec/routing-rules/v2/settings.lua')
+local s=dofile('/usr/libexec/routing-rules/engine/settings.lua')
 local j=require('luci.jsonc')
 if arg[1]=='encode' then print(j.stringify(s.decode(arg[2])))
 elseif arg[1]=='bits' then print(s.bits(s.load()))

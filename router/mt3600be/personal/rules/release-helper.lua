@@ -204,6 +204,14 @@ end
 if command == 'manifest' then
     local j = assert(json.parse(read(arg[2])))
     assert(j.draft == false and j.prerelease == false)
+    local cutoff=os.getenv('RR_RELEASE_AFTER')
+    if cutoff and cutoff~='' then
+        -- Use GitHub publication time. The upstream GeoSite timestamp in
+        -- the tag may lag this build and must not decide freshness.
+        assert(cutoff:match('^%d%d%d%d%-%d%d%-%d%dT05:30:00Z$'))
+        assert(type(j.published_at)=='string' and j.published_at:match('^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$')
+            and j.published_at>=cutoff,'Daily release not published yet')
+    end
     local tag = assert(j.tag_name)
     assert(tag:match('^[%w][%w_%.%-]*$') and #tag <= 100)
     local base = 'https://github.com/Ghostdehole/routing-rules/releases/download/' .. tag .. '/'
@@ -448,7 +456,7 @@ elseif command == 'config' then
     assert(cur:commit(cfg))
 elseif command == 'test' then
     local j=assert(json.parse(read(arg[2])))
-    local rr2=dofile('/usr/libexec/routing-rules/v2/runtime.lua')
+    local rr2=dofile('/usr/libexec/routing-rules/engine/runtime.lua')
     if rr2.slot() then rr2.test(j);return end
     local function source_route(name)
         local path='/usr/share/routing-rules/current/'..name..'.srs'

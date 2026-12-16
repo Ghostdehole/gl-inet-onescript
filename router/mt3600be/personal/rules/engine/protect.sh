@@ -3,7 +3,7 @@
 # (not FORWARD); proxy and ADG sockets originate on the router. Leave them alone.
 set -eu
 umask 077
-here=/usr/libexec/routing-rules/v2
+here=/usr/libexec/routing-rules/engine
 spec() {
 cat <<'NFT'
 table ip mt3600be_lan_guard {

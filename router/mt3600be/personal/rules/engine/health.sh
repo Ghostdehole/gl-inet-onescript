@@ -9,7 +9,7 @@ store=/usr/share/routing-rules/current
 case "$checkmode" in
     legacy) : ;;
     active)
-        if [ ! -e "$store/v2-slot" ] && [ ! -L "$store/v2-slot" ] &&
+        if [ ! -e "$store/active-slot" ] && [ ! -L "$store/active-slot" ] &&
            grep -Fxq "$(head -n1 "$store/release")" /etc/mt3600be-routing/legacy-releases;then
             checkmode=legacy
         fi ;;
@@ -29,13 +29,13 @@ sing-box check -c "$cfg" >/dev/null 2>&1
 grep -qx 'no-resolv' "$d/acl_default_dnsmasq.conf"
 grep -qx 'server=127.0.0.1#2002' "$d/acl_default_dnsmasq.conf"
 if [ "$checkmode" != legacy ]; then
-    test -s /usr/share/routing-rules/current/v2-slot
-    "$here/v2/dns-cache.sh" verify
-    test "$(uci -q get 'passwall2.@global_app[0].sing_box_file')" = "$here/v2/launch.sh"
+    test -s /usr/share/routing-rules/current/active-slot
+    "$here/engine/dns-cache.sh" verify
+    test "$(uci -q get 'passwall2.@global_app[0].sing_box_file')" = "$here/engine/launch.sh"
     sha256sum -c /tmp/mt3600be-routing/prepared >/dev/null
-    if [ "$(lua "$here/v2/options.lua" get startup_guard)" = 1 ];then
-        "$here/v2/protect.sh" status
-    elif "$here/v2/protect.sh" status;then exit 1;fi
+    if [ "$(lua "$here/engine/options.lua" get startup_guard)" = 1 ];then
+        "$here/engine/protect.sh" status
+    elif "$here/engine/protect.sh" status;then exit 1;fi
 fi
 nft list chain inet passwall2 PSW2_MANGLE |grep -Eq 'udp .*tproxy ip to :2001'
 case "$mode" in
@@ -52,7 +52,7 @@ lookup() {
 lookup 3053 www.qq.com
 lookup 2005 weixin.qq.com
 if [ "$checkmode" != legacy ]; then
-    canary=$(lua "$here/v2/options.lua" get firefox_canary)
+    canary=$(lua "$here/engine/options.lua" get firefox_canary)
     if [ "$canary" = 1 ];then
         dig +tries=1 +timeout=3 +noall +comments @127.0.0.1 -p 2002 use-application-dns.net A |grep -q 'status: NXDOMAIN'
     fi

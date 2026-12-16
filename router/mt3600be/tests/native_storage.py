@@ -33,7 +33,7 @@ if __name__=='__main__':
     run_lua()
 
 
-def storage(tmp, v2, sb, xr, mf, pack, receipt, dat, fetch, base, feed):
+def storage(tmp, engine, sb, xr, mf, pack, receipt, dat, fetch, base, feed, pins):
     root=tmp/'storage'
     root.mkdir()
     shell=r'C:\Program Files\Git\bin\bash.exe' if os.name=='nt' else '/bin/bash'
@@ -42,22 +42,21 @@ def storage(tmp, v2, sb, xr, mf, pack, receipt, dat, fetch, base, feed):
     state=root/'state'
     key=hashlib.sha256(receipt.encode()).hexdigest()
     active=state/'releases'/key
-    slot=active/'v2-a'
+    slot=active/'slot-a'
     slot.mkdir(parents=True)
     (active/'release').write_bytes(receipt.encode())
-    (active/'v2-slot').write_bytes(b'a\n')
-    pins={'index.json':'d9c321396314e9ae82cac04a144c4f7ebdb4d3907efd2ba147a2c5e34f47ae3d',
-          'SHA256SUMS':'049939f6a132608aaaab78e37752e651a0805d962dcaf5e4f069fe653fb1e664'}
+    (active/'active-slot').write_bytes(b'a\n')
+    assert set(pins)=={'index.json','SHA256SUMS'}
     for name, sha in pins.items():
         if 'MT_CORE_HOME' in os.environ:
             d=Path(os.environ['MT_CORE_HOME'])
-            shutil.copyfile(d/('feeds-stable.json' if name=='index.json' else 'export/data/SHA256SUMS'),slot/name)
+            shutil.copyfile(d/('export/clients/index.json' if name=='index.json' else 'export/data/SHA256SUMS'),slot/name)
             assert hashlib.sha256((slot/name).read_bytes()).hexdigest()==sha
         else:
             url='https://raw.githubusercontent.com/Ghostdehole/routing-rules/'+feed if name=='index.json' else base
-            fetch(url+'/'+name,slot/name,sha)
-    shutil.copyfile(pack,slot/'router-v2.tar.gz')
-    shutil.copyfile(mf,slot/'manifest-v2.json')
+            fetch(url+'/'+('feed-SHA256SUMS' if name=='SHA256SUMS' else name),slot/name,sha)
+    shutil.copyfile(pack,slot/'router.tar.gz')
+    shutil.copyfile(mf,slot/'router-manifest.json')
     shutil.copytree(os.environ['MT_FILTERS'], root/'remote')
     for name in ('geosite.dat','geoip.dat'):
         shutil.copyfile(dat/name,root/'remote'/name)
@@ -68,7 +67,7 @@ def storage(tmp, v2, sb, xr, mf, pack, receipt, dat, fetch, base, feed):
         f.write_text(txt,encoding='utf8',newline='\n')
         f.chmod(0o700)
     for name in ('bundle.lua','filters.lua','filters.sh','pack.sh','xray.sh'):
-        s=(v2/name).read_text('utf8')
+        s=(engine/name).read_text('utf8')
         if name=='pack.sh':
             s=s.replace('2>/dev/null || return 1','|| return 1')
         s=re.sub(r'(?<![\w./])/tmp(?=/|[ \n])',lambda _:posix+'/ram',s)
@@ -98,7 +97,7 @@ cp "$ROOT/remote/$file" "$2"
     else:
         run('cd state && ln -s releases/'+key+' current')
     def filt(mode,ok=True):
-        return run('./pack.sh filters-'+mode+' state/current/release state/current/v2-a',ok)
+        return run('./pack.sh filters-'+mode+' state/current/release state/current/slot-a',ok)
     installed=state/'filters'/feed
     assert filt('local')=='absent'
     filt('check')
@@ -112,11 +111,12 @@ cp "$ROOT/remote/$file" "$2"
     filt('prepare')
     assert filt('local')==posix+'/state/filters/'+feed
     groups=json.loads((installed/'index.json').read_bytes())['groups']
-    assert len(list(installed.glob('*.srs')))==sum(len(groups[n]['shards']) for n in ('balanced-combined','global-pro','cn-app-lite'))
+    assert len(list(installed.glob('*.srs')))==2+sum(len(groups[n]['shards']) for n in ('balanced-combined','global-pro','cn-app-lite'))
+    assert {f.name for f in installed.glob('ad-guard*.srs')}=={'ad-guard-cn.srs','ad-guard-world.srs'}
     assert not list(installed.glob('phishing*'))
     anti=state/'phishing'/feed
     def phish(mode,ok=True):
-        return run('./pack.sh phishing-'+mode+' state/current/release state/current/v2-a',ok)
+        return run('./pack.sh phishing-'+mode+' state/current/release state/current/slot-a',ok)
     assert phish('local')=='absent'
     phish('check')
     assert not anti.exists()
@@ -143,12 +143,12 @@ cp "$ROOT/remote/$file" "$2"
     (installed/'unowned').unlink()
     run(retire)
     assert installed.exists()
-    run('mv state/current/v2-a state/current/retired')
+    run('mv state/current/slot-a state/current/retired')
     run(retire)
     assert not installed.exists() and anti.exists()
     run(phish_retire)
     assert not anti.exists()
-    run('mv state/current/retired state/current/v2-a')
+    run('mv state/current/retired state/current/slot-a')
     print('PASS isolated balanced and phishing storage, dry run, damaged shards, unknown files, active protection and retirement')
     script('prepare',r'''#!/bin/sh
 set -eu

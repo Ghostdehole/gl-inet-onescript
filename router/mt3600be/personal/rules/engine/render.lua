@@ -50,7 +50,8 @@ local function render(c,cache,opts,recorded,adapter,filters)
     local head,rows,order=selector(c,u,node,recorded)
     local layout=jsonfile(cache..'/layout.json')
     local function file(k) return cache..'/objects/'..assert(layout.links[k],'missing asset') end
-    local prog=jsonfile(file('v2/policy.json'))
+    local prefix=layout.links['policy.json'] and '' or 'v2/'
+    local prog=jsonfile(file(prefix..'policy.json'))
     assert(prog.schema==2 and prog.scope=='forwarded-clients' and prog.dns_final=='remote' and prog.final=='default')
     local options=copy(prog.options)
     for k,v in pairs(opts or {}) do
@@ -189,7 +190,7 @@ local function render(c,cache,opts,recorded,adapter,filters)
             elseif out=='direct' and (id=='DirectFront' or id=='CN') then dns='direct'
             else dns=dns_for(out) end
         end
-        -- Legacy foreign first-match sets must respect the same opt-in UDP/443 rule as the V2 sets.
+        -- Legacy foreign first-match sets must respect the same opt-in UDP/443 rule as the native sets.
         emit(rule,out,dns,id=='WorldFirst' or id=='ProxyFront' or id=='ProviderIP')
     end
     local legacy={WorldFirst=true,DirectFront=true,ProxyFront=true,ProviderIP=true,CN=true}
@@ -199,7 +200,7 @@ local function render(c,cache,opts,recorded,adapter,filters)
         for _,id in ipairs(extras) do
             local r=rows[id]
             local p='sing-box/'..id..'.srs'
-            local split='v2/split/'..id..'.'..part..'.srs'
+            local split=prefix..'split/'..id..'.'..part..'.srs'
             local use=layout.links[split] and split or layout.links[p] and p
             if use and id:match('^Pf%w+$') then
                 supported_shape(r);covered[id]=true
@@ -213,10 +214,11 @@ local function render(c,cache,opts,recorded,adapter,filters)
         end
     end
     local protected={PfWechat=true,['rtc-cn']=true,['local-net']=true}
-    local blocks={}
+    local blocks,guarded,guards={},{},{}
     if opts and (opts.balanced_filter or opts.phishing_active) then
         for _,part in ipairs(assert(filters)) do
-            register(part.tag,part.path);add(blocks,part.tag)
+            register(part.tag,part.path)
+            add(part.guard and guards or part.guarded and guarded or blocks,part.tag)
         end
     end
     local inserted=false
@@ -226,6 +228,11 @@ local function render(c,cache,opts,recorded,adapter,filters)
         if id=='PfAdsSafe' and part=='names' then
             add_extras('names')
             if #blocks>0 then emit({rule_set=blocks},'reject','reject',false) end
+            assert((#guarded>0)==(#guards>0))
+            if #guarded>0 then
+                emit({type='logical',mode='and',rules={{rule_set=guarded},
+                    {rule_set=guards,invert=true}}},'reject','reject',false)
+            end
             if options.extra_ads then emit({rule_set={tag('sing-box/ads-cn-extra.srs')}},'reject','reject',false) end
         end
         if id=='microsoft-download-cn' then extra('WorldFirst','names') end
@@ -274,7 +281,7 @@ local function render(c,cache,opts,recorded,adapter,filters)
     c.dns.servers=ds;c.dns.rules=dr;c.dns.final='remote';c.dns.reverse_mapping=true
     -- The installed module expands the primary into a proxy-only Cloudflare, Google and Quad9 chain.
     if not opts or opts.triple_dns~=false then
-        dofile(adapter or '/usr/libexec/routing-rules/v2/mt3600be_dns.lua')(c.dns)
+        dofile(adapter or '/usr/libexec/routing-rules/engine/mt3600be_dns.lua')(c.dns)
     end
     return c,{selected=#order,extras=#extras,bootstrap=#nodes,assets=#paths}
 end

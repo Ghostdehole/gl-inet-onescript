@@ -40,7 +40,7 @@ install_pinned_payload() {
     for name in xray sing-box; do
         case "$name" in xray) opt=xray_file;ver=26.11.9;; *) opt=sing_box_file;ver=1.14.9;; esac
         path=$(uci -q get "passwall2.@global_app[0].$opt" || :)
-        if [ "$name" = sing-box ] && [ "$path" = /usr/libexec/routing-rules/v2/launch.sh ] &&
+        if [ "$name" = sing-box ] && { [ "$path" = /usr/libexec/routing-rules/engine/launch.sh ] || [ "$path" = /usr/libexec/routing-rules/v2/launch.sh ]; } &&
             [ -f /etc/mt3600be-routing/files ] && [ ! -L "$path" ] &&
             grep -Fxq "$(sha256sum "$path" |cut -d" " -f1) $path" /etc/mt3600be-routing/files; then
             path=/usr/bin/sing-box

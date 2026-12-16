@@ -16,11 +16,17 @@ end
 local function checkindex(p,tag)
     local j=loadfile_json(p)
     assert(core(tag) and j.schema==1 and j.canonical_tag==tag,'feed and canonical release differ')
-    local expected='feeds-v1-'..tag:sub(7)..'-'
+    -- Existing on-device receipts remain readable for an interrupted migration.
+    -- Never accept the former format from the network.
+    local old=j.v2=='v2/manifest.json' and not j.manifest
+    local expected=(old and 'feeds-v1-' or 'feeds-')..tag:sub(7)..'-'
     assert(j.feed_tag:sub(1,#expected)==expected and #j.feed_tag==#expected+16
         and j.feed_tag:sub(-16):match('^[0-9a-f]+$'),'invalid feed name')
     assert(hex(j.client_checksums_sha256) and hex(j.data_checksums_sha256))
-    assert(j.v2=='v2/manifest.json' and j.counts.client_groups>=1100)
+    assert(j.counts.client_groups>=1100)
+    assert((old and arg[4]~='fetch') or (not j.v2 and j.manifest=='manifest.json'
+        and j.router_manifest=='router-manifest.json' and j.data_checksums=='feed-SHA256SUMS'
+        and j.data=='https://github.com/Ghostdehole/routing-rules/releases/download/'..tag..'/'))
     print(j.feed_tag..' '..j.client_checksums_sha256..' '..j.data_checksums_sha256)
 end
 local function sums(p)
@@ -29,8 +35,9 @@ local function sums(p)
         local digest,name=line:match('^(%x+)  ([^%s]+)$')
         assert(hex(digest) and not h[name]); h[name]=digest
     end
-    assert(h['manifest-v2.json'] and h['router-v2.tar.gz'])
-    print(h['manifest-v2.json']..' '..h['router-v2.tar.gz'])
+    local old=arg[3]=='manifest-v2.json'
+    local m,a=old and 'manifest-v2.json' or 'router-manifest.json',old and 'router-v2.tar.gz' or 'router.tar.gz'
+    assert(h[m] and h[a]);print(h[m]..' '..h[a])
 end
 local function manifest(p,r)
     local j=loadfile_json(p)
@@ -38,14 +45,16 @@ local function manifest(p,r)
         ['ads.srs']=true,['cn-supplement.srs']=true,['education-direct.srs']=true}
     local t=j.router; local n=0
     assert(j.schema==2 and num(j.groups,1100,4000) and core(j.canonical_tag))
-    assert(t.asset=='router-v2.tar.gz' and hex(t.sha256) and hex(t.layout_sha256))
+    local old=p:match('/manifest%-v2%.json$')~=nil
+    assert(t.asset==(old and 'router-v2.tar.gz' or 'router.tar.gz') and hex(t.sha256) and hex(t.layout_sha256))
+    local assets=assert(old and j.legacy or j.passwall)
     assert(num(t.files,1100,5000) and num(t.objects,1000,t.files))
     assert(num(t.bytes,512000,12582912) and num(t.uncompressed_bytes,512000,16777216))
     for line in io.lines(r) do
         if n==0 then assert(line==j.canonical_tag,'canonical mismatch')
         else
             local h,s,f=line:match('^(%x+)%s+(%d+)%s+([^%s]+)$')
-            assert(hex(h) and allowed[f] and j.legacy[f].sha256==h and j.legacy[f].bytes==tonumber(s),'legacy mismatch')
+            assert(hex(h) and allowed[f] and assets[f].sha256==h and assets[f].bytes==tonumber(s),'core mismatch')
             allowed[f]=nil
         end
         n=n+1
@@ -61,11 +70,11 @@ local function manifest(p,r)
         assert(num(m.selectors,1000,5000) and hex(m.selectors_sha256))
         assert(num(m.geosite,1200,8000) and num(m.geoip,210,2000))
         for _,name in ipairs({'geosite.dat','geoip.dat'}) do
-            local d=j.legacy[name]
+            local d=assets[name]
             assert(hex(d.sha256) and m.dat_sha256[name]==d.sha256 and num(d.bytes,1024,99999999))
         end
     end
-    return t,j.canonical_tag,j.native,j.legacy
+    return t,j.canonical_tag,j.native,assets
 end
 local function selectors(l,m)
     if not m then assert(l.selectors==nil);return end
@@ -100,13 +109,16 @@ local function pack(p,r,raw,dir)
     local name,data=file();assert(name=='layout.json' and #data<=1048576)
     local l=assert(json.parse(data));assert(l.schema==2 and l.canonical_tag==tag)
     local targets={};local n=0;local total=0
-    local meta={['NOTICES.txt']=true,['v2/dns.json']=true,['v2/policy.json']=true,
-        ['v2/strict-policy.json']=true,['v2/options.json']=true,['v2/sing-box.json']=true,['v2/strict.json']=true}
+    local prefix=t.asset=='router.tar.gz' and '' or 'v2/'
+    local meta={['NOTICES.txt']=true}
+    for _,name in ipairs({'dns','policy','strict-policy','options','sing-box','strict'}) do
+        meta[prefix..name..'.json']=true
+    end
     for path,d in pairs(l.links) do
         assert(hex(d) and #path<200 and not path:find('..',1,true))
         local kind
-        if path:match('^sing%-box/[%w_.-]+%.srs$') or path:match('^v2/split/[%w_.-]+%.srs$')
-          or path:match('^v2/network/[%w_.-]+%.srs$') then kind='srs'
+        if path:match('^sing%-box/[%w_.-]+%.srs$') or path:match('^'..prefix..'split/[%w_.-]+%.srs$')
+          or path:match('^'..prefix..'network/[%w_.-]+%.srs$') then kind='srs'
         else assert(meta[path],'unexpected layout path');meta[path]=nil;kind='data' end
         assert(not targets[d] or targets[d]==kind)
         targets[d]=kind; n=n+1

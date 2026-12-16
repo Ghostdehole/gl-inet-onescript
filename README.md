@@ -35,21 +35,21 @@
 
 **软件与安全分组**　升级独立工具与规则目录后，可在「服务 → 平台出站目录」逐项选择软件、下载站和跟踪规则，在「服务 → 分流增强」独立启用活跃仿冒网站防护。新开关默认关闭，保留原有选择。详见[使用说明](router/mt3600be/README.md#软件与安全)。
 
-**仅修复 v1.6.0 缓存**。如果已装新版分流工具，但从美化页点「LuCI」仍看到旧目录，下载下面的 v1.6.2 启动脚本后执行 `sh /tmp/gl-onescript.sh view-cache-fix`。重新点「服务 → 平台出站目录」，应看到「全部服务」「收起全部」，Google 默认折叠。无需清理浏览器缓存或重启 PassWall2。
+**仅修复 v1.6.0 缓存**。如果已装新版分流工具，但从美化页点「LuCI」仍看到旧目录，下载下面的 v1.6.3 启动脚本后执行 `sh /tmp/gl-onescript.sh view-cache-fix`。重新点「服务 → 平台出站目录」，应看到「全部服务」「收起全部」，Google 默认折叠。无需清理浏览器缓存或重启 PassWall2。
 
-v1.6.2 的菜单 **1「安装全套」** 一次安装 GlInjector 3.0.7-r11、Argon、iStore、QuickStart、PassWall2、代理核心、平台出站目录和独立的「服务 → 分流增强」。只想美化 GL 面板可选 **5「GlInjector」**。两个入口安装同一份 r11，首次安装代理后可在 LuCI 添加自己的节点并启用分流。
+v1.6.3 的菜单 **1「安装全套」** 一次安装 GlInjector 3.0.7-r11、Argon、iStore、QuickStart、PassWall2、代理核心、平台出站目录和独立的「服务 → 分流增强」。只想美化 GL 面板可选 **5「GlInjector」**。两个入口安装同一份 r11，首次安装代理后可在 LuCI 添加自己的节点并启用分流。
 
 ```sh
-curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.6.2/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
+curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.6.3/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
 ```
 
 恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI。检查通过后运行 `sh /tmp/gl-onescript.sh`，选一次 **1** 即可。也可以直接执行 `sh /tmp/gl-onescript.sh all`。首次安装会启用原作者的默认美化首页和「LuCI」按钮。已经装好 r11 时会核验文件，保留现有外观设置。如果路由器访问 GitHub 较慢，可在电脑下载完整发行包，通过局域网传入。iStore、QuickStart 和系统缺少的依赖仍需可用的软件源。
 
 在 GlInjector 美化首页输入密码，点右侧「LuCI」即沿用当前协议和端口登录，点左侧「登录」进入 GL 管理面板。r11 保留作者的登录脚本，右侧按钮会在同源请求的查询参数中传递凭据。HTTP 在局域网上明文传输，HTTPS 的证书由浏览器校验。在受信任局域网也可以直接打开 `http://192.168.8.1:8080/cgi-bin/luci/`，使用 LuCI 原生表单登录。
 
-已使用 v1.5.0 且 PassWall2 原包完整时，用同一启动脚本执行 `sh /tmp/gl-onescript.sh routing-enhance` 可单独升级外围工具。通过 LuCI 更新规则后使用云端原生 SRS，Xray 的 DAT 可独立按需准备。可选 PRO + TIF Mini + 秋风默认关闭。请先保存或撤销 PassWall2 中待应用的编辑。LuCI 的「服务 → 分流增强」可以查看实际生效的策略、切换海外 QUIC 和 STUN、管理 DNS、调整 TCP 转发及回退规则。详见[接入条件、验证与撤销](router/mt3600be/README.md#分流增强)。
+已使用 v1.5.0 且 PassWall2 原包完整时，用同一启动脚本执行 `sh /tmp/gl-onescript.sh routing-enhance` 可单独升级外围工具。通过 LuCI 更新规则后使用云端原生 SRS，Xray 的 DAT 可独立按需准备。可选 PRO + TIF Mini + 秋风默认关闭。请先保存或撤销 PassWall2 中待应用的编辑。LuCI 的「服务 → 分流增强」可以查看实际生效的策略、切换海外 QUIC 和 STUN、管理 DNS、调整 TCP 转发并核对规则更新。详见[接入条件、验证与撤销](router/mt3600be/README.md#分流增强)。
 
-[安装、旧版迁移与恢复](router/mt3600be/README.md) · [v1.6.2 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.2) · [上游与 fork 清单](UPSTREAMS.md)
+[安装、旧版迁移与恢复](router/mt3600be/README.md) · [v1.6.3 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.3) · [上游与 fork 清单](UPSTREAMS.md)
 
 在 4.11.0 beta2 实机升级后，已登录 LuCI 验证「网络连接和 IP 地址」与「磁盘信息」两张卡片都可见，网络卡片随签名索引验证成功显示「网络连接正常」。安装器提供独立的回退入口：在发行包的 `mt3600be` 目录运行 `sh quickstart-fix/install.sh remove` 可撤销 QuickStart 专用探测。以后升级 QuickStart 软件包，如其服务脚本替换了适配设置，可运行 `sh quickstart-fix/install.sh check` 检查，再运行 `sh install.sh quickstart` 恢复。[查看 ARM64 首装和 HTTP 测试](https://github.com/Ghostdehole/gl-inet-onescript/actions/workflows/mt3600be.yml?query=branch%3Amaster)
 

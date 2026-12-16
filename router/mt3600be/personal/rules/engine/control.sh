@@ -2,7 +2,7 @@
 # Atomic option and TCP changes. PW2 may regenerate /tmp; nodes and subscriptions stay put.
 set -eu
 umask 077
-home=/usr/libexec/routing-rules/v2
+home=/usr/libexec/routing-rules/engine
 guard=/tmp/mt3600be-routing
 opts=/etc/mt3600be-routing/options.json
 cfg=/etc/config/passwall2
@@ -35,7 +35,7 @@ if [ "$action" = watch ];then
     if [ -f "$2/pending" ];then exec "$home/control.sh" recover "$2";fi
     exit
 fi
-exec 8>/tmp/routing-rules-update-v2.lock
+exec 8>/tmp/routing-rules-update.lock
 if [ "$action" = recover ];then flock -w 60 8;else flock -n 8;fi
 restart(){
     local i until_time
@@ -72,7 +72,7 @@ if [ "$action" = recover ];then
 fi
 "$home/state.sh" integrity || { echo mismatch;exit 1; }
 "$home/state.sh" quiet || { echo pending;exit 1; }
-test -s /usr/share/routing-rules/current/v2-slot
+test -s /usr/share/routing-rules/current/active-slot
 test "$(uci -q get 'passwall2.@global_app[0].sing_box_file')" = "$home/launch.sh"
 case "$action" in
     apply) bits=$2; tcp=$3; rev=$4 ;;
@@ -102,13 +102,13 @@ cp -p "$opts" "$work/before.json"
 lua "$home/options.lua" encode "$bits" >"$work/after.json"
 case "$bits" in ???????1?|????????1)
     root=/usr/share/routing-rules/current
-    slot=$(cat "$root/v2-slot")
+    slot=$(cat "$root/active-slot")
     case "$slot" in a|b) ;; *) exit 1;; esac
-    case "$bits" in ???????1?) "$home/pack.sh" filters-prepare "$root/release" "$root/v2-$slot" >/dev/null;;esac
+    case "$bits" in ???????1?) "$home/pack.sh" filters-prepare "$root/release" "$root/slot-$slot" >/dev/null;;esac
     case "$bits" in ????????1)
-        phish=$("$home/pack.sh" phishing-prepare "$root/release" "$root/v2-$slot")
+        phish=$("$home/pack.sh" phishing-prepare "$root/release" "$root/slot-$slot")
         if [ "$(lua "$home/options.lua" get phishing_active)" = 0 ];then
-            lua "$home/filters.lua" filter-fresh "$phish/index.json" "$root/v2-$slot/index.json"
+            lua "$home/filters.lua" filter-fresh "$phish/index.json" "$root/slot-$slot/index.json"
         fi
     ;;esac
     ;;
@@ -123,7 +123,7 @@ if [ "$old" != "$tcp" ];then
     cmp -s "$work/inverse" "$cfg" && ! cmp -s "$work/mode" "$cfg" || exit 1
 fi
 if [ -s "$guard/prepared" ] && sha256sum -c "$guard/prepared" >/dev/null 2>&1;then
-    test "$(lua "$home/bridge.lua" preview "$guard/native.json" "$work/dry.json" "$bits")" = v2
+    test "$(lua "$home/bridge.lua" preview "$guard/native.json" "$work/dry.json" "$bits")" = engine
     /usr/bin/sing-box check -c "$work/dry.json" >"$work/test.log" 2>&1
 else
     # A failed TCP switch must still be recoverable without a running core.

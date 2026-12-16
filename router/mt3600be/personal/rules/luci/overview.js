@@ -180,7 +180,7 @@ return view.extend({
             else if (!state.attached) report('PassWall2 的 sing-box 程序路径未接入独立启动器。请重新安装分流增强。',true);
             else if (!state.selected) report(reasons.profile,true);
             else if (!state.installed) report('已安装增强工具。请先确认客户端代理、CN 分流和直连 ADG 配置，再安装规则。');
-            else if (!state.active && !busy) report(state.v2 ? reasons.inactive : '当前使用旧版核心规则。更新并应用后可切换增强功能。',true);
+            else if (!state.active && !busy) report(state.has_bundle ? reasons.inactive : '当前使用旧版核心规则。更新并应用后可切换增强功能。',true);
             if (state.job) {
                 const good = ['success','current'].includes(state.job.code);
                 const notice=box('rr-note'+(busy?'':good?' rr-ok':' rr-warn'),
@@ -214,7 +214,7 @@ return view.extend({
                 box('rr-metrics',metric('TCP 转发',tcp),metric('规则集总数',state.total||'—'),
                     metric('路由规则',state.routes||'—'),metric('DNS 规则',state.dns||'—')),chips,
                 box('rr-sub rr-space',state.active ?
-                    '包含 '+state.assets+' 个 V2 规则集。已确认的国内直连域名和节点引导查询使用 ADG，海外与未知域名使用代理 DNS。' :
+                    '包含 '+state.assets+' 个 native 规则集。已确认的国内直连域名和节点引导查询使用 ADG，海外与未知域名使用代理 DNS。' :
                     '未核验的项目显示为 —。'),
                 box('rr-sub rr-space','请用适配版升级 sing-box。PassWall2「组件更新」可能覆盖独立启动器。')));
             const allowed = writable && state.attached && state.selected && !state.pending && !busy;
@@ -274,11 +274,11 @@ return view.extend({
             }
             const tools=box('rr-buttons rr-space',action('check'),action(!state.installed?'install':state.paused?'resume':'update'));
             if (state.previous) tools.append(action('rollback'));
-            const rules=box('rr-box',box('rr-row',head('规则版本'),sub(state.paused?'自动更新已暂停':state.scheduled?'按计划自动更新':'手动更新')),
+            const rules=box('rr-box',box('rr-row',head('规则版本'),sub(state.paused?'自动更新已暂停':state.daily?'北京时间 14:00 更新，开机补查，未成功时每小时重试':state.scheduled?'按计划自动更新':'手动更新')),
                 box('rr-code',state.installed||'尚未安装'),tools);
             if (state.previous) rules.append(box('rr-sub rr-space','上一版 '+state.previous));
             if (state.lastCheck) rules.append(sub('最近一次计划检查 '+stamp(state.lastCheck.stamp)+' · '+
-                ({success:'完成',deferred:'等待可用配置',failed:'未完成，已保留原版',paused:'暂停中'}[state.lastCheck.code]||'请核对状态')));
+                ({success:'完成',waiting:'正在等待完整发布，稍后重试',deferred:'等待可用配置',blocked:'本版激活失败，等待新版本或手动处理',failed:'未完成，已保留原版',paused:'暂停中'}[state.lastCheck.code]||'请核对状态')));
             const links=box('rr-space');
             for (const [name,path] of [['平台出站目录','admin/services/pw2_platform_catalog'],['PassWall2','admin/services/passwall2']]) {
                 const link=el('a','',name+' ↗');link.href=L.url(...path.split('/'));links.append(link);

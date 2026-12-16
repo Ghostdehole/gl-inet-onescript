@@ -2,7 +2,7 @@
 # RPC handlers only enqueue bounded actions. Raw service output stays in a private RAM file.
 set -eu
 umask 077
-home=/usr/libexec/routing-rules/v2
+home=/usr/libexec/routing-rules/engine
 dir=/tmp/mt3600be-routing
 test ! -L "$dir"; mkdir -p "$dir";chmod 700 "$dir"
 case "$1" in

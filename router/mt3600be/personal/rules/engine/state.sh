@@ -2,7 +2,7 @@
 set -eu
 umask 077
 cfg=/etc/config/passwall2
-home=/usr/libexec/routing-rules/v2
+home=/usr/libexec/routing-rules/engine
 opts=/etc/mt3600be-routing/options.json
 dir=/tmp/mt3600be-routing
 store=/usr/share/routing-rules
@@ -42,7 +42,7 @@ ready(){
 }
 revision(){
     {
-        for p in "$opts" "$cfg" "$store/current/release" "$store/current/v2-slot" "$store/previous/release" "$store/paused" "$home/launch.sh" /etc/mt3600be-routing/files;do
+        for p in "$opts" "$cfg" "$store/current/release" "$store/current/active-slot" "$store/previous/release" "$store/paused" "$home/launch.sh" /etc/mt3600be-routing/files;do
             if [ -f "$p" ];then sha256sum "$p";else echo absent;fi
         done
     } | sha256sum |cut -c1-24
@@ -56,8 +56,11 @@ case "$1" in
         quiet && echo clean || echo pending
         "$home/protect.sh" status && echo guarded || echo open
         [ -e "$store/paused" ] && echo paused || echo normal
-        grep -qF '/usr/libexec/routing-rules/check-scheduled.sh' /etc/crontabs/root 2>/dev/null && echo scheduled || echo manual
-        if [ -s "$store/current/v2-slot" ] && ready && "$home/dns-cache.sh" verify >/dev/null 2>&1 &&
+        if grep -qxF '0 * * * * /usr/libexec/routing-rules/check-scheduled.sh daily' /etc/crontabs/root 2>/dev/null;then
+            echo daily
+        elif grep -qF '/usr/libexec/routing-rules/check-scheduled.sh' /etc/crontabs/root 2>/dev/null;then echo scheduled
+        else echo manual;fi
+        if [ -s "$store/current/active-slot" ] && ready && "$home/dns-cache.sh" verify >/dev/null 2>&1 &&
             nft list chain inet passwall2 PSW2_MANGLE 2>/dev/null | grep -Eq 'udp .*tproxy ip to :2001' &&
             nft list chain inet passwall2 PSW2_DNS 2>/dev/null | grep -q 'dport 53 .*redirect to :2005';then
             if nft list chain inet passwall2 PSW2_MANGLE 2>/dev/null |grep -Eq 'tcp .*tproxy ip to :2001';then echo tproxy

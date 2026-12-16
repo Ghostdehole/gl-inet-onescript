@@ -168,7 +168,7 @@ target /bin/sh -c '
         echo "9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea  $generator" | sha256sum -c -
         echo "ff50c64057d331f20b91fe6ef427f26a1a1f473ded6c66740da81dfe03e444eb  /usr/share/passwall2/helper_dnsmasq.lua" | sha256sum -c -
     }
-    v=/usr/libexec/routing-rules/v2
+    v=/usr/libexec/routing-rules/engine
     path(){ uci -q get "passwall2.@global_app[0].sing_box_file" || echo default; }
     check_package
     test "$(path)" = "$v/launch.sh"
@@ -204,7 +204,7 @@ target /bin/sh -c '
     test "$(path)" = "$v/launch.sh"
     /bin/sh /tmp/personal/install.sh routing-enhance | grep -q "无需重载"
     # A view-only upgrade must leave the active services and saved options alone.
-    page=/tmp/personal/personal/rules/v2/overview.js
+    page=/tmp/personal/personal/rules/luci/overview.js
     cfg_before=$(sha256sum /etc/config/passwall2 /etc/mt3600be-routing/options.json)
     # A no-op or partial upgrade must repair older cache templates as well.
     /bin/sh /tmp/personal/view-cache-fix/install.sh uninstall
@@ -239,7 +239,7 @@ target /bin/sh -c '
     test ! -e /www/luci-static/resources/view/mt3600be-routing/overview.js
     test ! -e /www/luci-static/resources/view/pw2-platform/catalog.js
     /bin/sh /tmp/personal/install.sh rule-tools
-    cmp /tmp/personal/personal/rules/platform-catalog.js /www/luci-static/resources/view/pw2-platform/catalog.js
+    cmp /tmp/personal/personal/rules/luci/platform-catalog.js /www/luci-static/resources/view/pw2-platform/catalog.js
 '
 target /bin/sh -c 'mkdir -p /tmp/personal-ci/policy /tmp/personal-ci/conf /tmp/personal-ci/delta'
 cat > "$root/tmp/personal-ci/conf/passwall2" <<'UCI'

@@ -6,13 +6,15 @@ umask 077
 src=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
 pkg=$src/rules
 bin=/usr/libexec/routing-rules
-v=$bin/v2
+v=$bin/engine
 root=/etc/mt3600be-routing
 store=/usr/share/routing-rules
 cfg=/etc/config/passwall2
 web=/www/luci-static/resources
 cron=/etc/crontabs/root
-line="47 10,22 * * * $bin/check-scheduled.sh"
+line="0 * * * * $bin/check-scheduled.sh daily"
+once="0 14 * * * $bin/check-scheduled.sh daily"
+old_line="47 10,22 * * * $bin/check-scheduled.sh"
 gen=/usr/lib/lua/luci/passwall2/util_sing-box.lua
 dns=/usr/share/passwall2/helper_dnsmasq.lua
 stock=9420540bd390652905b19e684a7a0250848b51522737e297b72901db3a506dea
@@ -31,7 +33,7 @@ put(){
 }
 test "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt3600be
 test "$(cat /etc/version.build)" = 1204
-for f in "$bin" "$v" "$root" "$cron" "$cfg" "$web/view/mt3600be-routing" "$web/view/pw2-platform" "$web/pw2-platform" "$root/files" "$root/options.json" /tmp/mt3600be-routing /tmp/mt3600be-rule-tools.lock /tmp/routing-rules-update-v2.lock;do
+for f in "$bin" "$v" "$root" "$cron" "$cfg" "$web/view/mt3600be-routing" "$web/view/pw2-platform" "$web/pw2-platform" "$root/files" "$root/options.json" /tmp/mt3600be-routing /tmp/mt3600be-rule-tools.lock /tmp/routing-rules-update.lock;do
     [ ! -L "$f" ] || fail "Unexpected symlink $f"
 done
 exec 7>/tmp/mt3600be-rule-tools.lock;flock -n 7 || fail 'Installer busy'
@@ -52,7 +54,20 @@ skip(){
 }
 regular "$cfg" && regular "$gen" && regular "$dns" || skip '未找到受支持的 PassWall2 文件。'
 app=$(uci -q get 'passwall2.@global_app[0].sing_box_file' || :)
-case "$app" in ''|/usr/bin/sing-box|"$v/launch.sh") ;; *) skip '保留自定义 sing-box 路径。';;esac
+moving=0
+case "$app" in
+    ''|/usr/bin/sing-box|"$v/launch.sh") ;;
+    "$bin/v2/launch.sh")
+        case "$action" in check|stage|if-supported) ;; *) fail '请先安装当前适配器再解除接管。';;esac
+        moving=1
+        prior_ui=$web/pw2-platform/catalog-v1.json
+        . "$pkg/migrate-layout.sh"
+        test ! -L /tmp/routing-rules-update-v2.lock
+        exec 6>/tmp/routing-rules-update-v2.lock
+        flock -n 6 || fail 'Previous updater is running'
+        ;;
+    *) skip '保留自定义 sing-box 路径。';;
+esac
 case "$action" in remove|detach) [ -f "$root/files" ] || exit 0 ;;
 *)
     match "$gen" "$stock" || skip '生成器版本变化，保留原文件，需重新核验。'
@@ -65,8 +80,8 @@ case "$action" in remove|detach) [ -f "$root/files" ] || exit 0 ;;
     /bin/sh -c 'exec -a /tmp/etc/passwall2/bin/sing-box /usr/bin/sing-box version' >/dev/null || skip 'Shell 不支持保留守护进程名称。'
     ;;
 esac
-exec 8>/tmp/routing-rules-update-v2.lock;flock -n 8 || fail 'Rule update in progress'
-sh "$pkg/v2/state.sh" quiet || fail '请先处理 PassWall2 待应用的配置。'
+exec 8>/tmp/routing-rules-update.lock;flock -n 8 || fail 'Rule update in progress'
+sh "$pkg/engine/state.sh" quiet || fail '请先处理 PassWall2 待应用的配置。'
 work=$(mktemp -d /tmp/mt-install.XXXXXXXX)
 gated=0;started=0;restart=0;reload=0;init_changed=0
 before=$(sha "$cfg")
@@ -84,6 +99,7 @@ finish(){
     set +e
     saved=0
     if [ "$started" = 1 ] && [ "$rc" != 0 ];then
+        if [ "$moving" = 1 ];then layout_undo || saved=1;fi
         if [ "$init_changed" = 1 ];then /etc/init.d/mt3600be-routing disable;fi
         while read -r dst bak expected mode;do
             if [ -f "$dst" ] && [ "$(sha "$dst")" != "$expected" ];then
@@ -96,14 +112,16 @@ finish(){
         if [ "$init_changed" = 2 ];then /etc/init.d/mt3600be-routing enable;fi
         if [ "$reload" = 1 ];then refresh;fi
         if [ "$restart" = 1 ];then
+            if [ "$moving" = 1 ];then v=$bin/v2;fi
             if [ -x "$v/protect.sh" ];then "$v/protect.sh" sync;fi
             timeout 175 /etc/init.d/passwall2 restart 7>&- 8>&- >"$work/recover" 2>&1 || saved=1
             running || saved=1
         fi
         if [ "$saved" = 0 ];then echo '分流组件已恢复到安装前状态。' >&2;fi
     fi
-    if [ "$gated" = 1 ] && [ "$saved" = 0 ];then sh "$pkg/v2/gate.sh" off;fi
+    if [ "$gated" = 1 ] && [ "$saved" = 0 ];then sh "$pkg/engine/gate.sh" off;fi
     if [ "$saved" = 0 ];then rm -rf "$work";else echo "Recovery needs review. Protected copy in $work" >&2;fi
+    if [ "$moving" = 1 ];then flock -u 6;fi
     exit "$rc"
 }
 trap finish EXIT
@@ -113,7 +131,7 @@ running(){
     for i in $(seq 1 18);do
         for pid in $(pidof sing-box 2>/dev/null);do
             if tr '\000' '\n' <"/proc/$pid/cmdline" |grep -Fxq /tmp/etc/passwall2/acl/acl_default.json;then
-                if [ ! -s "$store/current/v2-slot" ] || [ "${1:-}" = detach ];then return 0;fi
+                if [ ! -s "$store/current/active-slot" ] || [ "${1:-}" = detach ];then return 0;fi
                 if "$v/health.sh" >"$work/health" 2>&1;then return 0;fi
             fi
         done
@@ -152,7 +170,7 @@ asset(){
         plan "$file" "$dest" "$perm"
     fi
 }
-for file in "$pkg/v2/"*.sh "$pkg/v2/"*.lua;do
+for file in "$pkg/engine/"*.sh "$pkg/engine/"*.lua;do
     name=${file##*/}
     case "$name" in
         rpc.lua) asset "$file" /usr/libexec/rpcd/mt3600be.routing 755 ;;
@@ -163,27 +181,30 @@ for file in "$pkg/v2/"*.sh "$pkg/v2/"*.lua;do
 done
 asset "$src/dns/mt3600be_dns.lua" "$v/mt3600be_dns.lua" 644
 asset "$src/dns/default-cache.lua" "$v/default-cache.lua" 644
-asset "$pkg/v2/menu.json" /usr/share/luci/menu.d/mt3600be-routing.json 644
-asset "$pkg/v2/acl.json" /usr/share/rpcd/acl.d/mt3600be-routing.json 644
-asset "$pkg/v2/overview.js" "$web/view/mt3600be-routing/overview.js" 644
-asset "$pkg/menu.json" /usr/share/luci/menu.d/pw2-platform-catalog.json 644
-asset "$pkg/platform-catalog.js" "$web/view/pw2-platform/catalog.js" 644
+asset "$pkg/luci/menu.json" /usr/share/luci/menu.d/mt3600be-routing.json 644
+asset "$pkg/luci/acl.json" /usr/share/rpcd/acl.d/mt3600be-routing.json 644
+asset "$pkg/luci/overview.js" "$web/view/mt3600be-routing/overview.js" 644
+asset "$pkg/luci/platform-menu.json" /usr/share/luci/menu.d/pw2-platform-catalog.json 644
+asset "$pkg/luci/platform-catalog.js" "$web/view/pw2-platform/catalog.js" 644
 for name in release-helper.lua update-release.sh check-scheduled.sh;do
     case "$name" in *.sh) perm=755;;*)perm=644;;esac
     asset "$pkg/$name" "$bin/$name" "$perm"
 done
-data=$web/pw2-platform/catalog-v1.json
-if [ -L "$data" ];then
-    test "$(readlink "$data")" = "$store/current/catalog-v1.json" || fail 'Unexpected platform link'
+data=$web/pw2-platform/services.json
+if [ "$moving" = 1 ];then
+    layout_check
+    if [ ! -L "$store/current" ];then plan "$pkg/luci/empty-catalog.json" "$data" 644;fi
+elif [ -L "$data" ];then
+    test "$(readlink "$data")" = "$store/current/services.json" || fail 'Unexpected platform link'
 elif [ "$action" = remove ];then
-    if cmp -s "$pkg/empty-catalog.json" "$data";then plan - "$data" 644;fi
-elif [ "$action" != detach ] && [ ! -e "$data" ];then plan "$pkg/empty-catalog.json" "$data" 644;fi
+    if cmp -s "$pkg/luci/empty-catalog.json" "$data";then plan - "$data" 644;fi
+elif [ "$action" != detach ] && [ ! -e "$data" ];then plan "$pkg/luci/empty-catalog.json" "$data" 644;fi
 if [ "$action" = remove ] || [ "$action" = detach ];then
     newapp=$(cat "$root/prior-path")
     case "$newapp" in /usr/bin/sing-box|default) ;;*)fail 'Unexpected saved path';;esac
     if [ "$action" = remove ];then plan - "$root/files" 600;fi
     if [ -f "$root/cron-added" ] && [ -f "$cron" ];then
-        awk -v job="$line" '$0!=job' "$cron" >"$work/cron"
+        awk -v job="$line" -v once="$once" -v prior="$old_line" '$0!=job && $0!=once && $0!=prior' "$cron" >"$work/cron"
         plan "$work/cron" "$cron" 600
         plan - "$root/cron-added" 600
     fi
@@ -197,21 +218,21 @@ else
     if [ ! -f "$root/options.json" ];then
         prior=$v/options.json
         [ ! -L "$prior" ] || fail 'Unexpected options link'
-        lua - "$pkg/v2/settings.lua" "$prior" <<'LUA' >"$work/options"
+        lua - "$pkg/engine/settings.lua" "$prior" <<'LUA' >"$work/options"
 local m=dofile(arg[1])
 local input=m.read(arg[2]) and m.load(arg[2],true) or m.defaults
 print(require('luci.jsonc').stringify(input))
 LUA
         plan "$work/options" "$root/options.json" 600
     else
-        lua - "$pkg/v2/settings.lua" <<'LUA'
+        lua - "$pkg/engine/settings.lua" <<'LUA'
 assert(dofile(arg[1]).load())
 LUA
     fi
     if [ ! -e "$root/legacy-releases" ];then
         : >"$work/legacy"
         for release in "$store/current" "$store/previous";do
-            if [ -L "$release" ] && [ ! -e "$release/v2-slot" ];then
+            if [ -L "$release" ] && [ ! -e "$release/active-slot" ] && [ ! -e "$release/v2-slot" ];then
                 regular "$release/release" && [ "$(readlink "$release")" = "releases/$(sha "$release/release")" ] || fail 'Unexpected legacy pointer'
                 head -n1 "$release/release" | grep -Ex 'rules-[0-9]{12}-[0-9a-f]{12}' >>"$work/legacy"
             fi
@@ -229,14 +250,16 @@ if [ -L "$store/current" ] && [ -s "$store/current/release" ] && ! grep -q ' geo
         # A detached stock generator needs a complete, matching DAT pair.
         # Preparation is explicit and uses the same immutable release.
         key=$(sha "$store/current/release")
-        slot=$(cat "$store/current/v2-slot")
+        slot=$(cat "$store/current/active-slot")
         case "$slot" in a|b) ;;*)fail 'Unknown native slot';;esac
         next_geo="$store/xray/current/"
         test ! -L "$store/xray" && test ! -L "$store/xray/$key" &&
             test "$(readlink "$store/xray/current")" = "$key" ||
             fail "请先运行 $bin/update-release.sh prepare-xray 准备同版 DAT，原配置已保留。"
-        sh "$pkg/v2/pack.sh" list "$store/current/release" "$store/current/v2-$slot" >/dev/null
-        lua "$pkg/v2/bundle.lua" xray "$store/current/v2-$slot/manifest-v2.json" "$store/current/release" >"$work/dat-pair"
+        sh "$pkg/engine/pack.sh" list "$store/current/release" "$store/current/slot-$slot" >/dev/null
+        meta="$store/current/slot-$slot/router-manifest.json"
+        if [ ! -f "$meta" ];then meta="$store/current/slot-$slot/manifest-v2.json";fi
+        lua "$pkg/engine/bundle.lua" xray "$meta" "$store/current/release" >"$work/dat-pair"
         while read -r digest bytes name;do
             match "$next_geo$name" "$digest" || fail 'Xray assets changed. No changes made.'
         done <"$work/dat-pair"
@@ -280,7 +303,7 @@ if [ "$action" = check ];then echo "Verified $(wc -l <"$work/plan") planned file
 # affect traffic. No daemon or client cache needs to be restarted in this case.
 views_only=0
 if [ "$action" = stage ] && [ "$app" = "$v/launch.sh" ] && [ -x "$v/state.sh" ] &&
-    sh "$pkg/v2/state.sh" integrity &&
+    sh "$pkg/engine/state.sh" integrity &&
     awk -v a="$web/view/mt3600be-routing/overview.js" -v b="$web/view/pw2-platform/catalog.js" -v list="$root/files" '
         NF!=5 || $1=="-" || $4=="-" {exit 1}
         $2==a || $2==b {view=1;next}
@@ -290,16 +313,17 @@ if [ "$action" = stage ] && [ "$app" = "$v/launch.sh" ] && [ -x "$v/state.sh" ] 
     views_only=1
 fi
 if [ "$views_only" = 0 ] && [ -s /tmp/etc/passwall2/acl/acl_default.json ] && [ "$(uci -q get 'passwall2.@global[0].enabled' || :)" = 1 ];then
-    if [ -s "$store/current/v2-slot" ];then restart=1;fi
+    if [ -s "$store/current/active-slot" ] || [ "$moving" = 1 ];then restart=1;fi
 fi
 if [ "$restart" = 1 ];then
-    sh "$pkg/v2/gate.sh" check
-    sh "$pkg/v2/gate.sh" on
+    sh "$pkg/engine/gate.sh" check
+    sh "$pkg/engine/gate.sh" on
     gated=1
 fi
 test "$(sha "$cfg")" = "$before"
-sh "$pkg/v2/state.sh" quiet
+sh "$pkg/engine/state.sh" quiet
 started=1
+if [ "$moving" = 1 ];then layout_start;fi
 if [ "$action" = remove ] || [ "$action" = detach ];then
     "$v/protect.sh" off
     "$v/dns-cache.sh" release
@@ -359,6 +383,11 @@ if [ "$restart" = 1 ];then
 fi
 if grep -Fq " $cron " "$work/plan";then /etc/init.d/cron reload || /etc/init.d/cron restart;fi
 started=0
+if [ "$moving" = 1 ];then layout_done || echo 'Review retained prior assets.' >&2;fi
+if [ "$action" != remove ] && [ "$action" != detach ] && regular "$root/cron-added" &&
+    { grep -qxF "$old_line" "$cron" || grep -qxF "$once" "$cron"; };then
+    "$v/schedule.sh" enable 7>&- 8>&- || fail '分流已通过验收，原自动计划需检查。'
+fi
 case "$action" in
 remove|detach) echo '已解除启动器接管，保留节点、规则数据与用户偏好。' ;;
 *) echo '分流增强已安装。请打开 LuCI → 服务 → 分流增强。' ;;

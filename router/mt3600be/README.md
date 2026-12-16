@@ -4,15 +4,15 @@
 
 ## 升级页面
 
-v1.6.2 在独立平台目录里增加了软件与安全分组。已有 v1.6.0 或 v1.6.1 的设备使用同一包的 `sh install.sh routing-enhance` 更新独立工具，按需更新规则目录，见[分类说明](#软件与安全)。仅安装缓存补丁不会增加新功能。
+v1.6.3 从 routing-rules 的同一次发布获取规则、扩展与广告例外。已有独立工具的设备使用同一包的 `sh install.sh routing-enhance` 更新独立工具，按需更新规则目录，见[分类说明](#软件与安全)。仅安装缓存补丁不会增加新功能。
 
-仅需修复 v1.6.0 旧缓存时，用 **v1.6.2** 包执行 `sh install.sh view-cache-fix`。完整安装和 `sh install.sh routing-enhance` 也会核验页面加载补丁，即使两个服务脚本已经是最新版本。只更新这个补丁不会重启服务、切换节点或更改 DNS。单独更新缓存补丁会保留原有分流后端。
+仅需修复 v1.6.0 旧缓存时，用 **v1.6.3** 包执行 `sh install.sh view-cache-fix`。完整安装和 `sh install.sh routing-enhance` 也会核验页面加载补丁，即使两个服务脚本已经是最新版本。只更新这个补丁不会重启服务、切换节点或更改 DNS。单独更新缓存补丁会保留原有分流后端。
 
 按平时的方式从 GlInjector 美化页进入 LuCI，点「服务 → 平台出站目录」。应看到「按平台」「按用途」「全部服务」「收起全部」，Google 默认折叠。再打开「分流增强」，确认能看到「PRO + TIF Mini + 秋风」和「活跃仿冒网站防护」两个独立开关。开关状态取决于已有配置。已打开的旧标签页需要重新进入或普通刷新一次，不需要清缓存。
 
 ## GlInjector 原版登录与壁纸上传
 
-v1.6.2 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI，再运行安装器并选一次 1，或执行 `sh install.sh all`。** 首次安装会应用作者个性化页面的默认外观，重新打开 GL 首页即可看到「登录」和「LuCI」两个按钮。只需 GL 美化组件时选 5，或执行 `sh install.sh glinjector`。已经安装 r11 的设备保留机主当前的外观选择。
+v1.6.3 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI，再运行安装器并选一次 1，或执行 `sh install.sh all`。** 首次安装会应用作者个性化页面的默认外观，重新打开 GL 首页即可看到「登录」和「LuCI」两个按钮。只需 GL 美化组件时选 5，或执行 `sh install.sh glinjector`。已经安装 r11 的设备保留机主当前的外观选择。
 
 在美化页输入密码后点右侧「LuCI」，HTTP 80 进入同源的 80，HTTPS 443 进入同源的 443。作者的按钮通过同源查询参数传递管理员凭据，HTTP 会在局域网上明文传输，记录完整 URL 的服务也可能保存密码。点左侧「登录」进入 GL 管理面板。直接打开 `http://192.168.8.1:8080/cgi-bin/luci/` 可使用 LuCI 原生登录表单。壁纸在「系统 → 个性化」更换，支持 JPG、PNG、APNG 和 GIF，单张上限 5 MiB。
 
@@ -21,7 +21,7 @@ v1.6.2 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂�
 | 尚未安装或已有 r11 | 运行 `all` 安装全套，或用 `glinjector` 单装。已有 r11 时核验现有文件。 |
 | 历史适配版 r9 | 同样运行 `glinjector` 或 `all`。安装器先获取并核验历史 r9 包，供本次升级失败时还原。离线时可从 v1.4.1 完整归档的 `mt3600be/assets/` 取出旧包，执行 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r9.apk sh install.sh glinjector`。 |
 | 曾装 r10 候选 | 使用本机保留的候选包，执行 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r10.apk sh install.sh glinjector`。安装器在变更前核对旧包。 |
-| 此前用 v1.4.1 创建的恢复记录 | 保存该记录与当时的完整 v1.4.1 归档；历史版本的手动恢复步骤见当时的说明。v1.6.2 的升级回退用于处理安装失败。 |
+| 此前用 v1.4.1 创建的恢复记录 | 保存该记录与当时的完整 v1.4.1 归档；历史版本的手动恢复步骤见当时的说明。v1.6.3 的升级回退用于处理安装失败。 |
 
 [历史 v1.4.1 的安装与回退说明](https://github.com/Ghostdehole/gl-inet-onescript/blob/mt3600be-op25-v1.4.1/router/mt3600be/README.md) · [作者发布的 IPK](https://github.com/VMatrices/glinjector/releases/tag/v3.0.7) · [登录按钮源码](https://github.com/VMatrices/glinjector/blob/7f0a391b3b2ece190c4fdc97dca11ed2efa838e5/views/src_core/core.js)
 
@@ -29,15 +29,15 @@ v1.6.2 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂�
 
 更新前可用 `df -h /tmp /overlay` 查看余量。包含两套核心的完整归档和解压目录会同时占用临时内存；两个核心解压后合计约 114 MiB。安装到默认路径时还要在内部可写存储中预留空间，以便完整写好新文件后替换旧文件。4 GB 运行内存不会增加板载闪存容量。空间不足时可在释放空间后重新执行。
 
-v1.6.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.9。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
+v1.6.3 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.9。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
 
 | 使用场景 | 操作 |
 | --- | --- |
 | 全新安装 | `sh install.sh all` 一次安装 r11、其他界面组件、代理组件、平台目录和独立的分流增强页。通过 LuCI 输入自己的节点订阅，选择一个实际可用的节点作为 sing-box CN 分流的默认出口。透明代理需要自行启用。 |
-| 开始订阅规则 | 在 CN 分流正常运行后执行 `sh install.sh rules-subscribe`。首次安装会预演并载入公开策略，日后每天 10:47、22:47 检查。现有分组、出口选择受到校验。改用全局或直连时，计划任务延后。 |
+| 开始订阅规则 | 在 CN 分流正常运行后执行 `sh install.sh rules-subscribe`。首次安装会预演并载入公开策略，日后每天北京时间 14:00 检查。现有分组、出口选择受到校验。改用全局或直连时，计划任务延后。 |
 | 调整平台 | 「服务 → 平台出站目录」中搜索服务。先看平台，再按用途查找。包括 Google 在内的分类默认折叠，搜索可以匹配平台、域名、服务和别名。每行单独选择，Steam 的大陆和全球下载各有一项。完成选择后保存应用。全新安装默认使用已选出口，YouTube 可单独改用自己的 HY2。 |
 | 单独升级 | `sh install.sh routing-enhance` 一次安装分流增强、平台出站目录和更新器。旧命令 `rule-tools` 仍然可用。 |
-| 检查或回退规则发布 | `sh /usr/libexec/routing-rules/update-release.sh check` 预演。用 `rollback-check` 预演上一版，`rollback` 执行并暂停跟踪最新，`resume` 恢复跟踪。首次订阅后只有一个版本，需等第二次成功更新后才有可回退版本。 |
+| 检查规则发布 | 用 sh /usr/libexec/routing-rules/update-release.sh check 预演。更新前在电脑备份，激活通过后自动清理旧规则。 |
 | 调整 DNS 与转发 | 在「服务 → 分流增强」检查状态、修改开关，点击「保存并应用」。[使用说明](#分流增强) |
 | 主机名映射 | `sh install.sh hosts-fix` 补齐原厂菜单缺少的页面，`sh install.sh uninstall-hosts-fix` 单独卸载。 |
 | GL 登录页 → LuCI | 首次装好后重新打开 GL 首页，输入管理员密码并点击「LuCI」。自定义按钮、背景及其他外观可在「系统 → 个性化」保存。 |
@@ -74,9 +74,9 @@ v1.6.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 进入 **LuCI → 服务 → 分流增强**。已安装代理的设备只需升级独立工具，无需重装主题和 PassWall2。页面上方核对生效中的 TCP 方式、规则集、路由规则与 DNS 规则。每个平台选哪个节点仍在「服务 → 平台出站目录」中设置。
 
 1. **接入条件**。GL-MT3600BE 原厂 OP25 build 1204、PassWall2 26.12.1-r1、sing-box 1.14.7 或 1.14.9。启用客户端代理，选择 sing-box 的 CN 分流节点和可用的默认出口。路由器本机代理与 IPv6 透明代理关闭。客户端 DNS 重定向开启，直连 DNS 使用原厂 ADG 的 UDP `127.0.0.1:3053`，远程 DNS 使用经默认代理连接的 `https://1.1.1.1/dns-query`。请确认 ADG 正在监听、局域网客户端可上网。工具不会自动替你启用这些服务。全局、直连、Xray 或其他 ACL 不显示为增强策略已生效。
-2. **载入规则**。首次订阅可点「安装规则」，已有规则时点「更新并应用」。安装成功后使用路由器当地时间每天 10:47、22:47 检查，已有自定义计划会保留。也可使用 `sh install.sh rules-subscribe`。下载器只消费 [routing-rules](https://github.com/Ghostdehole/routing-rules) 的现成发布。发布端保留原有 Geo、SRS、策略和目录接口，设备校验同版清单、压缩包及每个规则文件。缓存和解包在 `/tmp`，保留当前版和上一版的持久数据。断电后缓存用已校验的本地发布重建。
+2. **载入规则**。首次订阅可点「安装规则」，已有规则时点「更新并应用」。仓库在北京时间 13:30 计划构建。路由器默认在北京时间 14:00 检查，未发布或网络故障时 14:15、14:30 重试，之后每小时补查。开机约 90 秒后等待网络和主分流就绪，漏更就补取。14:00 前补上一次到期批次，同一批次校验成功后重启也会跳过重复下载。等待期间不占更新锁。激活失败自动回退，同一失败版本停止自动激活。自定计划和手动暂停优先。也可使用 `sh install.sh rules-subscribe`。下载器只消费 [routing-rules](https://github.com/Ghostdehole/routing-rules) 的现成发布。发布端保留原有 Geo、SRS、策略和目录接口，设备校验同版清单、压缩包及每个规则文件。缓存和解包在 `/tmp`，成功验收后只保留当前规则及其必要的到期替代分片。断电后缓存用已校验的本地发布重建。
 3. **修改策略**。开关只修改草稿。「撤销」放弃草稿，「恢复默认」还需点击「保存并应用」。保存前使用本机 sing-box 预检，短时重载 PassWall2，再核验进程、转发、策略路由、微信与远程 DNS。失败时尝试还原。页面支持刷新和查看任务结果，离开页面不取消已受理的任务。版本过期、原包不匹配、有人正在应用或有未提交的 PassWall2 配置时请先核对。
-4. **回退**。切换 TCP 出现问题，可在本页选择 REDIRECT 再保存。页面不可用时，经 LAN 登录后执行 `sh /usr/libexec/routing-rules/v2/control.sh redirect`。该命令保留其他选项。规则版本回退见下一节。启动保护开启时如果核心不可用，先通过局域网管理设备。
+4. **回退**。切换 TCP 出现问题，可在本页选择 REDIRECT 再保存。页面不可用时，经 LAN 登录后执行 `sh /usr/libexec/routing-rules/engine/control.sh redirect`。该命令保留其他选项。规则版本回退见下一节。启动保护开启时如果核心不可用，先通过局域网管理设备。
 
 | 控制项 | 初始值 | 影响 |
 | --- | --- | --- |
@@ -93,11 +93,11 @@ v1.6.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 
 **固定保护**。微信直连、已确认直连域名及精确节点引导域名进入 ADG，其他客户端域名默认用代理 DNS。原厂 ADG 上游、路由器本机请求和校园网守护独立运行。这里显示的是当前默认 ACL 的运行配置，设备端另开的 VPN、私人中继和加密隧道需另外验证。
 
-**与原包的边界**。页面、只允许查状态和受限操作的 RPC、独立脚本与选项分别安装到 `/www/luci-static/resources/view/mt3600be-routing/`、`/usr/libexec/rpcd/mt3600be.routing`、`/usr/libexec/routing-rules/v2/` 和 `/etc/mt3600be-routing/`。用 PassWall2 自带的 sing-box 程序路径指向 `launch.sh`，实际二进制保留在 `/usr/bin/sing-box`。只处理默认 ACL 的临时配置与独立 dnsmasq 内存缓存。安装和卸载均不覆盖官方生成器、启动脚本或 DNS 助手。原包不匹配时暂停接管，旧版直接改过原包的设备应先通过官方软件包恢复并核对原件。
+**与原包的边界**。页面、只允许查状态和受限操作的 RPC、独立脚本与选项分别安装到 `/www/luci-static/resources/view/mt3600be-routing/`、`/usr/libexec/rpcd/mt3600be.routing`、`/usr/libexec/routing-rules/engine/` 和 `/etc/mt3600be-routing/`。用 PassWall2 自带的 sing-box 程序路径指向 `launch.sh`，实际二进制保留在 `/usr/bin/sing-box`。只处理默认 ACL 的临时配置与独立 dnsmasq 内存缓存。安装和卸载均不覆盖官方生成器、启动脚本或 DNS 助手。原包不匹配时暂停接管，旧版直接改过原包的设备应先通过官方软件包恢复并核对原件。
 
 ### 软件与安全
 
-**活跃仿冒网站防护**位于「服务 → 分流增强 → DNS 与网站保护」。先点「更新并应用」取得新版规则，再打开该开关并「保存并应用」。首次开启会校验与当前规则同批发布的索引、不可变标签和二进制分片。成功后「当前生效」显示实际装载的主机名数。开关只控制仿冒名单，可以与三合一组合独立使用。更新器只下载已选的包，保留上一版供离线回退。微信等受保护的例外仍在过滤之前。
+**活跃仿冒网站防护**位于「服务 → 分流增强 → DNS 与网站保护」。先点「更新并应用」取得新版规则，再打开该开关并「保存并应用」。首次开启会校验与当前规则同批发布的索引、不可变标签和二进制分片。成功后「当前生效」显示实际装载的主机名数。开关只控制仿冒名单，可以与三合一组合独立使用。更新器只下载已选的包，激活未通过时自动恢复原规则。微信等受保护的例外仍在过滤之前。
 
 名单的有效期为来源提交后 48 小时。首次启用遇到缺包、过期或校验失败会保留原设置。时钟异常或过期时，下次加载会暂停该名单。已经运行的内核仍可能保留旧记录，页面会提示更新。退回没有该包的旧版时，原有选项保留，并提示当前版本缺包。单独关闭此项后，其他安全包仍可能命中同一主机。无需访问仿冒网站测试，也无需把名单写入 ADG。
 
@@ -111,11 +111,13 @@ v1.6.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 
 ### 云端原生规则和双核边界
 
-日常主分流使用 sing-box 1.14.9，也在 1.14.7 上检查。安装器使用独立的程序入口，PassWall2 的生成器、插件源码和程序文件保持上游内容。升级外围工具后，首次成功的规则更新才会迁移存量数据。LuCI 运行状态显示「云端原生 SRS」才能确认当前主分流采用新路径。
+日常主分流使用 sing-box 1.14.9，也在 1.14.7 上检查。安装器使用独立的程序入口，PassWall2 的生成器、插件源码和程序文件保持上游内容。确认 LuCI 运行状态显示「云端原生 SRS」后，再检查当前发布和更新时间。
+
+适配器源码位于 [personal/rules](personal/rules/)。根目录放下载、计划和安装迁移入口。[engine](personal/rules/engine/) 负责内核启动、原生规则、事务及健康检查，[luci](personal/rules/luci/) 放管理页面、菜单和权限。已有安装先核对文件清单和本地规则，再将启动路径迁至 `/usr/libexec/routing-rules/engine/launch.sh`。迁移中途失败会撤销移动并恢复原配置。原来自定义的启动器和更新计划不会被接管。
 
 1. **预检与切换**。先备份自己的配置，运行 `sh /usr/libexec/routing-rules/update-release.sh check`。已有订阅时用「更新并应用」或同一脚本的 `update`。本机核对同一正式版的七项摘要、固定发布索引和原生清单，在内存中核验和解包。日常只需五项基础文件及对应规则包，能复用的 SRS 不重复下载。更新前检查当前分流实际引用的 Geo 标签。没有匹配项时保留原版本，不临时转换。
 2. **原生 SRS**。已核验的启动器将官方生成的临时 Geo 标签引用绑定到云端编译的本地文件。默认资产目录只放当前 sing-box 所需的文件。GeoView 仍由官方组件管理，生成器可检查版本，常规更新无需 DAT 转换。回滚到历史七项版本时沿用其原有行为。
-3. **可选组合**。在「分流增强」单独开启「PRO + TIF Mini + 秋风」。它校验同批扩展索引、不可变标签与每个分片，先用 sing-box 检查再纳入配置。微信和代理 DNS 引导保护优先。仅在 TIF 的有效期内装载组合包。时钟异常或 TIF 过期时下次加载使用 PRO 与秋风。已运行的进程需重新载入才会切换，页面会标明待切换状态。退回尚无匹配扩展的离线版本时只使用基础规则。ADG 过滤器目录无需新空间。
+3. **可选组合**。在「分流增强」单独开启「PRO + TIF Mini + 秋风」。它校验同批扩展索引、不可变标签与每个分片，先用 sing-box 检查再纳入配置。微信和代理 DNS 引导保护优先。仅在 TIF 的有效期内装载组合包。时钟异常或 TIF 过期时下次加载使用 PRO 与秋风。已运行的进程需重新载入才会切换，页面会标明待切换状态。退回尚无匹配扩展的离线版本时只使用基础规则。ADG 过滤器目录无需新空间。 广告例外由规则仓库一起签收。仅命中指定主机时跳过对应的广告拦截，保留原有出站和 DNS。仿冒网站和 TIF 独立判定。
 4. **Xray 预备**。执行 `sh /usr/libexec/routing-rules/update-release.sh prepare-xray` 可为当前版本单独获取 `geosite.dat`、`geoip.dat`，校验摘要后用 Xray 26.11.9 执行 `run -test`。成功后才指向 `/usr/share/routing-rules/xray/current/`。命令不切主核，不改节点、DNS、IPv6 或现有分流。每次要切换前请重新运行，独立 DAT 目录不会在日常更新中自动同步。
 5. **如需交回官方流程**。先确认 DAT 预备成功，再用下方的「撤销」命令解除增强入口。工具核对同版 DAT 并将官方 Geo 路径指向该独立目录。使用 PassWall2 自带的 Xray 分流节点时，规则方向、DNS、UDP、跨核节点和增强开关需另行验证。此版本没有为 Xray 提供同一套增强渲染。请勿同时让官方 Geo 下载任务和本更新器管理同一个目录。
 
@@ -127,7 +129,7 @@ v1.6.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 
 大文件的下载时限按公布的大小计算，最长 30 分钟。持续 30 秒低于 1 KiB/s 时提前尝试下一条路径。回退后重新跟踪最新版本时，更新器先查询 GitHub 的正式发布，再复用清单、长度和 SHA-256 均吻合的本地文件。
 
-在路由器终端执行 `sh /usr/libexec/routing-rules/update-release.sh rollback-check` 验证本机留存的上一版。预演成功后，运行 `sh /usr/libexec/routing-rules/update-release.sh rollback`。恢复会重新校验配置、运行中的核心和实际发布文件，成功后暂停自动跟踪。网络恢复且准备再次升级时执行 `sh /usr/libexec/routing-rules/update-release.sh resume`。首次安装只有一份数据时，还没有本地上一版可用。
+下载失败、校验失败时继续使用当前版本。启动、DNS、节点选择或界面检查失败时，更新器使用切换前的文件自动恢复。全部检查通过后只保留当前发布，事后恢复依赖电脑上的备份。旧设备仍有有效的上一版时才会显示离线回退入口。
 
 规则更新会对照上一次发布的策略，合入新条件、顺序和默认值，并保留你指定的出口及自定义规则。相同版本的订阅也会检查平台目录和缓存。分流增强只接管已验证的程序版本。升级后的陌生生成器会让全套安装跳过该项，单独安装可查看原因。主机名映射可以在同一行填写多个以空格分开的名称。
 
@@ -135,17 +137,17 @@ v1.6.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 
 ## 从电脑传入发行包
 
-1. 在电脑上下载 `mt3600be-op25-1.6.2.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.6.2.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
+1. 在电脑上下载 `mt3600be-op25-1.6.3.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.6.3.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
 2. 在路由器的 SSH 终端依次执行以下命令。选择安装操作需要 root。
 
 ```sh
 cd /tmp
-tar -xzf mt3600be-op25-1.6.2.tar.gz
+tar -xzf mt3600be-op25-1.6.3.tar.gz
 sh mt3600be/install.sh check
 sh mt3600be/install.sh
 ```
 
-[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.2)
+[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.3)
 
 ## QuickStart 重启后跳转到状态页
 

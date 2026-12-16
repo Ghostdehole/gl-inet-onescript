@@ -8,13 +8,13 @@ test "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt3600be
 base=/usr/share/routing-rules
 active=/tmp/etc/passwall2/acl/acl_default.json
 pkg=/etc/config/passwall2
-ui=/www/luci-static/resources/pw2-platform/catalog-v1.json
-ui_target="$base/current/catalog-v1.json"
+ui=/www/luci-static/resources/pw2-platform/services.json
+ui_target="$base/current/services.json"
 scriptdir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
 helper=$scriptdir/release-helper.lua
-. "$scriptdir/v2/transaction.sh"
+. "$scriptdir/engine/transaction.sh"
 test -r "$helper"
-lock=/tmp/routing-rules-update-v2.lock
+lock=/tmp/routing-rules-update.lock
 exec 8>"$lock"; flock -n 8 || { echo 'A rule transaction is running'; exit 1; }
 work=$(mktemp -d /tmp/routing-rules.XXXXXXXX)
 case "$work" in /tmp/routing-rules.????????) ;; *) exit 1;; esac
@@ -22,6 +22,13 @@ new_pointer=; old_pointer=; disk_stage=; phase=0
 offline=0
 case "$action" in rollback|rollback-check) offline=1;; esac
 err() { echo "$*" >&2; exit 1; }
+unavailable() {
+    if [ "$phase" = 0 ] && [ "$action" = update ] && [ -n "${RR_RELEASE_AFTER:-}" ]; then
+        echo "$*" >&2
+        exit 75
+    fi
+    err "$@"
+}
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 pending() {
     [ -z "$(uci changes passwall2)" ] || return 1
@@ -41,6 +48,20 @@ copy_atomic() {
     local scratch
     scratch=$(mktemp "${2%/*}/.routing-rules.XXXXXXXX")
     cp -p "$1" "$scratch" && mv -f "$scratch" "$2" || { rm -f "$scratch"; return 1; }
+}
+remember_edition() {
+    # One small persistent record. Never reuse a successful check after
+    # switching the active receipt, or re-activate a known bad edition.
+    [ "$action" = update ] || return 0
+    if [ "$1" = failed ];then
+        stamp=blocked
+    elif [ -n "${RR_RELEASE_AFTER:-}" ];then
+        stamp="$RR_RELEASE_AFTER"
+    else
+        return 0
+    fi
+    printf '%s %s\n' "$stamp" "$new_pointer" >"$work/daily-state" &&
+        copy_atomic "$work/daily-state" "$base/daily-state"
 }
 runtime_ready() {
     local pid
@@ -66,6 +87,7 @@ finish() {
     trap - EXIT HUP INT TERM
     set +e
     if [ "$code" -ne 0 ] && [ "$phase" -gt 0 ]; then
+        remember_edition failed
         if [ "$phase" -ge 3 ] && [ -f "$work/old/passwall2" ]; then
             live_semantic=$(semantic /etc/config)
             if [ "$live_semantic" != "$(cat "$work/new.sha")" ] && [ "$live_semantic" != "$(semantic "$work/old")" ]; then
@@ -73,7 +95,7 @@ finish() {
                 return "$code"
             fi
         fi
-        rr_unswitch || echo 'V2 slot recovery failed' >&2
+        rr_unswitch || echo 'native slot recovery failed' >&2
         if [ "$phase" -ge 1 ]; then
             curr=$(readlink "$base/current")
             if [ "$curr" = "$new_pointer" ]; then
@@ -202,7 +224,7 @@ download() {
             mv "$file.part" "$file"; return
         fi
     done
-    err 'Unable to download and verify the official rule release over the direct or local PassWall2 route.'
+    unavailable 'Unable to download and verify the official rule release over the direct or local PassWall2 route.'
 }
 if [ "$action" = prepare-xray ];then
     . "$rrdir/xray.sh"
@@ -225,6 +247,10 @@ tag=$(head -n 1 "$work/release")
 tail -n +2 "$work/release" > "$work/expected"
 # The receipt is content-addressed. Seven-asset snapshots remain valid offline.
 new_pointer=releases/$(sha "$work/release")
+if [ "$action" = update ] && [ -n "${RR_RELEASE_AFTER:-}" ] &&
+   [ "$(cat "$base/daily-state" 2>/dev/null || :)" = "blocked $new_pointer" ];then
+    exit 76
+fi
 newdir="$base/$new_pointer"
 cached=
 if [ "$offline" = 0 ] && [ -d "$newdir" ] && [ ! -L "$newdir" ] &&
@@ -239,7 +265,7 @@ rr_preflight
 validate_references() {
     lua "$helper" references "$work/cfg" "$work/delta" > "$work/references"
     if ! grep -Eq ' (geosite|geoip)\.dat$' "$work/release"; then
-        lua "$rrdir/bundle.lua" references "$rr_source/manifest-v2.json" "$work/release" "$rr_cache" "$work/references" ||
+        lua "$rrdir/bundle.lua" references "$(rr_manifest "$rr_source")" "$work/release" "$rr_cache" "$work/references" ||
             err 'A selected Geo label is unavailable. Previous rules retained.'
     fi
 }
@@ -256,16 +282,17 @@ filter_current() {
 if [ "$old_pointer" = "$new_pointer" ]; then
     while read -r hash size name; do valid_download "$base/current/$name" "$hash" "$size" || err 'An installed asset was changed outside the updater'; done < "$work/expected"
     derive_catalog "$base/current" "$work/expected-ui" || err 'Unable to regenerate the current platform catalogue'
-    if ! cmp -s "$base/current/catalog-v1.json" "$work/expected-ui"; then repair_ui=1; fi
+    if ! cmp -s "$base/current/services.json" "$work/expected-ui"; then repair_ui=1; fi
     if [ "$repair_ui" = 1 ] || [ "$missing_ui" = 1 ]; then
         case "$action" in check) err 'Current release needs derived catalogue repair; run update';; esac
-    elif [ "$rr_dirty" = 0 ] && filter_current && { [ "$offline" = 0 ] && [ ! -s "$base/current/v2-slot" ] || runtime_ready "$old_pointer"; }; then
+    elif [ "$rr_dirty" = 0 ] && filter_current && { [ "$offline" = 0 ] && [ ! -s "$base/current/active-slot" ] || runtime_ready "$old_pointer"; }; then
         # The user may have changed a node, Geo label or update owner since the last run.
         cp -p "$pkg" "$work/cfg/passwall2"
         validate_references
         test "$config_hash" = "$(sha "$pkg")" && pending || err 'PassWall2 changed during verification'
         if [ "$action" = resume ]; then rm -f "$base/paused"; fi
         if [ "$action" = rollback ]; then : > "$base/paused"; fi
+        remember_edition success
         echo "Already current: $tag";exit 0
     fi
 fi
@@ -282,7 +309,7 @@ if [ -f "$work/files/ads.srs" ]; then ads=present
 elif [ "$action" != rollback ] && [ "$action" != rollback-check ] && [ -n "$old_pointer" ] && [ -s "$old_assets/ads.srs" ]; then err 'Latest release is missing its advertised ad database'
 fi
 lua "$helper" catalog "$work/files"
-derive_catalog "$work/files" "$work/files/catalog-v1.json"
+derive_catalog "$work/files" "$work/files/services.json"
 # No DAT conversion and no mutation of PassWall2's cache. The authenticated
 # object graph was decoded by the installed sing-box in rr_preflight.
 cp -p "$pkg" "$work/cfg/passwall2";cp -p "$pkg" "$work/old/passwall2"
@@ -309,15 +336,15 @@ if [ ! -d "$newdir" ]; then
         if [ -n "$old_pointer" ] && regular_file "$old_assets/$name" && cmp -s "$work/files/$name" "$old_assets/$name" && ln "$old_assets/$name" "$disk_stage/$name" 2>/dev/null; then :; else cp "$work/files/$name" "$disk_stage/$name"; fi
         test "$(sha "$disk_stage/$name")" = "$hash"; chmod 644 "$disk_stage/$name"
     done < "$work/expected"
-    cp "$work/files/catalog-v1.json" "$disk_stage/catalog-v1.json";chmod 644 "$disk_stage/catalog-v1.json"
+    cp "$work/files/services.json" "$disk_stage/services.json";chmod 644 "$disk_stage/services.json"
     cp "$work/release" "$disk_stage/release";chmod 644 "$disk_stage/release";chmod 755 "$base" "$base/releases" "$disk_stage";mv "$disk_stage" "$newdir";disk_stage=
 else
     regular_file "$newdir/release" && cmp -s "$newdir/release" "$work/release" || err 'Stored release manifest differs'
     while read -r hash size name; do valid_download "$newdir/$name" "$hash" "$size" || err "Stored release asset differs: $name"; done < "$work/expected"
-    [ ! -L "$newdir/catalog-v1.json" ] || err 'Unexpected catalogue symlink'
-    if ! cmp -s "$newdir/catalog-v1.json" "$work/files/catalog-v1.json"; then
-        [ ! -L "$newdir/catalog-v1.json" ] && { [ ! -e "$newdir/catalog-v1.json" ] || [ -f "$newdir/catalog-v1.json" ]; } || err 'Unexpected catalogue file type'
-        chmod 644 "$work/files/catalog-v1.json"; copy_atomic "$work/files/catalog-v1.json" "$newdir/catalog-v1.json"
+    [ ! -L "$newdir/services.json" ] || err 'Unexpected catalogue symlink'
+    if ! cmp -s "$newdir/services.json" "$work/files/services.json"; then
+        [ ! -L "$newdir/services.json" ] && { [ ! -e "$newdir/services.json" ] || [ -f "$newdir/services.json" ]; } || err 'Unexpected catalogue file type'
+        chmod 644 "$work/files/services.json"; copy_atomic "$work/files/services.json" "$newdir/services.json"
     fi
 fi
 rr_stage
@@ -339,16 +366,25 @@ if ! cmp -s "$work/cfg/passwall2" "$pkg"; then
 fi
 timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- > "$work/start.log" 2>&1
 wait_runtime "$new_pointer" || err 'New PassWall2 runtime failed verification'
-if [ -f "$base/current/v2-slot" ]; then
-    "$rrdir/health.sh" || err 'V2 data path failed validation'
+if [ -f "$base/current/active-slot" ]; then
+    "$rrdir/health.sh" || err 'native data path failed validation'
 fi
 lua "$helper" selections "$work/old" /etc/config "$work/delta" "$work/egress-delta"
-curl -fsS --noproxy '*' --max-time 10 "http://127.0.0.1:8080/luci-static/resources/pw2-platform/catalog-v1.json?version=$tag" -o "$work/ui-http"
-cmp -s "$work/ui-http" "$newdir/catalog-v1.json" || err 'LuCI cannot serve the new platform catalogue'
+curl -fsS --noproxy '*' --max-time 10 "http://127.0.0.1:8080/luci-static/resources/pw2-platform/services.json?version=$tag" -o "$work/ui-http"
+cmp -s "$work/ui-http" "$newdir/services.json" || err 'LuCI cannot serve the new platform catalogue'
 if [ "$recovery_only" = 0 ] && [ -n "$old_pointer" ] && [ "$old_pointer" != "$new_pointer" ]; then switch_link "$old_pointer" "$base/previous"; fi
 if [ "$action" = rollback ]; then : > "$base/paused"; elif [ "$action" = resume ]; then rm -f "$base/paused"; fi
 phase=0
-# Keep current and previous. Remove only release directories this script owns.
+remember_edition success || echo 'Daily checkpoint unavailable. Check again next hour.' >&2
+# Keep the original until startup, DNS, routes, UCI selections and HTTP have
+# all passed. Explicit offline recovery may still need its original pointer.
+if [ "$offline" = 0 ] && [ -L "$base/previous" ]; then
+    old_link=$(readlink "$base/previous")
+    if valid_pointer "$old_link" && [ "$(readlink "$base/current")" = "$new_pointer" ]; then
+        rm -f "$base/previous"
+    fi
+fi
+# Only retire complete, verified managed directories.
 retirable() {
     local dir="$1" hash size name path
     tail -n +2 "$dir/release" > "$work/retire-assets" || return 1
@@ -359,12 +395,12 @@ retirable() {
     for path in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
         [ -e "$path" ] || [ -L "$path" ] || continue
         case "${path##*/}" in
-            v2-a|v2-b) rr_safe_slot "$dir" "$path" || return 1;;
-            v2-slot) regular_file "$path" && grep -qx '[ab]' "$path" || return 1;;
-            release|catalog-v1.json) [ -f "$path" ] && [ ! -L "$path" ] || return 1;;
+            slot-a|slot-b) rr_safe_slot "$dir" "$path" || return 1;;
+            active-slot) regular_file "$path" && grep -qx '[ab]' "$path" || return 1;;
+            release|services.json) [ -f "$path" ] && [ ! -L "$path" ] || return 1;;
             *) awk -v wanted="${path##*/}" '$3==wanted {found=1} END {exit !found}' "$work/retire-assets" || return 1;; esac
     done
-    derive_catalog "$dir" "$work/retire-ui" && cmp -s "$dir/catalog-v1.json" "$work/retire-ui"
+    derive_catalog "$dir" "$work/retire-ui" && cmp -s "$dir/services.json" "$work/retire-ui"
 }
 for dir in "$base"/releases/*; do
     [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$dir/release" ] || continue

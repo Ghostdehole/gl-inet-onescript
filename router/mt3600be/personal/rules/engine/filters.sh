@@ -32,12 +32,13 @@ if [ "$mode" = filters-retire ];then
     [ -f "$retired/feed.json" ] && [ ! -L "$retired/feed.json" ]
     name=$(lua "$here/filters.lua" filter-key "$retired/feed.json")
     [ "$retired" = "$filter_store/$name" ] || fail 'unknown filter directory'
-    tag=rules-${name#feeds-v1-}
+    raw_id=${name#feeds-}
+    tag=rules-${raw_id#v1-}
     tag=${tag%-*}
     pack="$stage"
     cp "$retired/feed.json" "$pack/index.json"
     index_ok "$pack/index.json" && filter_check "$retired" || fail 'retained unrecognized filter files'
-    for ref in /usr/share/routing-rules/current/v2-?/index.json /usr/share/routing-rules/previous/v2-?/index.json;do
+    for ref in /usr/share/routing-rules/current/slot-?/index.json /usr/share/routing-rules/previous/slot-?/index.json;do
         [ -e "$ref" ] || continue
         used=$(lua "$here/filters.lua" filter-key "$ref")
         [ "$name" != "$used" ] || exit 0
@@ -90,7 +91,7 @@ test "$(df -k "$filter_store" |awk 'END{print $4}')" -gt 32768 || fail 'keep Fla
 copy=$(mktemp -d "$filter_store/.part.XXXXXXXX")
 cleanup_filter(){
     case "$copy" in "$filter_store"/.part.????????) [ ! -d "$copy" ] || rm -rf "$copy";;esac
-    case "$stage" in /tmp/routing-rules-v2/.stage.????????) rm -rf "$stage";;esac
+    case "$stage" in /tmp/routing-rules-cache/.stage.????????) rm -rf "$stage";;esac
 }
 trap cleanup_filter EXIT
 cp "$payload/"* "$copy/"

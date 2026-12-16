@@ -3,7 +3,7 @@ local j=require('luci.jsonc')
 local function read(p)local f=assert(io.open(p,'rb'));local s=f:read('*a');f:close();return assert(j.parse(s))end
 local cache=arg[1];local l=read(cache..'/layout.json')
 local function path(p)return cache..'/objects/'..assert(l.links[p])end
-local cfg=read(path('v2/sing-box.json'))
+local cfg=read(path(l.links['sing-box.json'] and 'sing-box.json' or 'v2/sing-box.json'))
 assert(cfg.dns.final=='remote' and cfg.route.final=='proxy' and #cfg.route.rules>130)
 local used={}
 for _,r in ipairs(cfg.route.rule_set)do

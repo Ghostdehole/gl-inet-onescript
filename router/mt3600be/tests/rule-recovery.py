@@ -24,21 +24,22 @@ with tempfile.TemporaryDirectory() as temp:
     script=re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|proc|usr/share|usr/libexec)(?=/|\b)',lambda m:posix+'/fs'+m[0],source.read_text('utf8'))
     write('fs/tool/update.sh',script);write('fs/tool/release-helper.lua','fixture')
     # These minimal synthetic releases exercise the old seven-file path;
-    # test the paired V2 transaction separately with a real, pinned archive.
-    write('fs/tool/v2/transaction.sh','''rrdir="$scriptdir/v2"
+    # test the paired native transaction separately with a real, pinned archive.
+    write('fs/tool/engine/transaction.sh','''rrdir="$scriptdir/engine"
 rr_guard=0
 rr_dirty=0
+rr_manifest(){ printf '%s/manifest.json\n' "$1"; }
 rr_preflight(){ rr_cache=; rr_source=; }
 rr_stage(){ :; }
 rr_switch(){ :; }
 rr_unswitch(){ :; }
 ''')
     for tool in ('gate','prune','state'):
-        write('fs/tool/v2/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
+        write('fs/tool/engine/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
     base='fs/usr/share/routing-rules'
     cfg='fs/etc/config/passwall2'
     active='fs/tmp/etc/passwall2/acl/acl_default.json'
-    ui='fs/www/luci-static/resources/pw2-platform/catalog-v1.json'
+    ui='fs/www/luci-static/resources/pw2-platform/services.json'
     cache='fs/tmp/etc/passwall2_tmp/singbox_srss'
     (root/ui).parent.mkdir(parents=True);(root/active).parent.mkdir(parents=True)
     write('fs/tmp/sysinfo/board_name','glinet,gl-mt3600be')
@@ -48,7 +49,7 @@ rr_unswitch(){ :; }
         manifest=tag+'\n'+''.join(f'{hashlib.sha256(v.encode()).hexdigest()} {len(v)} {k}\n' for k,v in contents.items())
         pointer='releases/'+hashlib.sha256(manifest.encode()).hexdigest()
         for k,v in dict(contents,release=manifest).items(): write(f'{base}/{pointer}/{k}',v)
-        write(f'{base}/{pointer}/catalog-v1.json',tag);write('manifest-'+tag,manifest)
+        write(f'{base}/{pointer}/services.json',tag);write('manifest-'+tag,manifest)
         return pointer
     a,b=release('good'),release('bad')
     expired,modified=release('expired'),release('modified')
@@ -66,13 +67,13 @@ case "$2" in
 esac
 ''')
     write('bin/uci','''#!/bin/sh
-case "$*" in *sing_box_file) echo "$FIX/fs/tool/v2/launch.sh";; *v2ray_location_asset) printf '%s/fs/usr/share/routing-rules/current/\n' "$FIX";; esac
+case "$*" in *sing_box_file) echo "$FIX/fs/tool/engine/launch.sh";; *v2ray_location_asset) printf '%s/fs/usr/share/routing-rules/current/\n' "$FIX";; esac
 ''')
     write('bin/ucode','''#!/bin/sh
 case "$2" in *'rows=[]'*) cut -d/ -f1 "$3/policy.json" | tr -d '\\n';; esac
 ''')
     write('bin/geoview','#!/bin/sh\ntouch "$FIX/unexpected-conversion";exit 41\n')
-    write('fs/tool/v2/launch.sh','#!/bin/sh\nexec sing-box "$@"\n').chmod(0o755)
+    write('fs/tool/engine/launch.sh','#!/bin/sh\nexec sing-box "$@"\n').chmod(0o755)
     write('bin/sing-box','''#!/bin/sh
 if [ "$1" = check ]; then test "$(cat "$3")" = ready; else echo '{"rules":[{}]}' > "$4"; fi
 ''')
@@ -84,7 +85,7 @@ if [ "$1" = check ]; then test "$(cat "$3")" = ready; else echo '{"rules":[{}]}'
     write('bin/flock','#!/bin/sh\nexit 0\n')
     write('bin/curl','''#!/bin/sh
 case "$*" in
-  *127.0.0.1:8080/*) while [ "$1" != -o ]; do shift; done; cp "$FIX/fs/www/luci-static/resources/pw2-platform/catalog-v1.json" "$2";;
+  *127.0.0.1:8080/*) while [ "$1" != -o ]; do shift; done; cp "$FIX/fs/www/luci-static/resources/pw2-platform/services.json" "$2";;
   *) echo request >> "$FIX/netlog"; [ -f "$FIX/online" ] || exit 7
      while [ "$1" != -o ]; do shift; done; cat "$FIX/online" > "$2";;
 esac
@@ -101,7 +102,7 @@ printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
     run('chmod +x bin/* fs/etc/init.d/passwall2')
     def link_setup():
         run(f'cd {base} && ln -sfT {b} current && ln -sfT {a} previous')
-        run(f'ln -sfT "$FIX/{base}/current/catalog-v1.json" {ui}')
+        run(f'ln -sfT "$FIX/{base}/current/services.json" {ui}')
     def invoke(action,**kwargs): return run('sh fs/tool/update.sh '+action,**kwargs)
     link_setup()
     expected_cfg=(root/cfg).read_bytes()
@@ -128,13 +129,17 @@ printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
     diagnostic=invoke('rollback',ok=False)
     assert 'service recovery is unconfirmed' in diagnostic and (root/'start-tags').read_text().splitlines()[-2:]==['good','bad'],diagnostic
     assert run(f'readlink {base}/current').strip()==b
+    assert run(f'readlink {base}/previous').strip()==a and (root/base/a/'release').is_file()
     (root/'fail-all').unlink()
     # A single schedule pass repairs missing derivative files for the same version.
     write('online','bad');write(active,'ready');(root/base/'paused').unlink(missing_ok=True)
-    run(f'rm {base}/current/catalog-v1.json {ui}')
+    run(f'rm {base}/current/services.json {ui}')
     assert 'needs derived' in invoke('check',ok=False)
+    assert run(f'readlink {base}/previous').strip()==a
     invoke('update')
     assert run(f'cat {ui}')=='bad' and not (root/'unexpected-conversion').exists()
-    assert run(f'readlink {base}/previous').strip()==a
+    assert not os.path.lexists(root/base/'previous') and not (root/base/a).exists()
+    assert (root/base/modified/'geo').is_file() and run(f'readlink {base}/current').strip()==b
+    assert 'No previous subscription release' in invoke('rollback-check',ok=False)
     assert 'Already current' in invoke('update') and (root/cfg).read_bytes()==expected_cfg
     print('PASS offline preview/activation without runtime, missing current pointer, checked recovery failure, same-version repair and retry')

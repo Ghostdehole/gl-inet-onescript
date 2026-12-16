@@ -4,12 +4,14 @@ rr_xray_prepare(){
     local dir="$base/xray" slot src key last= needed=0 size hash name tag
     [ -n "$old_pointer" ] && valid_pointer "$old_pointer" || err 'No verified current release'
     src="$base/$old_pointer"
-    regular_file "$src/v2-slot" || err 'No installed native slot'
-    slot=$(cat "$src/v2-slot")
+    regular_file "$src/active-slot" || err 'No installed native slot'
+    slot=$(cat "$src/active-slot")
     case "$slot" in a|b) ;; *) err 'Invalid active slot';; esac
     tag=$(head -n1 "$src/release")
-    "$rrdir/pack.sh" list "$src/release" "$src/v2-$slot" >/dev/null || err 'Invalid active receipt'
-    lua "$rrdir/bundle.lua" xray "$src/v2-$slot/manifest-v2.json" "$src/release" >"$work/dats"
+    "$rrdir/pack.sh" list "$src/release" "$src/slot-$slot" >/dev/null || err 'Invalid active receipt'
+    local manifest="$src/slot-$slot/router-manifest.json"
+    if ! regular_file "$manifest";then manifest="$src/slot-$slot/manifest-v2.json";fi
+    lua "$rrdir/bundle.lua" xray "$manifest" "$src/release" >"$work/dats"
     [ "$(wc -l <"$work/dats")" -eq 2 ] || err 'Incomplete Xray manifest'
     key=${old_pointer#*/}
     [ ! -L "$dir" ] && [ ! -L "$dir/$key" ] || err 'Invalid Xray store'

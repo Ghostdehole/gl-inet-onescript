@@ -17,14 +17,16 @@ with tempfile.TemporaryDirectory() as directory:
     assert archive.read_bytes() == release["build"](root/"repeat").read_bytes(), "Archive is not reproducible"
     with tarfile.open(archive, "r:gz") as bundle:
         members = bundle.getnames()
+        assert not any('/v2/' in n or '/v1/' in n for n in members)
+        assert 'mt3600be/personal/rules/migrate-layout.sh' in members
         injectors = [n for n in members if n.endswith(".apk") and "/glinjector-" in n]
         assert injectors == ["mt3600be/assets/glinjector-3.0.7-r11.apk"], injectors
-        for name in ("personal/rules/v2/launch.sh", "personal/rules/v2/rpc.lua", "personal/rules/v2/overview.js",
+        for name in ("personal/rules/engine/launch.sh", "personal/rules/engine/rpc.lua", "personal/rules/luci/overview.js",
                      "view-cache-fix/install.sh", "view-cache-fix/view.ut", "hosts-fix/install.sh", "hosts-fix/hosts.js",
-                     "personal/rule-tools.sh", "personal/rules/menu.json", "personal/rules/platform-catalog.js",
-                     "personal/rules/v2/menu.json", "personal/rules/v2/acl.json", "personal/previous.sha256",
-                     "personal/rules/v2/schedule.sh", "personal/rules/v2/transaction.sh",
-                     "personal/rules/v2/xray.sh", "personal/rules/v2/filters.lua", "personal/rules/v2/filters.sh"):
+                     "personal/rule-tools.sh", "personal/rules/luci/platform-menu.json", "personal/rules/luci/platform-catalog.js",
+                     "personal/rules/luci/menu.json", "personal/rules/luci/acl.json", "personal/previous.sha256",
+                     "personal/rules/engine/schedule.sh", "personal/rules/engine/transaction.sh",
+                     "personal/rules/engine/xray.sh", "personal/rules/engine/filters.lua", "personal/rules/engine/filters.sh"):
             assert "mt3600be/"+name in members, name
         assert not any(x.endswith(("/hooks.awk","/options.json","/upstream.lua","/legacy.txt","/files.txt")) for x in members)
     compiled = (repository/"main.sh").read_text("utf-8")

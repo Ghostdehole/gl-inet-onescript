@@ -1,14 +1,14 @@
 // Run the shipped view in Chromium without granting it a real router session.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const source=fs.readFileSync(path.join(__dirname,'../personal/rules/v2/overview.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../personal/rules/luci/overview.js'),'utf8');
 const cssDir=process.argv[2];
 const themeCSS=cssDir?['base','admin'].map(k=>fs.readFileSync(path.join(cssDir,k+'.css'),'utf8')).join('\n'):'';
 const options={block_foreign_quic:false,reject_foreign_stun:false,block_encrypted_dns:true,
     firefox_canary:true,extra_ads:false,triple_dns:true,startup_guard:false,balanced_filter:false,phishing_active:false};
 const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'tproxy',tcp:'tproxy',
     installed:'rules-202612112204-00188fcced15',previous:'rules-202612102204-000000000000',
-    selected:true,attached:true,v2:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
+    selected:true,attached:true,has_bundle:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
 (async()=>{
     const browser=await chromium.launch({headless:true,executablePath:process.env.MT_BROWSER||undefined});
     try{
@@ -94,7 +94,7 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await page.getByText(/已暂停写入/).waitFor({timeout:3000});
             await page.evaluate(()=>window.mount({pending:true}));
             assert.ok(await quic.isDisabled());
-            await page.evaluate(()=>window.mount({active:false,installed:null,previous:null,v2:false}));
+            await page.evaluate(()=>window.mount({active:false,installed:null,previous:null,has_bundle:false}));
             assert.ok(await byName('安装规则').isEnabled());assert.ok(await quic.isDisabled());
             await page.evaluate(()=>window.mount({paused:true}));
             assert.ok(await byName('恢复更新').isEnabled());

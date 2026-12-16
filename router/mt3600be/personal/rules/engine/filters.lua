@@ -10,7 +10,7 @@ local function hex(s,n)
 end
 local function key(feed)
     local id=assert(feed.canonical_tag:match('^rules%-(%d%d%d%d%d%d%d%d%d%d%d%d%-%x+)$'))
-    local prefix='feeds-v1-'..id..'-'
+    local prefix=(feed.feed_tag:match('^feeds%-v1%-') and 'feeds-v1-' or 'feeds-')..id..'-'
     assert(#id==25 and feed.feed_tag:sub(1,#prefix)==prefix and hex(feed.feed_tag:sub(#prefix+1),16))
     return id
 end
@@ -34,10 +34,12 @@ local function bind(raw,feed,profile)
     for _,k in ipairs({'canonical_tag','feed_tag','client_checksums_sha256','data_checksums_sha256'}) do
         assert(feed[k] and x.core[k]==feed[k],'extension belongs to a different feed')
     end
-    local p='extensions-v1-'..key(feed)..'-'
+    local previous=feed.feed_tag:match('^feeds%-v1%-')~=nil
+    local p=(previous and 'extensions-v1-' or 'extensions-')..key(feed)..'-'
     assert(x.tag:sub(1,#p)==p and hex(x.tag:sub(#p+1),16))
     assert(x.pinned=='https://raw.githubusercontent.com/Ghostdehole/routing-rules/'..x.tag..'/')
-    assert(x.download=='https://github.com/Ghostdehole/routing-rules/releases/download/'..x.tag..'/')
+    assert(x.download=='https://github.com/Ghostdehole/routing-rules/releases/download/'..
+        (previous and x.tag or feed.canonical_tag)..'/')
     -- The tag suffix hashes the compact, sorted index without these three fields.
     -- Preserve the exact bytes (including the original array/map distinction).
     local body=raw:gsub('\n$','')
@@ -61,6 +63,29 @@ local function bind(raw,feed,profile)
     local now=os.date('!%Y-%m-%dT%H:%M:%SZ')
     local live=now>=life.source_utc and now<life.expires_utc
     local rows,total={},0
+    local scope={}
+    -- All host sets and their applicability are supplied by the same sealed
+    -- edition. A guard can only negate advertising, never the phishing pack.
+    if not previous and not phishing then
+        for _,name in ipairs(assert(first.ad_guard_for)) do
+            local group=assert(x.groups[name])
+            assert(not scope[name] and name~='phishing-active' and group.family=='filter'
+                and group.part=='names' and group.policy=='reject')
+            scope[name]=true
+        end
+        local seen={}
+        assert(#first.ad_guards==2)
+        for _,g in ipairs(first.ad_guards) do
+            local id,a=g.id,g.files.srs
+            assert(id:match('^ad%-guard%-[a-z]+$') and not seen[id] and #id<42 and g.part=='names')
+            assert(a.path=='sing-box/'..id..'.srs' and g.count>=1 and g.count<=2048)
+            assert(hex(a.sha256,64) and a.bytes>3 and a.bytes<=3145728 and math.floor(a.bytes)==a.bytes)
+            seen[id]=true
+            rows[#rows+1]={name=id..'.srs',tag='rrfilter.'..id,bytes=a.bytes,digest=a.sha256,guard=true}
+            total=total+a.bytes
+        end
+        for _,name in ipairs(names) do assert(scope[name],'incomplete guard binding') end
+    end
     for _,name in ipairs(names) do
         local g=x.groups[name]
         assert(g.enabled==false and g.policy=='reject' and g.family=='filter' and g.part=='names')
@@ -77,7 +102,7 @@ local function bind(raw,feed,profile)
                 count=count+shard.count
             end
             rows[#rows+1]={name=id..'.srs',digest=a.sha256,bytes=a.bytes,
-                active=(name==names[1])==live,tag='rrfilter.'..id}
+                active=(name==names[1])==live,tag='rrfilter.'..id,guarded=scope[name]}
         end
         assert(g.srs_bytes==bytes and (not phishing or g.count==count))
         total=total+bytes
@@ -97,7 +122,9 @@ local function selected(dir,feed,observed,profile)
     if swap then status=observed and 'expired_pending' or 'fresh_pending' end
     local out={}
     for _,r in ipairs(rows) do
-        if r.active~=swap then out[#out+1]={tag=r.tag,path=dir..'/'..r.name} end
+        if r.guard or r.active~=swap then
+            out[#out+1]={tag=r.tag,path=dir..'/'..r.name,guard=r.guard,guarded=r.guarded}
+        end
     end
     return out,status,first.validity.expires_utc,first.count
 end

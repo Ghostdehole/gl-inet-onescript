@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const resolve = (...parts) => path.resolve(__dirname, ...parts);
-const viewSource = fs.readFileSync(process.env.CATALOG_VIEW_JS || resolve('../personal/rules/platform-catalog.js'), 'utf8');
+const viewSource = fs.readFileSync(process.env.CATALOG_VIEW_JS || resolve('../personal/rules/luci/platform-catalog.js'), 'utf8');
 const uciSource = fs.readFileSync(process.env.LUCI_UCI_JS, 'utf8');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const realCatalog = process.env.CATALOG_JSON ? [

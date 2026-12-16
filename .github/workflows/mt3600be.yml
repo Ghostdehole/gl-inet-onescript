@@ -47,7 +47,8 @@ jobs:
           python3 -m pip install --only-binary=:all: --target "$RUNNER_TEMP/mt3600be-lua" lupa==2.6
           export PYTHONPATH="$RUNNER_TEMP/mt3600be-lua"
           python3 router/mt3600be/tests/routing-transaction.py
-          python3 router/mt3600be/tests/routing-v2.py
+          python3 router/mt3600be/tests/routing-layout.py
+          python3 router/mt3600be/tests/routing-native.py
       - name: Test QuickStart repository checks against valid and failed indexes
         run: python3 router/mt3600be/quickstart-fix/test.py
       - name: Check firewall warning decisions against synthetic rule snapshots
@@ -114,13 +115,17 @@ jobs:
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/patched.js"
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/tests/channel-browser.cjs \
             "$RUNNER_TEMP/luci-ui-fixture/www" "$RUNNER_TEMP/luci-ui-fixture/channel-patched.js"
-          published=https://github.com/Ghostdehole/routing-rules/releases/download/rules-202612152204-59d134cc90ef
+          curl --retry 3 -fsSL https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest -o "$RUNNER_TEMP/edition.json"
+          tag=$(jq -er '.tag_name | select(test("^rules-[0-9]{12}-[a-f0-9]{12}$"))' "$RUNNER_TEMP/edition.json")
+          published="https://github.com/Ghostdehole/routing-rules/releases/download/$tag"
           export CATALOG_JSON="$RUNNER_TEMP/catalog.json" CATALOG_POLICY="$RUNNER_TEMP/policy.json"
           export CATALOG_CSS="$RUNNER_TEMP/luci-ui-fixture/argon-css"
           curl --retry 3 -fsSL "$published/catalog.json" -o "$CATALOG_JSON"
           curl --retry 3 -fsSL "$published/policy.json" -o "$CATALOG_POLICY"
-          echo "52d603817155d0ba3834062d5f9958415f08ac095f894f9e1db251f828c039f5  $CATALOG_JSON" | sha256sum -c -
-          echo "0c23f18513e7b2ade6b533b66930289d92e1dbb9d6515875812ff2d648a4136d  $CATALOG_POLICY" | sha256sum -c -
+          for file in catalog.json policy.json; do
+            pin=$(jq -er --arg name "$file" '.assets[]|select(.name==$name)|.digest|select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/edition.json")
+            printf '%s  %s\n' "${pin#sha256:}" "$RUNNER_TEMP/$file" | sha256sum -c -
+          done
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/luci-browser/node_modules/playwright" LUCI_UCI_JS="$RUNNER_TEMP/luci-ui-fixture/www/luci-static/resources/uci.js" \
             node router/mt3600be/tests/platform-rows.cjs
           NODE_PATH="$RUNNER_TEMP/luci-browser/node_modules" node router/mt3600be/view-cache-fix/browser-test.cjs \
@@ -162,7 +167,7 @@ jobs:
           [[ "$(cat SHA256SUMS)" == "$(sha256sum "$file")" ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --verify-tag --draft --title "GL-MT3600BE · OpenWrt 25 · ${tag#mt3600be-op25-v}" \
-            --notes '分流增强新增活跃仿冒网站防护，按需加载原生 SRS，独立核验有效期、路由拒绝及 DNS 拦截。平台出站目录增加软件与安全筛选。可按产品、下载链路、整站、跟踪和告警逐项拦截，查看精确域名与子域范围。升级独立工具用 sh install.sh routing-enhance，需配合含 PfOpt 分组的新目录。默认不启用新增拦截，不修改 PassWall2 原包。' \
+            --notes '独立更新器支持 routing-rules 统一发布。广告例外随规则包下发，精确命中后沿用原出站和 DNS，仿冒与威胁包独立生效。升级使用 sh install.sh routing-enhance。成功验收后释放旧规则，不改 PassWall2 原包。' \
             "$file" SHA256SUMS
           gh api "repos/$GH_REPO/releases?per_page=50" > "$RUNNER_TEMP/receipt.json"
           python3 - "$RUNNER_TEMP/receipt.json" "$file" <<'PY'

@@ -2,25 +2,25 @@
 # Purge unused managed RAM caches and verified filter sidecars. Keep both rollback slots.
 set -eu
 umask 077
-parent=/tmp/routing-rules-v2
+parent=/tmp/routing-rules-cache
 store=/usr/share/routing-rules
 here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
 [ -d "$parent" ] && [ ! -L "$parent" ] || exit 0
 keep=" "
 kept_feeds=" "
 for root in "$store/current" "$store/previous"; do
-    [ -f "$root/v2-slot" ] || continue
+    [ -f "$root/active-slot" ] || continue
     for slot in a b;do
-        [ -d "$root/v2-$slot" ] || continue
-        key=$("$here/pack.sh" list "$root/release" "$root/v2-$slot")
+        [ -d "$root/slot-$slot" ] || continue
+        key=$("$here/pack.sh" list "$root/release" "$root/slot-$slot")
         keep="$keep$key "
-        feed=$(lua "$here/filters.lua" filter-key "$root/v2-$slot/index.json")
+        feed=$(lua "$here/filters.lua" filter-key "$root/slot-$slot/index.json")
         kept_feeds="$kept_feeds$feed "
     done
 done
 for profile in filters phishing;do
     [ -d "$store/$profile" ] && [ ! -L "$store/$profile" ] || continue
-    for dir in "$store/$profile"/feeds-v1-*;do
+    for dir in "$store/$profile"/feeds-*;do
         [ -d "$dir" ] && [ ! -L "$dir" ] || continue
         case "$kept_feeds" in *" ${dir##*/} "*) continue;;esac
         "$here/pack.sh" "$profile-retire" "$store/current/release" "$dir" || echo 'Kept an unrecognized filter sidecar' >&2

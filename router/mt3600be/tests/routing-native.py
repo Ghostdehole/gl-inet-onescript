@@ -14,13 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from lupa.lua51 import LuaRuntime, lua_type, LuaError
 
 repo = Path(__file__).resolve().parents[1]
-v2 = repo / 'personal/rules/v2'
-feed = 'feeds-v1-202612152204-59d134cc90ef-20ee7f655676933b'
-sidecar = 'extensions-v1-202612152204-59d134cc90ef-5dd755f4b752902b'
-base = 'https://github.com/Ghostdehole/routing-rules/releases/download/' + feed
-digest = 'e7a23f0ae9b9591cba115a9ccbb0f9c14c124ffb2a6254a083794ec6ba7468a9'
-manifest_pin='f2977db0d4d6750f41a22f0282cdeb9792122e2c8b00796dc78e5abd3091c56d'
-sidecar_pin='d0a2797d60cabe35150357bc2e9bd1e703b77d9e6ab45c615f69a24982b051d8'
+engine = repo / 'personal/rules/engine'
+download = 'https://github.com/Ghostdehole/routing-rules/releases/download/'
 targets = {
     '1.14.9': 'c2fb424dcdea87e0e17df60dfc87d42bed3e729c8b5ef01d3343c26ac3509f71',
     '1.14.7': 'eeefe94753321ecf679d5f12e5e7c287889304be50a7185b975a55a6e900fc39'
@@ -42,14 +37,44 @@ def fetch(url, dst, pin):
 
 
 def paired(root):
-    """Use a pinned, matching router/feed/extension publication. No 'latest' in tests."""
+    """Resolve once, pin by GitHub asset digest, never mix moving branch heads."""
     if 'MT_PACK' in os.environ:
-        return
+        d=Path(os.environ['MT_CORE_HOME'])
+        pins={'index.json':d/'export/clients/index.json','SHA256SUMS':d/'export/data/SHA256SUMS'}
+        index=json.loads(pins['index.json'].read_bytes())
+        name=Path(os.environ['MT_PACK']).with_name('router-manifest.json')
+        return (index['feed_tag'],download+index['canonical_tag'],
+                json.loads(name.read_bytes())['router']['sha256'],
+                {k:hashlib.sha256(f.read_bytes()).hexdigest() for k,f in pins.items()})
+    from time import sleep
+    api='https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest'
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(api, timeout=45) as source:
+                meta=json.load(source)
+            break
+        except OSError:
+            if attempt==2:raise
+            sleep(2**attempt)
+    tag=meta['tag_name']
+    assert re.fullmatch('rules-[0-9]{12}-[a-f0-9]{12}',tag) and not meta['draft'] and not meta['prerelease']
+    pins={f['name']:f['digest'].removeprefix('sha256:') for f in meta['assets']}
+    assert len(pins)==len(meta['assets']) and all(re.fullmatch('[a-f0-9]{64}',v) for v in pins.values())
+    base=download+tag
+    fetch(base+'/release.json',root/'release.json',pins.pop('release.json'))
+    release=json.loads((root/'release.json').read_bytes())
+    assert release['sha256']==pins and release['refs']['canonical']==tag
+    refs=release['refs']
+    feed,sidecar=refs['feed'],refs['extensions']
+    for prefix,value in [('feeds-',feed),('extensions-',sidecar)]:
+        assert re.fullmatch(prefix+tag[6:]+'-[a-f0-9]{16}',value)
+    print('Pinned',tag,feed,sidecar,flush=True)
     path=root/'filters'
     (path/'sing-box').mkdir(parents=True)
     raw='https://raw.githubusercontent.com/Ghostdehole/routing-rules/'+sidecar+'/'
-    fetch(base+'/manifest-v2.json',root/'manifest-v2.json',manifest_pin)
-    fetch(raw+'index.json',path/'index.json',sidecar_pin)
+    fetch(base+'/router-manifest.json',root/'router-manifest.json',pins['router-manifest.json'])
+    assert pins['extensions-index.json']==refs['extensions_index_sha256']
+    fetch(raw+'index.json',path/'index.json',refs['extensions_index_sha256'])
     data=json.loads((path/'index.json').read_bytes())
     assert data['tag']==sidecar and data['core']['feed_tag']==feed
     def part(f):
@@ -57,15 +82,17 @@ def paired(root):
         fetch(raw+f['path'],path/f['path'],f['sha256'])
     with ThreadPoolExecutor(4) as group:
         list(group.map(part,[s['files']['srs'] for key in ('balanced-combined','global-pro','cn-app-lite','phishing-active')
-                             for s in data['groups'][key]['shards']]))
+                             for s in data['groups'][key]['shards']]+
+                            [g['files']['srs'] for g in data['groups']['balanced-combined']['ad_guards']]))
     os.environ['MT_FILTERS']=str(path)
+    return feed,base,pins['router.tar.gz'],{'index.json':refs['feed_index_sha256'],'SHA256SUMS':pins['feed-SHA256SUMS']}
 
 
 def xray_check(root,mf):
     where=root/'xray-only'
     where.mkdir()
     for name in ['geosite.dat','geoip.dat']:
-        d=mf['legacy'][name]
+        d=mf['passwall'][name]
         if os.environ.get('MT_CORE_HOME'):
             data=(Path(os.environ['MT_CORE_HOME'])/'dist'/name).read_bytes()
             assert hashlib.sha256(data).hexdigest()==d['sha256']
@@ -84,7 +111,7 @@ def xray_check(root,mf):
         binary.chmod(0o700)
     assert subprocess.check_output([binary,'version'],text=True).split()[1]=='26.11.9'
     cfg=root/'xray.json'
-    cfg.write_text((v2/'xray.sh').read_text().split("<<'JSON'\n")[1].split('\nJSON')[0])
+    cfg.write_text((engine/'xray.sh').read_text().split("<<'JSON'\n")[1].split('\nJSON')[0])
     env=dict(os.environ,XRAY_LOCATION_ASSET=str(where))
     cmd=[binary,'run','-test','-c',cfg]
     subprocess.run(cmd,env=env,check=True,capture_output=True,cwd=where)
@@ -114,9 +141,9 @@ def get_core(root, version):
 
 
 def materialize(root):
-    pack = Path(os.environ.get('MT_PACK', root / 'router-v2.tar.gz'))
+    pack = Path(os.environ.get('MT_PACK', root / 'router.tar.gz'))
     if 'MT_PACK' not in os.environ:
-        fetch(base + '/router-v2.tar.gz', pack, digest)
+        fetch(base + '/router.tar.gz', pack, digest)
     assert hashlib.sha256(pack.read_bytes()).hexdigest() == os.environ.get('MT_PACK_SHA256', digest)
     with tarfile.open(pack) as t:
         for member in t:
@@ -128,7 +155,7 @@ def materialize(root):
                 assert hashlib.sha256(data).hexdigest() == p.name
             p.write_bytes(data)
     layout = json.loads((root/'layout.json').read_bytes())
-    return json.loads((root/'objects'/layout['links']['v2/policy.json']).read_bytes())
+    return json.loads((root/'objects'/layout['links']['policy.json']).read_bytes())
 
 
 def fixture(program):
@@ -183,7 +210,7 @@ def pack_test(tmp,lua,cache,meta,receipt,archive):
     paths[2].write_bytes(gzip.decompress(archive.read_bytes()))
     def call(op,*params):
         lua.globals().arg=lua.table_from([op]+[p.as_posix() for p in params])
-        lua.eval('dofile')((v2/'bundle.lua').as_posix())
+        lua.eval('dofile')((engine/'bundle.lua').as_posix())
     lua.execute('print=function(s) end')
     call('unpack',*paths)
     assert (root/'layout.json').read_bytes()==(tmp/'layout.json').read_bytes()
@@ -200,7 +227,7 @@ def pack_test(tmp,lua,cache,meta,receipt,archive):
     expect_error(call,'manifest',*paths[:2])
     paths[1].write_bytes(receipt.encode())
     for name in ('geoip.dat','geosite.dat'):
-        v=meta['legacy'][name]
+        v=meta['passwall'][name]
         with paths[1].open('ab') as f: f.write(f"{v['sha256']} {v['bytes']} {name}\n".encode())
     call('manifest',*paths[:2])
     meta['native']['dat_sha256']['geoip.dat']='0'*64
@@ -210,7 +237,7 @@ def pack_test(tmp,lua,cache,meta,receipt,archive):
 
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
-    paired(tmp)
+    feed,base,digest,pins=paired(tmp)
     program = materialize(tmp)
     cores = {version:get_core(tmp,version) for version in targets}
     ui, native = fixture(program)
@@ -229,7 +256,7 @@ with tempfile.TemporaryDirectory() as tmp:
             native['route'].setdefault('rule_set',[]).append(dict(tag=key,type='local',format='binary',
                 path='/tmp/etc/passwall2_tmp/singbox_srss/'+key+'.srs'))
     lua = LuaRuntime(unpack_returned_tuples=True)
-    for f in v2.glob('*.lua'):
+    for f in engine.glob('*.lua'):
         assert lua.eval('function(p) return type(loadfile(p)) end')(f.as_posix()) == 'function', f
     lua.globals().mock = lua.table_from(ui,recursive=True)
     lua.globals().parse_json=lambda s:lua.table_from(json.loads(s),recursive=True)
@@ -246,20 +273,20 @@ with tempfile.TemporaryDirectory() as tmp:
             }
         end}
     """)
-    read = lambda name:lua.eval('dofile')((v2/name).as_posix())
+    read = lambda name:lua.eval('dofile')((engine/name).as_posix())
     render, verify, settings = read('render.lua'),read('verify.lua'),read('settings.lua')
     cache = tmp.as_posix()
     if mapping:
-        pack=Path(os.environ.get('MT_PACK',tmp/'router-v2.tar.gz'))
-        mf=Path(os.environ.get('MT_MANIFEST',pack.with_name('manifest-v2.json')))
+        pack=Path(os.environ.get('MT_PACK',tmp/'router.tar.gz'))
+        mf=Path(os.environ.get('MT_MANIFEST',pack.with_name('router-manifest.json')))
         meta=json.loads(mf.read_bytes())
         xr=xray_check(tmp,meta)
         receipt=meta['canonical_tag']+'\n'+''.join(
-            f"{v['sha256']} {v['bytes']} {k}\n" for k,v in meta['legacy'].items() if not k.endswith('.dat'))
+            f"{v['sha256']} {v['bytes']} {k}\n" for k,v in meta['passwall'].items() if not k.endswith('.dat'))
         pack_test(tmp,lua,cache,meta,receipt,pack)
         lua.execute("collectgarbage('collect')")
         from native_storage import storage
-        storage(tmp,v2,cores['1.14.9'],xr,mf,pack,receipt,tmp/'xray-only',fetch,base,feed)
+        storage(tmp,engine,cores['1.14.9'],xr,mf,pack,receipt,tmp/'xray-only',fetch,base,feed,pins)
     dns = (repo/'personal/dns/mt3600be_dns.lua').as_posix()
     assert settings.bits(settings.defaults)=='001101000'
     old=pythonize(settings.defaults)
@@ -304,8 +331,9 @@ with tempfile.TemporaryDirectory() as tmp:
             assert status==actual and len(parts)>0
             prior,report,_,_=filt.selected(folder.as_posix(),feed,status!='balanced')
             assert report==('fresh_pending' if status=='balanced' else 'expired_pending')
-            assert len(prior)+len(parts)==len(allparts)
-            assert all(('balanced-combined' in p['tag'])==(status=='balanced') for p in pythonize(parts))
+            assert len(prior)+len(parts)==len(allparts)+2
+            assert sum(bool(p.get('guard')) for p in pythonize(parts))==2
+            assert all(('balanced-combined' in p['tag'])==(status=='balanced') for p in pythonize(parts) if not p.get('guard'))
             for bits in ('001101010','111111110'):
                 options=settings.decode(bits)
                 obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns,parts)
@@ -315,6 +343,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 for core in cores.values():
                     subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
                 expect_error(verify,obj,cache,settings.defaults)
+                for section in ('route','dns'):
+                    altered=pythonize(obj)
+                    rules=[r for r in altered[section]['rules'] if r.get('type')=='logical'
+                           and 'rrfilter.ad-guard-cn' in str(r)]
+                    assert len(rules)==1 and rules[0]['mode']=='and'
+                    rules[0]['rules'][1]['invert']=False
+                    expect_error(verify,lua.table_from(altered,recursive=True),cache,options,parts)
         phish=x['groups']['phishing-active']
         validity=phish['validity']
         _,pbody,phishparts,_=filt.bind(raw,feed,'phishing')
@@ -396,4 +431,4 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect_error(render,broken,cache,options,None,dns)
             obj.dns.final='direct'
             expect_error(verify,obj,cache,options)
-    print('PASS',checks,'real core checks, 32 rule combinations x 2 DNS policies x 2 core versions,',stats.assets,'V2 sets')
+    print('PASS',checks,'real core checks, 32 rule combinations x 2 DNS policies x 2 core versions,',stats.assets,'native sets')

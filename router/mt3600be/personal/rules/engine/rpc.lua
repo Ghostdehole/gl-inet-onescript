@@ -1,6 +1,6 @@
 #!/usr/bin/lua
 -- rpcd executable plugin. The ACL grants just these two methods to LuCI.
-local home='/usr/libexec/routing-rules/v2'
+local home='/usr/libexec/routing-rules/engine'
 local dir='/tmp/mt3600be-routing'
 local base='/usr/share/routing-rules'
 local j=require('luci.jsonc')
@@ -19,14 +19,14 @@ local function report()
     local n=cfg.node and u:get_all('passwall2',cfg.node) or {}
     local f=section('global_forwarding')
     local o=s.load()
-    local r={version='1.6.2',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
+    local r={version='1.6.3',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
         core=(version or ''):match('^[%d%.]+$') or '-',guard=guard=='guarded',pending=quiet~='clean',
-        paused=paused=='paused',scheduled=cron=='scheduled',active=false,tcp=tcp,
+        paused=paused=='paused',scheduled=cron=='scheduled' or cron=='daily',daily=cron=='daily',active=false,tcp=tcp,
         installed=s.tag(base..'/current/release'),previous=s.tag(base..'/previous/release'),
-        v2=s.read(base..'/current/v2-slot')~=nil,ipv6=f.ipv6_tproxy=='1',
+        has_bundle=s.read(base..'/current/active-slot')~=nil,ipv6=f.ipv6_tproxy=='1',
         selected=cfg.enabled=='1' and n.type=='sing-box' and n.protocol=='_shunt' and n.shunt_group=='CN',
         intact=integrity=='intact',attached=integrity=='intact' and section('global_app').sing_box_file==home..'/launch.sh'}
-    if r.attached and r.selected and not r.ipv6 and cfg.client_proxy=='1' and cfg.localhost_proxy=='0' and r.tcp==r.mode and r.v2 and r.guard==o.startup_guard then
+    if r.attached and r.selected and not r.ipv6 and cfg.client_proxy=='1' and cfg.localhost_proxy=='0' and r.tcp==r.mode and r.has_bundle and r.guard==o.startup_guard then
         local ok,a,b,c,d,filters,expires,native,phish=pcall(function()
             local conf=assert(j.parse(s.read('/tmp/etc/passwall2/acl/acl_default.json')))
             local count,status,until_utc,binary,p=dofile(home..'/runtime.lua').test(conf,nil,true)

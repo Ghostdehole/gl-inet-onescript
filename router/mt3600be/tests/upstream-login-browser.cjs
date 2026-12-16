@@ -130,7 +130,7 @@ async function check(browser, scheme, mode) {
                 assert.equal(target.origin, origin);
                 assert.match(target.searchParams.get('v'), /^stock-glui1-[0-9-]+$/);
                 assert.equal(response.status(), 200);
-                const src = item.title === '分流增强' ? 'v2/overview.js' : 'platform-catalog.js';
+                const src = item.title === '分流增强' ? 'luci/overview.js' : 'luci/platform-catalog.js';
                 const expected = fs.readFileSync(path.join(__dirname, '../personal/rules', src), 'utf8').replaceAll('\r\n', '\n');
                 assert.equal((await response.text()) === expected, true, 'wrong served script for ' + item.title);
                 await page.goto(origin + native + '/');

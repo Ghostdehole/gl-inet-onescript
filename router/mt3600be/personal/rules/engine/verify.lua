@@ -7,7 +7,7 @@ local function all(t)
 end
 local function check(c,cache,options,filters)
     local layout=object(cache..'/layout.json')
-    local opts=object(cache..'/objects/'..assert(layout.links['v2/options.json'])).defaults
+    local opts=object(cache..'/objects/'..assert(layout.links['options.json'] or layout.links['v2/options.json'])).defaults
     local triple=not options or options.triple_dns~=false
     for k,v in pairs(options or {}) do
         assert(type(v)=='boolean')
@@ -37,6 +37,32 @@ local function check(c,cache,options,filters)
     local function proxy(t)return t and out[t] and out[t].type~='direct' and out[t].type~='block' end
     assert(proxy(c.route.final) and c.route.default_domain_resolver.server=='remote')
     local byTag,dnsTag,udp443,stun={}, {},0,0
+    local allow,ads={},{}
+    for _,p in ipairs(filters or {}) do
+        if p.guard then allow[#allow+1]=p.tag end
+        if p.guarded then ads[#ads+1]=p.tag end
+    end
+    local checked={}
+    local function matches(rule,kind,layer)
+        if rule.type~='logical' then
+            for _,k in ipairs(rule.rule_set or {}) do
+                for _,excluded in ipairs(allow) do assert(excluded~=k,'unconditional guard') end
+                for _,blocked in ipairs(ads) do assert(blocked~=k,'unguarded advertising') end
+            end
+            return rule.rule_set or {}
+        end
+        assert(#allow>0 and #ads>0 and kind=='reject' and not checked[layer] and rule.mode=='and'
+            and not rule.invert and not rule.rule_set and #rule.rules==2,'bad guard operator')
+        local function same(a,b)
+            assert(type(a)=='table' and #a==#b,'incomplete guard set')
+            for i,k in ipairs(b) do assert(a[i]==k,'guard tags differ') end
+        end
+        local yes,no=rule.rules[1],rule.rules[2]
+        assert(not yes.invert and no.invert==true and not yes.rules and not no.rules)
+        same(yes.rule_set,ads);same(no.rule_set,allow)
+        checked[layer]=true
+        return yes.rule_set
+    end
     local function collect(m,k,n,i) if m[k] then assert(m[k][1]==n,'inconsistent policy') else m[k]={n,i} end end
     for i,r in ipairs(c.route.rules)do
         if r.action=='route' or r.action=='reject' then
@@ -44,7 +70,7 @@ local function check(c,cache,options,filters)
             assert(kind)
             if r.protocol=='stun' then assert(kind==(opts.reject_foreign_stun and 'reject' or 'proxy'));stun=stun+1 end
             if r.port==443 and r.network=='udp' and r.action=='reject' then udp443=udp443+1
-            else for _,k in ipairs(r.rule_set or {})do collect(byTag,k,kind,i) end end
+            else for _,k in ipairs(matches(r,kind,'route'))do collect(byTag,k,kind,i) end end
         end
     end
     assert(stun==1 and ((udp443>0)==opts.block_foreign_quic))
@@ -101,7 +127,7 @@ local function check(c,cache,options,filters)
         elseif r.server then assert(servers[r.server]) end
         local kind=r.server=='direct' and 'direct' or r.server and 'remote' or r.rcode=='NXDOMAIN' and 'reject'
         if kind then
-            for _,k in ipairs(r.rule_set or {})do
+            for _,k in ipairs(matches(r,kind,'dns'))do
                 assert(not k:match('%.ranges$'))
                 if kind=='direct' then assert(byTag[k] and byTag[k][1]=='direct','DNS not aligned with direct route') end
                 collect(dnsTag,k,kind,i)
@@ -131,8 +157,13 @@ local function check(c,cache,options,filters)
             local v=assert(refs[part.tag])
             assert(v.type=='local' and v.format=='binary' and v.path==part.path)
             assert(not expected[part.tag]);expected[part.tag]=true
-            optional_reject(part.tag,true)
-            assert(byTag[part.tag][2]>wx and dnsTag[part.tag][2]>dnsTag['rr2.split.PfWechat.names'][2])
+            if part.guard then
+                assert(checked.dns and checked.route)
+                optional_reject(part.tag,false)
+            else
+                optional_reject(part.tag,true)
+                assert(byTag[part.tag][2]>wx and dnsTag[part.tag][2]>dnsTag['rr2.split.PfWechat.names'][2])
+            end
         end
     end
     for k in pairs(refs) do

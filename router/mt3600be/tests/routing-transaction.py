@@ -6,13 +6,13 @@ import subprocess
 import tempfile
 
 component = Path(__file__).resolve().parents[1]
-src = component / 'personal/rules/v2'
+src = component / 'personal/rules/engine'
 bash = 'C:/Program Files/Git/bin/bash.exe' if os.name == 'nt' else '/bin/bash'
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     pwd = subprocess.check_output([bash, '-c', 'pwd'], cwd=root, text=True).strip()
     paths = r'(?<![\w./])/(?:tmp|etc|usr|var|proc)(?=/|\b)'
-    home = 'fs/usr/libexec/routing-rules/v2/'
+    home = 'fs/usr/libexec/routing-rules/engine/'
     opts = 'fs/etc/mt3600be-routing/options.json'
     cfg = 'fs/etc/config/passwall2'
     store = 'fs/usr/share/routing-rules/current'
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert (p.returncode == 0) == ok, (cmd, p.returncode, p.stdout, p.stderr)
         return p.stdout + p.stderr
 
-    # Same canonical tag, changed V2 data. First adoption and A/B swaps must
+    # Same canonical tag, changed native data. First adoption and A/B swaps must
     # both restore the exact old selector if startup fails after activation.
     write(home + 'transaction.sh', localize('transaction.sh'))
     write(home + 'pack.sh', '''#!/bin/sh
@@ -59,47 +59,48 @@ case "$1 $2" in
         case "$3" in balanced_filter) k=8;; phishing_active) k=9;; *)exit 1;;esac
         cut -c "$k" "$FIX/fs/etc/mt3600be-routing/options.json";;
     *"filters.lua filter-fresh") test ! -e "$FIX/expired";;
-    *"bridge.lua preview") echo v2;;
+    *"bridge.lua preview") echo engine;;
     *) exit 2;;
 esac
 ''')
-    for name in ['index.json','manifest-v2.json','SHA256SUMS','router-v2.tar.gz']:
+    for name in ['index.json','router-manifest.json','SHA256SUMS','router.tar.gz']:
         write('work/extension/' + name, 'new\n')
-        write(store + '/v2-a/' + name, 'old\n')
+        write(store + '/slot-a/' + name, 'old\n')
     write('work/release', 'tag\n')
     base = '''
 scriptdir="$FIX/fs/usr/libexec/routing-rules"
 work="$FIX/work"; newdir="$FIX/fs/usr/share/routing-rules/current"
 tag=tag; offline=0; core=true; new_pointer=same; old_pointer=same
 err(){ echo "$1";exit 1; }
+unavailable(){ err "$@"; }
 copy_atomic(){ cp "$1" "$2"; }
 regular_file(){ test -f "$1" && test ! -L "$1"; }
-. "$scriptdir/v2/transaction.sh"
+. "$scriptdir/engine/transaction.sh"
 '''
-    write(store + '/v2-slot','a\n')
+    write(store + '/active-slot','a\n')
     write('stop', 'fetch failed')
     assert 'retained' in run(base + 'rr_preflight', False)
     (root/'stop').unlink()
     run(base + 'core=false; rr_preflight', False)
-    assert (root/store/'v2-slot').read_text().strip() == 'a'
+    assert (root/store/'active-slot').read_text().strip() == 'a'
     run(base + '''
 rr_preflight; rr_stage; rr_switch
-test "$(cat "$newdir/v2-slot")" = b; rr_unswitch
-test "$(cat "$newdir/v2-slot")" = a
-test "$(cat "$newdir/v2-a/index.json")" = old
+test "$(cat "$newdir/active-slot")" = b; rr_unswitch
+test "$(cat "$newdir/active-slot")" = a
+test "$(cat "$newdir/slot-a/index.json")" = old
 ''')
-    (root/store/'v2-slot').unlink()
+    (root/store/'active-slot').unlink()
     run(base + 'offline=1;rr_preflight', False)
     write('fs/etc/mt3600be-routing/legacy-releases', 'tag\n')
     run(base + 'offline=1;rr_preflight')
     run(base + '''
 rr_preflight; rr_stage; rr_switch
-test "$(cat "$newdir/v2-slot")" = a; rr_unswitch
-test ! -e "$newdir/v2-slot"
+test "$(cat "$newdir/active-slot")" = a; rr_unswitch
+test ! -e "$newdir/active-slot"
 ''')
 
     # No real process, network, nftables or UCI access in these jobs.
-    write(store + '/v2-slot','a\n')
+    write(store + '/active-slot','a\n')
     write('fs/tmp/sysinfo/board_name', 'glinet,gl-mt3600be\n')
     write('fs/etc/version.build', '1204\n')
     write(guard + '/native.json', 'synthetic\n')
@@ -110,7 +111,7 @@ test ! -e "$newdir/v2-slot"
         assert (root/'downloads').read_text().splitlines()==[part+'-check' for part in calls]
     write('corrupt','corrupt feed')
     assert 'Keeping current release' in run(base+'action=update;rr_preflight',False)
-    assert (root/store/'v2-slot').read_text().strip()=='a'
+    assert (root/store/'active-slot').read_text().strip()=='a'
     (root/'corrupt').unlink()
     write(opts,'001101000\n')
     original = b"config global_forwarding\n\toption tcp_proxy_way 'tproxy'\nconfig nodes 'SavedChoice'\n"
@@ -127,7 +128,7 @@ esac
     write('bin/uci',r'''#!/bin/sh
 case "$*" in
     *tcp_proxy_way) awk -F"'" '/tcp_proxy_way/{print $2}' "$FIX/fs/etc/config/passwall2";;
-    *sing_box_file) echo "$FIX/fs/usr/libexec/routing-rules/v2/launch.sh";;
+    *sing_box_file) echo "$FIX/fs/usr/libexec/routing-rules/engine/launch.sh";;
     *) exit 2;;
 esac
 ''')
@@ -176,4 +177,4 @@ fi
     assert 'restored' in run(ctl+'recover "' + pwd+'/'+crash+'"')
     assert not (root/crash).exists()
     assert (root/opts).read_bytes() == b'001101000\n'
-    print('PASS offline V1/V2, A/B rollback, stale/pending/integrity, dry-run, startup and health failure, apply and crash recovery')
+    print('PASS offline baseline/native, A/B rollback, stale/pending/integrity, dry-run, startup and health failure, apply and crash recovery')
