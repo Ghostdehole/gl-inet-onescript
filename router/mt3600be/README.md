@@ -2,15 +2,17 @@
 
 适配基线是 GL-MT3600BE（Beryl 7）4.11.0 beta2-1204，OpenWrt 25.12-SNAPSHOT、Linux 6.12.94、APK 3.0.5。其他 OP25 构建需要重新验证。此包使用固件自己的包管理器安装在内置可写层。
 
-## 从 v1.6.0 升级页面
+## 升级页面
 
-已安装 v1.6.0 的设备只需用 **v1.6.1** 包执行 `sh install.sh view-cache-fix`。完整安装和 `sh install.sh routing-enhance` 也会核验页面加载补丁，即使两个服务脚本已经是最新版本。只更新这个补丁不会重启服务、切换节点或更改 DNS。分流后端沿用 v1.6.0。
+v1.6.2 在独立平台目录里增加了软件与安全分组。已有 v1.6.0 或 v1.6.1 的设备使用同一包的 `sh install.sh routing-enhance` 更新独立工具，按需更新规则目录，见[分类说明](#软件与安全)。仅安装缓存补丁不会增加新功能。
+
+仅需修复 v1.6.0 旧缓存时，用 **v1.6.2** 包执行 `sh install.sh view-cache-fix`。完整安装和 `sh install.sh routing-enhance` 也会核验页面加载补丁，即使两个服务脚本已经是最新版本。只更新这个补丁不会重启服务、切换节点或更改 DNS。分流后端沿用 v1.6.0。
 
 按平时的方式从 GlInjector 美化页进入 LuCI，点「服务 → 平台出站目录」。应看到「按平台」「按用途」「全部服务」「收起全部」，Google 默认折叠。再打开「分流增强」，确认能看到「PRO + TIF Mini + 秋风」开关。开关状态取决于已有配置。已打开的旧标签页需要重新进入或普通刷新一次，不需要清缓存。
 
 ## GlInjector 原版登录与壁纸上传
 
-v1.6.1 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI，再运行安装器并选一次 1，或执行 `sh install.sh all`。** 首次安装会应用作者个性化页面的默认外观，重新打开 GL 首页即可看到「登录」和「LuCI」两个按钮。只需 GL 美化组件时选 5，或执行 `sh install.sh glinjector`。已经安装 r11 的设备保留机主当前的外观选择。
+v1.6.2 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI，再运行安装器并选一次 1，或执行 `sh install.sh all`。** 首次安装会应用作者个性化页面的默认外观，重新打开 GL 首页即可看到「登录」和「LuCI」两个按钮。只需 GL 美化组件时选 5，或执行 `sh install.sh glinjector`。已经安装 r11 的设备保留机主当前的外观选择。
 
 在美化页输入密码后点右侧「LuCI」，HTTP 80 进入同源的 80，HTTPS 443 进入同源的 443。作者的按钮通过同源查询参数传递管理员凭据，HTTP 会在局域网上明文传输，记录完整 URL 的服务也可能保存密码。点左侧「登录」进入 GL 管理面板。直接打开 `http://192.168.8.1:8080/cgi-bin/luci/` 可使用 LuCI 原生登录表单。壁纸在「系统 → 个性化」更换，支持 JPG、PNG、APNG 和 GIF，单张上限 5 MiB。
 
@@ -19,7 +21,7 @@ v1.6.1 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂�
 | 尚未安装或已有 r11 | 运行 `all` 安装全套，或用 `glinjector` 单装。已有 r11 时核验现有文件。 |
 | 历史适配版 r9 | 同样运行 `glinjector` 或 `all`。安装器先获取并核验历史 r9 包，供本次升级失败时还原。离线时可从 v1.4.1 完整归档的 `mt3600be/assets/` 取出旧包，执行 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r9.apk sh install.sh glinjector`。 |
 | 曾装 r10 候选 | 使用本机保留的候选包，执行 `GLINJECTOR_PREVIOUS_APK=/tmp/glinjector-3.0.7-r10.apk sh install.sh glinjector`。安装器在变更前核对旧包。 |
-| 此前用 v1.4.1 创建的恢复记录 | 保存该记录与当时的完整 v1.4.1 归档；历史版本的手动恢复步骤见当时的说明。v1.6.1 的升级回退用于处理安装失败。 |
+| 此前用 v1.4.1 创建的恢复记录 | 保存该记录与当时的完整 v1.4.1 归档；历史版本的手动恢复步骤见当时的说明。v1.6.2 的升级回退用于处理安装失败。 |
 
 [历史 v1.4.1 的安装与回退说明](https://github.com/Ghostdehole/gl-inet-onescript/blob/mt3600be-op25-v1.4.1/router/mt3600be/README.md) · [作者发布的 IPK](https://github.com/VMatrices/glinjector/releases/tag/v3.0.7) · [登录按钮源码](https://github.com/VMatrices/glinjector/blob/7f0a391b3b2ece190c4fdc97dca11ed2efa838e5/views/src_core/core.js)
 
@@ -27,7 +29,7 @@ v1.6.1 统一安装 GlInjector 3.0.7-r11。**恢复出厂后，先在 GL 原厂�
 
 更新前可用 `df -h /tmp /overlay` 查看余量。包含两套核心的完整归档和解压目录会同时占用临时内存；两个核心解压后合计约 114 MiB。安装到默认路径时还要在内部可写存储中预留空间，以便完整写好新文件后替换旧文件。4 GB 运行内存不会增加板载闪存容量。空间不足时可在释放空间后重新执行。
 
-v1.6.1 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.9。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
+v1.6.2 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-box 1.14.9。后三者是 Cortex-A53/ARM64 可运行的构建。首次安装仍会从签名仓库取得缺失的系统依赖和 Geo 数据。可以在解压目录运行 `(cd personal/packages && sha256sum -c SHA256SUMS)` 独立核对。[组件来源与授权](build/THIRD-PARTY.md)
 
 | 使用场景 | 操作 |
 | --- | --- |
@@ -128,17 +130,17 @@ v1.6.1 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-bo
 
 ## 从电脑传入发行包
 
-1. 在电脑上下载 `mt3600be-op25-1.6.1.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.6.1.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
+1. 在电脑上下载 `mt3600be-op25-1.6.2.tar.gz` 和同页 `SHA256SUMS`。可在 Windows 用 `Get-FileHash .\mt3600be-op25-1.6.2.tar.gz -Algorithm SHA256` 核对文件。将压缩包通过局域网传到路由器的 `/tmp`。
 2. 在路由器的 SSH 终端依次执行以下命令。选择安装操作需要 root。
 
 ```sh
 cd /tmp
-tar -xzf mt3600be-op25-1.6.1.tar.gz
+tar -xzf mt3600be-op25-1.6.2.tar.gz
 sh mt3600be/install.sh check
 sh mt3600be/install.sh
 ```
 
-[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.1)
+[下载发行包和校验清单](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.2)
 
 ## QuickStart 重启后跳转到状态页
 

@@ -162,7 +162,7 @@ jobs:
           [[ "$(cat SHA256SUMS)" == "$(sha256sum "$file")" ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --verify-tag --draft --title "GL-MT3600BE · OpenWrt 25 · ${tag#mt3600be-op25-v}" \
-            --notes '修复从 GlInjector 登录 LuCI 后仍显示旧版平台出站目录和分流增强的问题。已装 v1.6.0 的设备可单独执行 sh install.sh view-cache-fix，重新进入页面即可，无需清浏览器缓存或重启代理。完整安装和 routing-enhance 同步包含修复。原版登录、代理核心与规则接口保持不变。' \
+            --notes '平台出站目录增加软件与安全筛选。可按产品、下载链路、整站、跟踪和告警逐项拦截，查看精确域名与子域范围。升级独立工具用 sh install.sh routing-enhance，需配合含 PfOpt 分组的新目录。默认不启用新增拦截，不修改 PassWall2 原包。' \
             "$file" SHA256SUMS
           gh api "repos/$GH_REPO/releases?per_page=50" > "$RUNNER_TEMP/receipt.json"
           python3 - "$RUNNER_TEMP/receipt.json" "$file" <<'PY'
