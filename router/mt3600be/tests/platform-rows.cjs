@@ -42,6 +42,8 @@ async function mount(page, mode = 'normal', catalog = null) {
             sample('PfSteam','Steam',40),sample('PfSteamDownloadCn','Steam 大陆下载',4),
             sample('PfSteamDownloadWorld','Steam 全球下载',5),sample('PfFirst','First',0),sample('PfMid','Middle',1),
             sample('PfLater','Later',2),sample('PfUnsafe','<img src=x>',10),
+            {...sample('PfOptPuaDown','下载器分发',5),position:'before_world',domains:['full:dl.example']},
+            {...sample('PfOptDepotPc','整站',6),position:'before_world',domains:['domain:example.org']},
             ...Array.from({length:65},(_,i)=> sample('PfOther'+i,'Other '+i,10+i))];
         if (mode === 'conflict') rows.push(section('PfLater','nodes',{remarks:'Existing unrelated node'}));
         const index = () => rows.forEach((r, i) => { r['.index'] = i; });
@@ -164,6 +166,27 @@ async function main() {
             if (['external-pw','external-network','baseline','conflict'].includes(mode)) assert.equal(result.writes.length,0, mode);
             else assert.ok(result.writes.length>0,mode);
         }
+        await mount(page);
+        const scope = page.getByLabel('显示范围');
+        await scope.selectOption('security');
+        assert.equal(await page.locator('details[open]').count(),0);
+        assert.equal(await page.locator('.pfc-group').count(),2);
+        await query.fill('dl.example');
+        assert.equal(await row('PfOptPuaDown').count(),1);
+        assert.equal(await row('PfYoutube').count(),0);
+        assert.deepEqual(await row('PfOptPuaDown').locator('option').evaluateAll(x=>x.map(o=>o.value)),['','_blackhole']);
+        await page.locator('.pfc-hosts summary').click();
+        assert.match(await page.locator('.pfc-hosts').innerText(),/dl\.example/);
+        assert.equal((await state()).writes.length,0);
+        await row('PfOptPuaDown').selectOption('_blackhole');
+        await save.click(); await page.waitForFunction(()=>window.testState().applied===1);
+        result=await state();
+        const selected=result.rows.find(r=>r['.name']==='Shunt');
+        assert.equal(selected.PfOptPuaDown,'_blackhole');
+        assert.equal(selected.PfOptDepotPc,undefined);
+        assert.equal(selected.PfYoutube,'HY2');
+        assert.equal(result.rows.find(r=>r['.name']==='PfOptPuaDown').domain_list,'full:dl.example');
+        assert.ok(result.rows.findIndex(r=>r['.name']==='PfOptPuaDown') < result.rows.findIndex(r=>r['.name']==='WorldFirst'));
         await mount(page,'readonly'); await query.fill('YouTube'); assert.equal(await row('PfYoutube').isDisabled(),true);
         if (realCatalog) {
             await mount(page,'normal',realCatalog);
@@ -180,6 +203,16 @@ async function main() {
                 await page.addStyleTag({content:theme});
             }
             assert.equal(await page.locator('details[open]').count(),0);
+            if (realCatalog.some(r=>r.id.startsWith('PfOpt'))) {
+                await scope.selectOption('security');
+                assert.equal(await page.locator('details[open]').count(),0);
+                await query.fill('PfOpt'.slice(2));
+                const ids=await page.locator('select[data-rule-id]').evaluateAll(a=>a.map(e=>e.dataset.ruleId));
+                assert.deepEqual(ids.sort(),realCatalog.filter(r=>r.id.startsWith('PfOpt')).map(r=>r.id).sort());
+                await query.fill('www.360.cn');
+                assert.equal(await row('PfOptQihooHome').count(),1);
+                await query.fill(''); await scope.selectOption('all');
+            }
             await query.fill('Claude'); assert.equal(await row('PfAnthropic').count(),1);
             await query.fill('PSN'); assert.equal(await row('PfPlaystation').count(),1);
             await query.fill('Steam');
@@ -197,6 +230,11 @@ async function main() {
             await query.fill('Steam');
             assert.equal(await row('PfSteamDownloadCn').count(),1);
             if(process.env.MT_IMAGES) await page.screenshot({path:path.join(process.env.MT_IMAGES,'steam-mobile.png')});
+        }
+        if (realCatalog && realCatalog.some(r=>r.id==='PfOptNavZip')) {
+            await query.fill('OptNavZip');
+            await page.locator('.pfc-hosts summary').first().click();
+            if(process.env.MT_IMAGES) await page.screenshot({path:path.join(process.env.MT_IMAGES,'security-mobile.png')});
         }
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         assert.deepEqual(errors,[]);

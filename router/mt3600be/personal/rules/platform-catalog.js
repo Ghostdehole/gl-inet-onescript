@@ -64,6 +64,12 @@ const topics = [
     ['Base', '基础分区与过滤', 'DomainsCn DomainsWorld DomesticRegion OverseasRegion AdsSafe Adjust Amplitude Addthis Addtoany Taboola Openx Pubmatic Sharethis Segment Ogury']
 ];
 const familyById = new Map();
+const security = [
+    ['Qihoo','360 · 软件与推广'], ['Nav','2345 · 软件与推广'], ['Tool','其他软件与工具'],
+    ['Pua','下载器与推广链路'], ['Depot','下载站整站'], ['Stat','网页统计与跟踪'],
+    ['Mobile','应用跟踪与归因'], ['Diag','设备诊断与遥测'], ['Ad','平台广告'], ['Alert','仿冒网站通报']
+];
+function isControl(id) { return /^PfOpt[A-Z][a-z]+[A-Z][a-z0-9]*$/.test(id); }
 for (const [key, label, members] of families)
     for (const name of members.split(' ')) familyById.set('Pf' + name, {key, label});
 for (const [key, label, members] of topics) {
@@ -129,8 +135,17 @@ return view.extend({
         const familiesInOrder = families.map(([key, label, members]) => ({
             key, label, rows: members.split(' ').map(name => byId.get('Pf' + name)).filter(Boolean)
         })).filter(group => group.rows.length);
+        const optional = entries.filter(i => isControl(i.id));
+        const ungrouped = new Set(optional);
+        for (const [code,label] of security) {
+            const rows = optional.filter(i => i.id.startsWith('PfOpt' + code) &&
+                /^[A-Z]/.test(i.id.slice(5 + code.length)));
+            for (const row of rows) ungrouped.delete(row);
+            if (rows.length) familiesInOrder.push({key:'Opt'+code, label, rows, security:true});
+        }
+        if (ungrouped.size) familiesInOrder.push({key:'OptOther', label:'其他可选拦截', rows:[...ungrouped], security:true});
         const collator = new Intl.Collator('zh-CN', {numeric: true});
-        const other = entries.filter(item => !familyById.has(item.id)).sort((a, b) =>
+        const other = entries.filter(item => !familyById.has(item.id) && !isControl(item.id)).sort((a, b) =>
             collator.compare(a.label, b.label) || a.id.localeCompare(b.id));
         const discovery = {
             Youtube:'油管 视频 流媒体', YoutubeMusic:'油管 音乐', GoogleGemini:'AI', GoogleScholar:'学术 教育',
@@ -148,6 +163,7 @@ return view.extend({
         const scope = E('select', {class:'cbi-input-select pfc-scope', 'aria-label':'显示范围'});
         for (const [value,label] of [['all','全部服务'], ['set','已设置出站'], ['edited','本次修改']])
             scope.add(new Option(label, value));
+        if (optional.length) scope.add(new Option('软件与安全 · ' + optional.length, 'security'));
         const collapse = E('button', {type:'button', class:'cbi-button pfc-collapse'}, '收起全部');
         const list = E('div', {class: 'pfc-list'});
         const matches = E('span', {class: 'pfc-muted', role: 'status'});
@@ -173,14 +189,24 @@ return view.extend({
             const selected = edits.has(item.id) ? edits.get(item.id) : originalValue.get(item.id);
             const select = E('select', {class: 'cbi-input-select pfc-select',
                 'data-rule-id': item.id, 'aria-label': item.label + ' 出站'});
-            for (const [value, label] of choices) select.add(new Option(label, value));
-            if (!knownChoices.has(selected))
+            const control = isControl(item.id);
+            const allowed = control ? [['', '沿用现有规则'], ['_blackhole', '拦截']] : choices;
+            for (const [value, label] of allowed) select.add(new Option(label, value));
+            if (!knownChoices.has(selected) || (control && !allowed.some(([v]) => v === selected)))
                 select.add(new Option('现有出站 · ' + nodeLabel(selected), selected));
             select.value = selected;
             select.disabled = !editable || busy || staged;
             const title = E('label', {for: 'pfc-' + item.id, class: 'pfc-name'}, [item.label]);
             select.id = 'pfc-' + item.id;
             const row = E('div', {class: 'pfc-row'}, [title, select]);
+            if (control) {
+                const hosts = (item.domains || []).map(s => s.replace(/^full:/,'').replace(/^domain:/,'含子域 · '));
+                const info = E('details', {class:'pfc-hosts'}, [
+                    E('summary', {}, [hosts.length + ' 条域名条件']),
+                    E('div', {}, hosts.map(s => E('div', {}, [s])))
+                ]);
+                row.insertBefore(E('div', {class:'pfc-ident'}, [title,info]), select);
+            }
             row.classList.toggle('pfc-edited', edits.has(item.id));
             select.addEventListener('change', () => {
                 if (busy || staged || !editable) return;
@@ -197,14 +223,20 @@ return view.extend({
             const term = query.value.trim().toLowerCase();
             const children = [];
             let total = 0;
-            let brand = false, subject = false;
+            let brand = false, subject = false, guard = false;
+            const expandSearch = Boolean(term) || scope.value === 'set' || scope.value === 'edited';
             const inScope = item => scope.value === 'all' || (scope.value === 'edited' ? edits.has(item.id) :
+                scope.value === 'security' ? isControl(item.id) :
                 Boolean(edits.has(item.id) ? edits.get(item.id) : originalValue.get(item.id)));
             for (const group of familiesInOrder) {
                 const allMatch = !term || (group.key + ' ' + group.label).toLowerCase().includes(term);
                 const rows = group.rows.filter(row => inScope(row) && (allMatch || searchable.get(row.id).includes(term)));
                 if (!rows.length) continue;
-                if (topics.some(([key]) => group.key === key)) {
+                if (group.security) {
+                    if (!guard) children.push(E('h3', {class:'pfc-heading'}, '软件与安全'),
+                        E('div', {class:'pfc-hint pfc-muted'}, '仅拦截选中的域名。沿用现有规则时，其他过滤仍生效。整站拦截会同时影响普通下载及更新。'));
+                    guard = true;
+                } else if (topics.some(([key]) => group.key === key)) {
                     if (!subject) children.push(E('h3', {class:'pfc-heading'}, '按用途'));
                     subject = true;
                 } else if (!brand) {
@@ -223,10 +255,10 @@ return view.extend({
                         filled = true;
                     }
                 }
-                details.open = Boolean(term) || scope.value !== 'all' || openFamilies.has(group.key);
+                details.open = expandSearch || openFamilies.has(group.key);
                 fill();
                 details.addEventListener('toggle', () => {
-                    if (!term && scope.value === 'all' && details.isConnected) {
+                    if (!expandSearch && details.isConnected) {
                         if (details.open) openFamilies.add(group.key);
                         else openFamilies.delete(group.key);
                     }
@@ -270,6 +302,8 @@ return view.extend({
         }
 
         function prepare(item, value) {
+            if (isControl(item.id) && value !== '' && value !== '_blackhole')
+                throw new Error('软件与安全只允许沿用现有规则或拦截。');
             const existing = uci.get(config, item.id);
             if (existing && (existing['.type'] !== 'shunt_rules' || existing.group !== owner.shunt_group ||
                 existing.remarks !== item.label)) throw new Error('规则名称冲突，请检查「' + item.label + '」。');
@@ -398,6 +432,7 @@ return view.extend({
             '.pfc-tools,.pfc-actions,.pfc-pages,.pfc-other-head{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}',
             '.pfc-tools{justify-content:space-between;margin-bottom:.8rem}.pfc-tools .pfc-search{width:min(27rem,100%);max-width:100%;min-height:2.5rem}',
             '.pfc-list{display:grid;gap:.55rem}.pfc-group{border:1px solid rgba(128,139,159,.35);border-radius:.55rem;overflow:hidden}',
+            '.pfc-hint{grid-column:1/-1;padding:0 0 .45rem;line-height:1.6}.pfc-ident{min-width:0}.pfc-ident .pfc-hosts{font-size:.9em;overflow-wrap:anywhere}.pfc .pfc-hosts>summary{display:list-item;cursor:pointer;padding:.2rem 0;font-weight:400;background:none;color:inherit;opacity:.8}.pfc-hosts>div{max-height:10rem;overflow:auto}',
             '.pfc-list>.pfc-heading{grid-column:1/-1;font-size:1em;margin:.6rem 0 .15rem;padding:0;background:none;box-shadow:none;border:none;color:inherit}.pfc-tools .pfc-scope{width:auto;min-width:8rem;max-width:100%}',
             '@media(min-width:940px){.pfc-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.pfc-list>details[open],.pfc-list>section,.pfc-list>.pfc-empty{grid-column:1/-1}}',
             '.pfc-group>summary,.pfc-other-head{padding:.8rem 1rem;background-color:rgba(120,132,155,.07);font-weight:600;min-height:2.85rem}',
