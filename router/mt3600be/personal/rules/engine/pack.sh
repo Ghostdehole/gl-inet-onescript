@@ -51,21 +51,47 @@ end
 LUA
     done | sort -nu
 }
-download() {
-    local url="$1" path="$2" max="$3" verify="$4" t=33 port
-    if [ "$max" -gt 1048576 ]; then t=165; fi
-    set -- -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time "$t" \
-        --max-filesize "$max" --speed-limit 1024 --speed-time 25 -o "$stage/dl" "$url"
-    if curl -q --noproxy '*' "$@" 2>/dev/null && "$verify" "$stage/dl"; then
-        echo "Native: direct OK ${path##*/}" >&2
-        mv "$stage/dl" "$path"; return
+# Called only by download. A bad hash cannot trigger extra attempts or a move.
+transfer() {
+    local rc
+    rm -f "$stage/dl" || return 1
+    if curl -q "$@" 2>/dev/null; then
+        "$verify" "$stage/dl" && return 0
+    else
+        rc=$?
+        case "$rc" in
+            5|6|7|16|18|28|35|52|55|56|92|95|97) transient=1 ;;
+        esac
+        echo "Native: curl $rc for ${path##*/}" >&2
     fi
-    for port in $(ports); do
-        case "$port" in ''|*[!0-9]*) continue;; esac
-        if curl -q --proxy "socks5h://127.0.0.1:$port" --noproxy '' "$@" 2>/dev/null && "$verify" "$stage/dl"; then
-            echo "Native: local proxy OK ${path##*/}" >&2
+    return 1
+}
+download() {
+    local url="$1" path="$2" max="$3" verify="$4" t=33 port delay transient connect=8
+    if [ "$max" -gt 1048576 ]; then t=165; fi
+    # One intermittent socket failure should not discard already verified shards.
+    # Always try the local proxy before sleeping. Keep the same pinned URL and verifier.
+    for delay in 0 2 5; do
+        if [ "$delay" != 0 ]; then
+            echo "Native: retry ${path##*/} in ${delay}s" >&2
+            sleep "$delay" || return 1
+            connect=18
+        fi
+        transient=0
+        set -- -fsSL --proto '=https' --proto-redir '=https' --connect-timeout "$connect" --max-time "$t" \
+            --max-filesize "$max" --speed-limit 1024 --speed-time 25 -o "$stage/dl" "$url"
+        if transfer --noproxy '*' "$@"; then
+            echo "Native: direct OK ${path##*/}" >&2
             mv "$stage/dl" "$path"; return
         fi
+        for port in $(ports); do
+            case "$port" in ''|*[!0-9]*) continue;; esac
+            if transfer --proxy "socks5h://127.0.0.1:$port" --noproxy '' "$@"; then
+                echo "Native: local proxy OK ${path##*/}" >&2
+                mv "$stage/dl" "$path"; return
+            fi
+        done
+        [ "$transient" = 1 ] || break
     done
     fail "no verified copy of ${path##*/}, keeping installed release"
 }

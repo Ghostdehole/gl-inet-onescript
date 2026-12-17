@@ -255,3 +255,53 @@ case "$MODE:$route:$kind" in
     run(f'ln -s "$FIX/external-asset" "{cached.relative_to(root).as_posix()}/catalog.json"')
     resume(False)
     print('PASS direct/proxy fallback, slow-link budgets, verified stored assets, corrupt/symlink rejection, retry and selection retention')
+
+    # Exercise the actual transfer loop offline. Never read a real node or run curl.
+    pack=(sources/'engine/pack.sh').read_text('utf8')
+    loop=pack[pack.index('transfer() {'):pack.index('[ ! -L "$pack" ]')]
+    assert 'download() {' in loop
+    fixture=loop+r'''
+set -eu
+stage="$FIX"
+fail(){ exit 75; }
+ports(){ echo 1080; }
+sleep(){ echo "wait-$1"; }
+valid(){ [ "$(cat "$1")" = verified ]; }
+curl(){
+    test "$1" = -q || exit 83
+    case "$2" in
+        --noproxy) route=D;;
+        --proxy) test "$3" = socks5h://127.0.0.1:1080 || exit 84; route=P;;
+        *) exit 85;;
+    esac
+    case "$*" in
+        *"--proto =https --proto-redir =https --connect-timeout "*" --max-time 33 --max-filesize 4357 --speed-limit 1024 --speed-time 25 -o $stage/dl https://example.invalid/guard.srs") :;;
+        *) exit 86;;
+    esac
+    [ ! -e "$stage/dl" ] || exit 87
+    echo "$route-$connect"
+    set -- $codes; rc=$1; shift; codes="$*"
+    case "$rc" in
+        bad) echo corrupt > "$stage/dl";return 0;;
+        0) echo verified > "$stage/dl";;
+        *) echo partial > "$stage/dl";return "$rc";;
+    esac
+}
+codes=$MODE
+echo retained > "$FIX/accepted"
+download https://example.invalid/guard.srs "$FIX/accepted" 4357 valid
+'''
+    for codes, trace, good in [
+        ('0','D-8',True),
+        ('28 0','D-8 P-8',True),
+        ('28 28 0','D-8 P-8 wait-2 D-18',True),
+        ('7 35 18 28 56 0','D-8 P-8 wait-2 D-18 P-18 wait-5 D-18 P-18',True),
+        ('28 28 28 28 28 28','D-8 P-8 wait-2 D-18 P-18 wait-5 D-18 P-18',False),
+        ('bad bad','D-8 P-8',False),
+        ('60 60','D-8 P-8',False),
+        ('22 22','D-8 P-8',False),
+    ]:
+        x=run(fixture,codes,good)
+        assert x.returncode==(0 if good else 75) and x.stdout.split()==trace.split(),(codes,x)
+        assert (root/'accepted').read_text().strip()==('verified' if good else 'retained')
+    print('PASS bounded per-file native retries, hash checks and retention')
