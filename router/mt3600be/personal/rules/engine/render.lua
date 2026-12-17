@@ -196,8 +196,45 @@ local function render(c,cache,opts,recorded,adapter,filters)
     local legacy={WorldFirst=true,DirectFront=true,ProxyFront=true,ProviderIP=true,CN=true}
     local extras={}
     for _,id in ipairs(order) do if not supported[id] and not legacy[id] then add(extras,id) end end
-    local function add_extras(part)
-        for _,id in ipairs(extras) do
+    -- Only authenticated, deny-only controls may precede the protection
+    -- block. An ordinary service can include a whole registry or CDN.
+    local slots,buckets={},{}
+    for _,s in ipairs(prog.optional_slots or {}) do
+        if s.part=='names' then slots[s.id]=s end
+    end
+    local late={}
+    -- Offline recovery may still point to a package predating this field.
+    -- These are selector IDs only. No domain data is maintained here.
+    local previous={'PfActivisionBlizzard','PfNvidia','PfSony','PfAlphabet','PfFastly','PfAkamai','PfGoogleRegistryTld'}
+    for i,id in ipairs((prog.router or {}).late_services or previous) do late[id]=i end
+    local function schedule(id,anchor)
+        buckets[anchor]=buckets[anchor] or {}
+        add(buckets[anchor],id)
+    end
+    for _,id in ipairs(extras) do
+        local s=slots[id]
+        if s and id:match('^PfOpt%w+$') and s.before=='PfAdsSafe' and
+            #s.choices==1 and s.choices[1]=='reject' and target(rows[id])=='reject' and
+            s.file=='sing-box/'..id..'.srs' and layout.links[s.file] then
+            schedule(id,'deny')
+        elseif late[id] then
+            schedule(id,'PfDomainsCn')
+        elseif s and (s.before=='PfOverseasRegion' or s.before=='hong-kong') then
+            schedule(id,s.before)
+        else
+            schedule(id,'after_ads')
+        end
+    end
+    if buckets.PfDomainsCn then
+        table.sort(buckets.PfDomainsCn,function(a,b) return late[a]<late[b] end)
+    end
+    local function add_extras(part,anchor)
+        local list=extras
+        if anchor then
+            list=buckets[anchor] or {}
+            buckets[anchor]=nil
+        end
+        for _,id in ipairs(list) do
             local r=rows[id]
             local p='sing-box/'..id..'.srs'
             local split=prefix..'split/'..id..'.'..part..'.srs'
@@ -208,7 +245,8 @@ local function render(c,cache,opts,recorded,adapter,filters)
                 if use==split or (isname and (r.domain or r.domain_suffix or r.domain_regex or r.domain_keyword or r.rule_set)) or
                     (not isname and r.ip_cidr and not (r.domain or r.domain_suffix or r.domain_regex or r.domain_keyword)) then
                     local dst=target(r)
-                    emit({rule_set={tag(use)}},dst,isname and (dst=='reject' and 'reject' or dns_for(dst)) or nil,false)
+                    emit({rule_set={tag(use)}},dst,isname and (dst=='reject' and 'reject' or dns_for(dst)) or nil,
+                        slots[id]~=nil and (anchor=='PfOverseasRegion' or anchor=='hong-kong'))
                 end
             else extra(id,part) end
         end
@@ -225,8 +263,9 @@ local function render(c,cache,opts,recorded,adapter,filters)
     for i,item in ipairs(prog.order) do
         local id,part=item.id,item.part
         assert(i==item.priority)
+        if part=='names' and buckets[id] then add_extras('names',id) end
         if id=='PfAdsSafe' and part=='names' then
-            add_extras('names')
+            add_extras('names','deny')
             if #blocks>0 then emit({rule_set=blocks},'reject','reject',false) end
             assert((#guarded>0)==(#guards>0))
             if #guarded>0 then
@@ -272,7 +311,10 @@ local function render(c,cache,opts,recorded,adapter,filters)
             local foreign=item.outbound=='default' or item.outbound=='hy2'
             emit(rule,out,dns,foreign and (part=='names' or part=='ranges'))
         end
+        -- The insertion point remains valid when the base ad rule is off.
+        if id=='PfAdsSafe' and part=='names' then add_extras('names','after_ads') end
     end
+    assert(not next(buckets),'missing optional service insertion point')
     assert(inserted)
     for _,id in ipairs(order) do assert(covered[id],'unassigned selector') end
     routeDNS({},'remote')

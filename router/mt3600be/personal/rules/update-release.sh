@@ -288,12 +288,21 @@ if [ "$old_pointer" = "$new_pointer" ]; then
     elif [ "$rr_dirty" = 0 ] && filter_current && { [ "$offline" = 0 ] && [ ! -s "$base/current/active-slot" ] || runtime_ready "$old_pointer"; }; then
         # The user may have changed a node, Geo label or update owner since the last run.
         cp -p "$pkg" "$work/cfg/passwall2"
-        validate_references
+        # A new adapter can repair the layout even when the feed has not
+        # changed. Preview only in tmpfs. Activation still goes through the
+        # complete transaction with the original config available for undo.
+        current_ads=absent
+        if [ -s "$base/current/ads.srs" ]; then current_ads=present; fi
+        lua "$helper" ads "$work/cfg" "$work/delta" "$current_ads" "$base/current"
         test "$config_hash" = "$(sha "$pkg")" && pending || err 'PassWall2 changed during verification'
-        if [ "$action" = resume ]; then rm -f "$base/paused"; fi
-        if [ "$action" = rollback ]; then : > "$base/paused"; fi
-        remember_edition success
-        echo "Already current: $tag";exit 0
+        if cmp -s "$pkg" "$work/cfg/passwall2"; then
+            validate_references
+            test "$config_hash" = "$(sha "$pkg")" && pending || err 'PassWall2 changed during verification'
+            if [ "$action" = resume ]; then rm -f "$base/paused"; fi
+            if [ "$action" = rollback ]; then : > "$base/paused"; fi
+            remember_edition success
+            echo "Already current: $tag";exit 0
+        fi
     fi
 fi
 while read -r hash size name; do

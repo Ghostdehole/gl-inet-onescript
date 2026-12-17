@@ -57,7 +57,12 @@ rr_unswitch(){ :; }
     write('bin/lua','''#!/bin/sh
 case "$2" in
   manifest) cat "$FIX/manifest-$(cat "$3")";;
-  catalog|selections|ads) exit 0;;
+  catalog|selections) exit 0;;
+  ads) if [ -f "$FIX/old-layout" ]; then
+           test "$5" = present || exit 3
+           test -s "$6/ads.srs" || exit 4
+           sed 's/old-order/new-order/g' "$3/passwall2" > "$3/repaired" && mv "$3/repaired" "$3/passwall2"
+       fi;;
   sync) test -s "$5/policy.json";;
   swap) mv -Tf "$3" "$4";;
   references) echo geosite-cn;;
@@ -142,4 +147,15 @@ printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
     assert (root/base/modified/'geo').is_file() and run(f'readlink {base}/current').strip()==b
     assert 'No previous subscription release' in invoke('rollback-check',ok=False)
     assert 'Already current' in invoke('update') and (root/cfg).read_bytes()==expected_cfg
+    # Same feed, old adapter order. Preview changes nothing. The first
+    # update repairs the order and the next one must leave the core alone.
+    write('old-layout','1');write(cfg,'old-order chosen-node')
+    before=(root/'start-tags').read_bytes()
+    assert 'Verified' in invoke('check')
+    assert (root/cfg).read_text()=='old-order chosen-node' and (root/'start-tags').read_bytes()==before
+    assert 'Installed' in invoke('update')
+    assert (root/cfg).read_text()=='new-order chosen-node'
+    assert 'Already current' in invoke('update')
+    assert (root/'start-tags').read_bytes()==before+b'bad\n'
+    assert not (root/'unexpected-conversion').exists()
     print('PASS offline preview/activation without runtime, missing current pointer, checked recovery failure, same-version repair and retry')

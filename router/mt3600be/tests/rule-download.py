@@ -83,6 +83,7 @@ case "$2" in
     fi
     case "$(cat "$3")" in prior|new) if [ "$(cat "$3")" = prior ]; then cat "$FIX/previous-manifest"; else cat "$FIX/new-manifest"; fi;; *) exit 9;; esac;;
   references) test ! -f "$FIX/reject-label" || exit 54; echo geosite-cn;;
+  ads) test "$5" = present && test -s "$6/ads.srs" && test "$3" != "$FIX/fs/etc/config" && cmp -s "$FIX/fs/etc/config/passwall2" "$3/passwall2" || exit 52;;
   catalog) test "$(cat "$3/catalog.json")" = newgood && touch "$FIX/validated-new-asset"; exit 17;;
   *) exit 18;; esac
 ''')

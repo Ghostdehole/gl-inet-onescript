@@ -306,6 +306,51 @@ with tempfile.TemporaryDirectory() as tmp:
         bits = f'{i:09b}'
         assert settings.bits(settings.decode(bits))==bits
     checks=0
+    # Deliberately present wide selectors first in UCI. The signed policy
+    # places deny-only controls before filters and registries after products.
+    def with_choices(use_ads):
+        chosen,config=fixture(program)
+        if not use_ads:
+            i=next(i for i,n in enumerate(chosen['rows']) if n['.name']=='PfAdsSafe')
+            del chosen['rows'][i],config['route']['rules'][i+2],chosen['node']['PfAdsSafe']
+        for name in ('PfGoogleRegistryTld','PfAlphabet','PfYoutubeMusic','PfAppleUpdate','PfOptQihooHome'):
+            if name in chosen['node']: continue
+            deny=name.startswith('PfOpt')
+            chosen['node'][name]='_blackhole' if deny else '_default'
+            chosen['rows'].append({'.name':name,'remarks':name,'group':'CN'})
+            config['route']['rules'].append(dict(action='reject' if deny else 'route',
+                domain=['synthetic.invalid'],**({} if deny else {'outbound':'proxy'})))
+        return chosen,config
+    links=json.loads((tmp/'layout.json').read_bytes())['links']
+    if all('sing-box/'+key+'.srs' in links for key in
+           ('PfGoogleRegistryTld','PfAlphabet','PfYoutubeMusic','PfAppleUpdate','PfOptQihooHome')):
+        def extra_order(options,parts=None):
+            for use_ads in (True,False):
+                chosen,config=with_choices(use_ads)
+                lua.globals().mock=lua.table_from(chosen,recursive=True)
+                obj,stats=render(lua.table_from(config,recursive=True),cache,options,None,dns,parts)
+                assert verify(obj,cache,options,parts)==stats.assets
+                result=pythonize(obj)
+                for section in ('route','dns'):
+                    rr=result[section]['rules']
+                    def at(key):
+                        return next(i for i,r in enumerate(rr) if key in r.get('rule_set',[]))
+                    def group(key):return at('rr2.group.Pf'+key)
+                    barrier=group('OptQihooHome')
+                    if parts is not None:
+                        phish=next(i for i,r in enumerate(rr) if any(t.startswith('rrfilter.phishing-active-') for t in r.get('rule_set',[])))
+                        assert barrier<phish
+                        barrier=phish
+                    if use_ads:
+                        assert barrier<group('AdsSafe')
+                        barrier=group('AdsSafe')
+                    assert barrier<group('YoutubeMusic')<group('Youtube')<group('Alphabet')
+                    assert barrier<group('AppleUpdate')<group('GoogleRegistryTld')
+                    assert group('Alphabet')<=group('GoogleRegistryTld')<group('DomainsCn')
+            lua.globals().mock=lua.table_from(ui,recursive=True)
+        for flags in ('000000000','001111000'): extra_order(settings.decode(flags))
+    else:
+        extra_order=None
     if os.environ.get('MT_FILTERS'):
         # Apply the same checks on a complete optional release, then simulate
         # clock skew and TIF expiry without waiting or changing the host clock.
@@ -385,6 +430,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 for i in range(1,len(ps)+1):
                     parts[len(parts)+1]=ps[i]
                 options=settings.decode('001111011' if combined else '001111001')
+                if extra_order and on and combined:
+                    extra_order(options,parts)
                 obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns,parts)
                 assert verify(obj,cache,options,parts)==stats.assets
                 conf=pythonize(obj)
