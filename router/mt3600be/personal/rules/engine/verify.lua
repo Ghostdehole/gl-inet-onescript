@@ -170,6 +170,30 @@ local function check(c,cache,options,filters)
         if k:match('^rrfilter%.') then assert(expected[k],'unexpected filter shard') end
     end
     if ads then assert(dnsTag['rr2.group.PfAdsSafe'][1]=='reject')end
+    -- Compare first deciding occurrences, not the order of rule_set declarations.
+    -- Several shards in one logical predicate share the same position.
+    for _,map in ipairs({byTag,dnsTag}) do
+        local wxpos=map['rr2.split.PfWechat.names'][2]
+        local campus=map['rr2.split.education-direct.names'][2]
+        assert(wxpos<campus,'WeChat must precede campus')
+        local last,first={},{}
+        local function stage(i,tag)
+            local pos=assert(map[tag],tag)[2]
+            first[i]=math.min(first[i] or pos,pos)
+            last[i]=math.max(last[i] or pos,pos)
+        end
+        for _,p in ipairs(filters or {}) do
+            if not p.guard then stage(p.guarded and 2 or 1,p.tag) end
+        end
+        if opts.extra_ads then stage(3,'rr2.group.ads-cn-extra') end
+        if ads then stage(4,'rr2.group.PfAdsSafe') end
+        for i=1,4 do
+            if first[i] then
+                assert(campus<first[i],'security and advertising priority mismatch')
+                campus=last[i]
+            end
+        end
+    end
     return count
 end
 return check

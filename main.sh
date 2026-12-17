@@ -2,9 +2,9 @@
 # Download and verify the pinned release for this device.
 set -eu
 umask 077
-release=mt3600be-op25-v1.6.4
-archive=mt3600be-op25-1.6.4.tar.gz
-archive_sha=462a61fa69ff707e4bdd571e6f111ee0f1d9bfc2af45bca6196e4ea26fbc13eb
+release=mt3600be-op25-v1.6.5
+archive=mt3600be-op25-1.6.5.tar.gz
+archive_sha=66aa31adc7ae722eb335f6da789d02785064a31907f123a9435ca7ad05dae286
 upstream=ff7ddd1e4059506e42679722e7d9d8b886ea593a
 upstream_sha=b62f28f137586bb20cf1066a20d83dddf8256047257fd273b5ee3f8b215911be
 repo=https://github.com/Ghostdehole/gl-inet-onescript

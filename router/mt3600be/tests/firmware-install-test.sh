@@ -263,6 +263,7 @@ UCI
 cat > "$root/tmp/personal-ci/policy/policy.json" <<'JSON'
 [
  {"id":"PfLocalDirect","label":"Local","domains":["domain:direct.example"],"ips":[],"outbound":"direct","position":"before_world","rank":1},
+ {"id":"PfWechat","label":"WeChat","domains":["domain:wx.example"],"ips":[],"outbound":"direct","position":"before_world","rank":2},
  {"id":"PfYoutube","label":"Video","domains":["domain:video.example"],"ips":[],"outbound":"hy2","position":"before_proxyfront","rank":10},
  {"id":"PfDomainsWorld","label":"World","domains":["geosite:geolocation-!cn"],"ips":[],"outbound":"default","position":"before_cn","rank":100}
 ]
@@ -286,7 +287,7 @@ from pathlib import Path
 p = Path(sys.argv[1])
 rows = json.loads((p / 'policy.json').read_text())
 rows.append(dict(id='PfAdsSafe', label='Ads', domains=['rule-set:local:/usr/share/routing-rules/current/ads.srs'],
-                 ips=[], outbound='reject', position='before_world', rank=2))
+                 ips=[], outbound='reject', position='before_world', rank=3))
 def fillers(prefix, count):
     return [dict(id=f'Pf{prefix}{i}', label=f'{prefix} {i}', domains=[f'full:{prefix.lower()}{i}.invalid'],
                  ips=[], outbound='default', position='before_proxyfront', rank=1000+i) for i in range(count)]

@@ -37,7 +37,18 @@ lua "$h" config "$t/upgrade" "$t/da" "$t/a"
 lua "$h" ads "$t/upgrade" "$t/da" present "$t/a"
 lua "$h" config "$t/fresh" "$t/db" "$t/b"
 lua "$h" ads "$t/fresh" "$t/db" present "$t/b"
+# Reproduce the old installer layout on a real UCI cursor before upgrading.
+lua - "$t" <<'LUA'
+local u=require('uci').cursor(arg[1]..'/upgrade',arg[1]..'/da')
+local n,i={},0
+u:foreach('passwall2',nil,function(r)n[r['.name']]=i;i=i+1 end)
+assert(n.PfWechat==n.PfLocalDirect+1 and n.PfEduDirect==n.PfWechat+1 and n.PfAdsSafe==n.PfEduDirect+1)
+assert(u:reorder('passwall2','PfWechat',n.PfAdsSafe))
+assert(u:commit('passwall2'))
+LUA
 lua "$h" sync "$t/upgrade" "$t/da" "$t/a" "$t/b" update "$t/ledger"
+lua "$h" ads "$t/upgrade" "$t/da" present "$t/b"
+lua "$h" ads "$t/upgrade" "$t/da" present "$t/b"
 lua "$h" semantic "$t/upgrade" "$t/da" > "$t/after"
 lua "$h" semantic "$t/fresh" "$t/db" > "$t/expected"
 cmp -s "$t/after" "$t/expected"

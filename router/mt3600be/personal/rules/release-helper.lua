@@ -45,6 +45,59 @@ local function section_indices(cur)
     cur:foreach('passwall2',nil,function(s) positions[s['.name']]=n; n=n+1 end)
     return positions
 end
+-- The aggregate campus selector is local to this adapter. In the published
+-- order the first two CN rules are the owner's direct list and WeChat.
+local function campus_anchor(indices)
+    local first=indices.PfLocalDirect
+    if first and indices.PfWechat==first+1 then return 'PfWechat' end
+    return 'PfLocalDirect'
+end
+
+-- Repair only the legacy installer layout in a staged config. Stop at any
+-- unknown section. Never move a user's service, set an outbound or add a row.
+local function priority_front(cur,byid)
+    local cfg='passwall2'
+    local n=section_indices(cur)
+    local first=n.PfLocalDirect
+    if not first or not n.PfEduDirect or not n.PfWechat then return false end
+    local ids={}
+    for id,i in pairs(n) do ids[i]=id end
+    local function managed(id)
+        return id and cur:get(cfg,id)=='shunt_rules' and cur:get(cfg,id,'group')=='CN'
+    end
+    for _,id in ipairs({'PfLocalDirect','PfWechat','PfEduDirect'}) do
+        if not managed(id) then return false end
+    end
+    local function control(id)
+        return id and byid[id] and id:match('^PfOpt%w+$') and managed(id)
+    end
+    local changed=false
+    if n.PfEduDirect==first+1 then
+        local i=first+2
+        while control(ids[i]) do i=i+1 end
+        if ids[i]=='PfAdsSafe' and managed(ids[i]) then i=i+1 end
+        if ids[i]~='PfWechat' then return false end
+        assert(cur:reorder(cfg,'PfWechat',first+1))
+        changed=true
+        n=section_indices(cur)
+        for id,j in pairs(n) do ids[j]=id end
+    end
+    if n.PfWechat~=first+1 or n.PfEduDirect~=first+2 or not managed('PfAdsSafe') then return changed end
+    -- Fresh installs can also have the two locked education rows. Preserve
+    -- their relative order and all existing opt-in control choices.
+    local i=first+3
+    while control(ids[i]) do i=i+1 end
+    if ids[i]=='PfAdsSafe' then
+        local last=i
+        while true do
+            local id=ids[last+1]
+            if not (control(id) or ((id=='PfEducationBistu' or id=='PfEducationChaoxing') and managed(id))) then break end
+            last=last+1
+        end
+        if last>i then assert(cur:reorder(cfg,'PfAdsSafe',last));changed=true end
+    end
+    return changed
+end
 local function update_policy(cur,old_dir,new_dir,old_catalog,ledger)
     local cfg='passwall2'
     local prior,prior_order=policy(old_dir)
@@ -63,7 +116,7 @@ local function update_policy(cur,old_dir,new_dir,old_catalog,ledger)
                 (old_ids[i+1] and start[old_ids[i+1]] and start[id]>start[old_ids[i+1]])) then preserve_position[id]=true end
     end
     local stock_position={}
-    for _,pair in ipairs({{'PfEduDirect','PfLocalDirect',1},{'PfAdsSafe','PfEduDirect',1},{'PfCnSupplement','CN',-1}}) do
+    for _,pair in ipairs({{'PfEduDirect',campus_anchor(start),1},{'PfAdsSafe','PfEduDirect',1},{'PfCnSupplement','CN',-1}}) do
         stock_position[pair[1]]=start[pair[1]] and start[pair[2]] and start[pair[1]]==start[pair[2]]+pair[3]
     end
     local function references(row,outbound)
@@ -165,8 +218,7 @@ local function update_policy(cur,old_dir,new_dir,old_catalog,ledger)
         end
         next_id=id
     end
-    -- The local education exception follows local direct, then ads; the China
-    -- supplement is the last rule before the CN anchor on a clean installation.
+    -- Re-anchor only stock positions after a published order change.
     if upstream_reordered or next(inserted) or next(retired) then
         local function place(id,anchor,offset)
             local n=section_indices(cur)
@@ -175,7 +227,7 @@ local function update_policy(cur,old_dir,new_dir,old_catalog,ledger)
             if n[id]<n[anchor] then at=at-1 end
             if n[id]~=at then assert(cur:reorder(cfg,id,at));edited=edited+1 end
         end
-        place('PfEduDirect','PfLocalDirect',1);place('PfAdsSafe','PfEduDirect',1)
+        place('PfEduDirect',campus_anchor(section_indices(cur)),1);place('PfAdsSafe','PfEduDirect',1)
         place('PfCnSupplement','CN',0)
     end
     return edited
@@ -335,10 +387,12 @@ elseif command=='ads' then
     local status=arg[4]
     assert(status=='present' or status=='absent')
     local target=status=='present' and link or inert
+    local _,byid=catalogue(arg[5])
+    local changed=false
     if cur:get(cfg,id) then
         local old=cur:get(cfg,id,'domain_list')
         assert(cur:get(cfg,id)=='shunt_rules' and cur:get(cfg,id,'group')=='CN' and (old==link or old==inert),'advertising section conflicts with custom configuration')
-        if target~=old then cur:set(cfg,id,'domain_list',target);assert(cur:commit(cfg)) end
+        if target~=old then assert(cur:set(cfg,id,'domain_list',target));changed=true end
     elseif status=='present' then
         local edu,i=nil,0
         cur:foreach(cfg,nil,function(s) if s['.name']=='PfEduDirect' then edu=i end;i=i+1 end)
@@ -347,13 +401,13 @@ elseif command=='ads' then
         assert(shunt and cur:get(cfg,shunt,'protocol')=='_shunt')
         cur:set(cfg,id,'shunt_rules')
         cur:set(cfg,id,'group','CN')
-        local _,byid=catalogue(arg[5])
         cur:set(cfg,id,'remarks',assert(byid[id],'missing published ad policy').label)
         cur:set(cfg,id,'domain_list',link)
         cur:set(cfg,shunt,id,'_blackhole')
         assert(cur:reorder(cfg,id,edu+1))
-        assert(cur:commit(cfg))
+        changed=true
     end
+    if priority_front(cur,byid) or changed then assert(cur:commit(cfg)) end
 elseif command == 'semantic' then
     -- Return the ordered runtime identity without mutable service bookkeeping.
     local cur = require('uci').cursor(arg[2], arg[3])
@@ -444,7 +498,8 @@ elseif command == 'config' then
     cur:set(cfg,'PfEduDirect','group','CN')
     cur:set(cfg,'PfEduDirect','domain_list','rule-set:local:/usr/share/routing-rules/current/education-direct.srs')
     cur:set(cfg,shunt,'PfEduDirect','_direct')
-    assert(cur:reorder(cfg,'PfEduDirect',personal+1))
+    local n=section_indices(cur)
+    assert(cur:reorder(cfg,'PfEduDirect',n[campus_anchor(n)]+1))
     local base='https://github.com/Ghostdehole/routing-rules/releases/latest/download/'
     cur:set(cfg,rule,'v2ray_location_asset','/usr/share/routing-rules/current/')
     cur:set(cfg,rule,'geosite_url',base .. 'geosite.dat')

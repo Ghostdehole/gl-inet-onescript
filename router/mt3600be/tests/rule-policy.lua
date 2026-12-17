@@ -14,6 +14,8 @@ local function row(id,rank,pos,out)
     return {id=id,label=id,domains={'domain:'..id:lower()..'.invalid'},ips={},rank=rank,position=pos or 'before_proxyfront',outbound=out or 'default'}
 end
 local old={row('PfLocalDirect',1,'before_world','direct'),row('PfDomainsWorld',999,'before_cn'),
+    row('PfWechat',2,'before_world','direct'),row('PfEducationBistu',3,'before_world','direct'),
+    row('PfEducationChaoxing',4,'before_world','direct'),row('PfAdsSafe',10,'before_world','reject'),
     row('PfOld',2),row('PfCustomized',3),row('PfOtherShunt',4),row('PfFirst',5),row('PfSecond',6),row('PfChangedDefault',7)}
 for i=1,40 do old[#old+1]=row('PfFill'..i,30+i) end
 local nextset={}
@@ -28,6 +30,7 @@ end
 nextset[#nextset+1]=row('PfNew',6.5)
 local optional={}
 for i=1,705 do optional[#optional+1]=row('PfOptional'..i,40+i) end
+optional[#optional+1]=row('PfOptExample',5,'before_world','reject')
 objects.old,objects.new,objects.optional=old,nextset,optional
 write(olddir..'/policy.json','old'); write(newdir..'/policy.json','new')
 write(olddir..'/catalog.json','optional');write(newdir..'/catalog.json','optional')
@@ -85,6 +88,48 @@ local function upgrade(name)
     run('sync',name,'unused',olddir,newdir,'update',tmp..'/delta')
 end
 local original=init('initial',olddir)
+local function ads(name,dir)
+    run('ads',name,'unused','present',dir)
+end
+local function position(name,id)
+    for i,s in ipairs(states[name].order) do if s==id then return i-1 end end
+end
+local function front(name)
+    return order(name,function(id) return id=='PfLocalDirect' or id=='PfEduDirect' or
+        id=='PfAdsSafe' or id=='PfWechat' or id:match('^PfEducation') or id=='PfOptExample' end)
+end
+local expected='PfLocalDirect PfWechat PfEduDirect PfEducationBistu PfEducationChaoxing PfAdsSafe'
+local lead=init('lead',olddir)
+ads('lead',olddir)
+assert(front('lead')==expected,'new install must protect WeChat before school, then ads')
+local function legacy(name)
+    states[name]=copy(states.lead)
+    local u=cursor(name)
+    u:reorder('','PfEduDirect',position(name,'PfLocalDirect')+1)
+    u:reorder('','PfAdsSafe',position(name,'PfEduDirect')+1)
+    return u
+end
+local upgraded=legacy('upgraded')
+upgrade('upgraded');ads('upgraded',newdir)
+assert(front('upgraded')==expected,'upgrade restores the managed prefix')
+local once=order('upgraded')
+ads('upgraded',newdir)
+assert(order('upgraded')==once,'repeat must not churn UCI order')
+local earlier=legacy('earlier')
+earlier:delete('','PfEducationBistu');earlier:delete('','PfEducationChaoxing')
+earlier:set('','PfOptExample','shunt_rules');earlier:set('','PfOptExample','group','CN')
+earlier:set('','Shunt','PfOptExample','_blackhole')
+earlier:set('','Shunt','PfSecond','MyNode')
+earlier:reorder('','PfOptExample',position('earlier','PfAdsSafe'))
+ads('earlier',olddir)
+assert(front('earlier')=='PfLocalDirect PfWechat PfEduDirect PfOptExample PfAdsSafe')
+assert(earlier:get('','Shunt','PfSecond')=='MyNode' and earlier:get('','Shunt','PfOptExample')=='_blackhole')
+local custom=legacy('owner')
+custom:set('','MyRule','shunt_rules');custom:set('','MyRule','group','CN')
+custom:reorder('','MyRule',position('owner','PfWechat'))
+local owner=order('owner')
+ads('owner',olddir)
+assert(order('owner')==owner,'never cross an unrecognised local selector')
 assert(not pcall(original.set,original,'passwall2','Shunt','PfOld','_default','extra'),
     'the native UCI binding rejects surplus arguments')
 init('clean',newdir)

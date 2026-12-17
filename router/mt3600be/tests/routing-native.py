@@ -394,6 +394,18 @@ with tempfile.TemporaryDirectory() as tmp:
                            if any(tag.startswith('rrfilter.phishing-active-') for tag in r.get('rule_set',[]))]
                     wx=next(i for i,r in enumerate(rules) if 'rr2.split.PfWechat.names' in r.get('rule_set',[]))
                     assert bool(signs)==on and all(i>wx and value==want for i,value in signs)
+                    edu=next(i for i,r in enumerate(rules) if 'rr2.split.education-direct.names' in r.get('rule_set',[]))
+                    assert wx<edu and all(i>edu for i,_ in signs)
+                    def misplaced(early,late):
+                        altered=pythonize(obj)
+                        rows=altered[section]['rules']
+                        rows.insert(early,rows.pop(late))
+                        expect_error(verify,lua.table_from(altered,recursive=True),cache,options,parts)
+                    misplaced(wx,edu)
+                    if on and combined:
+                        ad=next(i for i,r in enumerate(rules) if r.get('type')=='logical' and 'rrfilter.ad-guard-cn' in str(r))
+                        assert signs[0][0]<ad
+                        misplaced(signs[0][0],ad)
                 if on:
                     options.phishing_active=False
                     expect_error(verify,obj,cache,options,parts)
