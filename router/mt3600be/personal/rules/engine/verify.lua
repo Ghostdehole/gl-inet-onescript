@@ -5,6 +5,62 @@ local function object(p)return assert(j.parse(read(p)))end
 local function all(t)
     local a={};for _,r in ipairs(t)do assert(r.tag and not a[r.tag]);a[r.tag]=r end;return a
 end
+local function same(a,b,ignore)
+    if type(a)~='table' then return a==b end
+    if type(b)~='table' then return false end
+    for k,v in pairs(a) do
+        if not (ignore and ignore[k]) and not same(v,b[k]) then return false end
+    end
+    for k in pairs(b) do if not (ignore and ignore[k]) and a[k]==nil then return false end end
+    return true
+end
+
+-- Check complete fallback blocks after compaction. Merely finding three resolver
+-- addresses does not prove that a failed query stays on its original detour.
+local function check_chain(rows,servers,triple)
+    local ignore={action=true,server=true,tag=true,timeout=true}
+    local seen={}
+    local function pair(i,server,timeout)
+        local r=rows[i]
+        assert(r.action=='evaluate' and r.server==server and r.timeout==timeout and
+            type(r.tag)=='string' and #r.tag>0 and not seen[r.tag],'invalid DNS evaluation')
+        seen[r.tag]=true
+        for n,code in ipairs({'NOERROR','NXDOMAIN'}) do
+            assert(same(rows[i+n],{action='respond',match_response=r.tag,response_rcode=code}),
+                'invalid DNS response handling')
+        end
+    end
+    local i=1
+    while i<=#rows do
+        local r=rows[i]
+        if r.server and r.server~='direct' then
+            local s=servers[r.server]
+            assert(s.server=='1.1.1.1' and s.type=='https' and s.path=='/dns-query'
+                and (s.server_port or 443)==443,'unexpected primary DNS')
+            if triple then
+                local g,q='mt3600be-google-'..r.server,'mt3600be-quad9-'..r.server
+                local a,b=servers[g],servers[q]
+                assert(a.server=='8.8.8.8' and a.type=='https' and a.server_port==443 and a.path=='/dns-query'
+                    and b.server=='9.9.9.9' and b.type=='tls' and b.server_port==853
+                    and a.detour==s.detour and b.detour==s.detour,'unexpected DNS fallback')
+                pair(i,r.server,'2s')
+                pair(i+3,g,'4s')
+                local last=rows[i+6]
+                assert(last.action=='route' and last.server==q and last.timeout=='3s'
+                    and same(r,rows[i+3],ignore) and same(r,last,ignore),'DNS fallback scope changed')
+                i=i+6
+            else assert(r.action=='route','unexpected single DNS action') end
+            assert(same(r,{},ignore)==(i==#rows),'misplaced DNS default')
+        else
+            assert(r.action=='predefined' or (r.action=='route' and r.server=='direct'),'orphan DNS action')
+        end
+        i=i+1
+    end
+end
+
+local function tag_for(p)
+    return 'rr2.'..p:gsub('^sing%-box/','group/'):gsub('^v2/',''):gsub('/','.'):gsub('%.srs$','')
+end
 local function check(c,cache,options,filters)
     local layout=object(cache..'/layout.json')
     local opts=object(cache..'/objects/'..assert(layout.links['options.json'] or layout.links['v2/options.json'])).defaults
@@ -26,7 +82,7 @@ local function check(c,cache,options,filters)
     local count=0
     for p,digest in pairs(layout.links)do
         if p:match('%.srs$') then
-            local tag='rr2.'..p:gsub('^sing%-box/','group/'):gsub('^v2/',''):gsub('/','.'):gsub('%.srs$','')
+            local tag=tag_for(p)
             local f=assert(refs[tag],'missing active SRS')
             assert(f.type=='local' and f.format=='binary' and f.path==cache..'/objects/'..digest,'wrong asset')
             count=count+1
@@ -36,6 +92,17 @@ local function check(c,cache,options,filters)
     local out=all(c.outbounds)
     local function proxy(t)return t and out[t] and out[t].type~='direct' and out[t].type~='block' end
     assert(proxy(c.route.final) and c.route.default_domain_resolver.server=='remote')
+    local program=object(cache..'/objects/'..assert(layout.links['policy.json'] or layout.links['v2/policy.json']))
+    local foreign,local_dns={},{}
+    for _,item in ipairs(program.order) do
+        if item.part=='names' or item.part=='ranges' then
+            local t=tag_for(item.file)
+            if item.outbound=='default' or item.outbound=='hy2' then foreign[t]=true end
+            if item.dns=='adg' then local_dns[t]=true end
+        end
+    end
+    local direct_terms={domain={},domain_suffix={},domain_keyword={},domain_regex={}}
+    local controls={action=true,outbound=true,network=true,port=true}
     local byTag,dnsTag,udp443,stun={}, {},0,0
     local allow,ads={},{}
     for _,p in ipairs(filters or {}) do
@@ -68,20 +135,42 @@ local function check(c,cache,options,filters)
         if r.action=='route' or r.action=='reject' then
             local kind=r.action=='reject' and 'reject' or r.outbound=='direct' and 'direct' or proxy(r.outbound) and 'proxy'
             assert(kind)
-            if r.protocol=='stun' then assert(kind==(opts.reject_foreign_stun and 'reject' or 'proxy'));stun=stun+1 end
-            if r.port==443 and r.network=='udp' and r.action=='reject' then udp443=udp443+1
-            else for _,k in ipairs(matches(r,kind,'route'))do collect(byTag,k,kind,i) end end
+            if r.protocol=='stun' then
+                assert(stun==0 and kind==(opts.reject_foreign_stun and 'reject' or 'proxy'))
+                stun=i
+            end
+            if r.port==443 and r.network=='udp' and r.action=='reject' then
+                local next_rule=c.route.rules[i+1]
+                assert(not r.outbound and next_rule.action=='route' and proxy(next_rule.outbound)
+                    and not next_rule.network and not next_rule.port and not same(r,{},controls)
+                    and same(r,next_rule,controls),'unscoped UDP 443 rejection')
+                udp443=udp443+1
+            else
+                if kind=='direct' then
+                    for field,terms in pairs(direct_terms) do
+                        for _,v in ipairs(r[field] or {}) do terms[v]=true end
+                    end
+                end
+                for _,k in ipairs(matches(r,kind,'route'))do
+                    if opts.block_foreign_quic and foreign[k] and kind=='proxy' then
+                        local prev=c.route.rules[i-1]
+                        assert(prev.action=='reject' and prev.port==443 and prev.network=='udp','missing UDP 443 guard')
+                    end
+                    collect(byTag,k,kind,i)
+                end
+            end
         end
     end
-    assert(stun==1 and ((udp443>0)==opts.block_foreign_quic))
+    assert(stun>0 and ((udp443>0)==opts.block_foreign_quic))
     local function route(k,n)
         local v=assert(byTag['rr2.'..k],k);assert(v[1]==n,k);return v[2]
     end
     local wx=route('split.PfWechat.names','direct')
-    route('split.PfWechat.ranges','direct')
-    route('group.rtc-cn','direct')
-    route('group.rtc-world',opts.reject_foreign_stun and 'reject' or 'proxy')
-    route('network.stun-turn-ports',opts.reject_foreign_stun and 'reject' or 'proxy')
+    local wxip=route('split.PfWechat.ranges','direct')
+    local rtc=route('group.rtc-cn','direct')
+    local world=route('group.rtc-world',opts.reject_foreign_stun and 'reject' or 'proxy')
+    local turn=route('network.stun-turn-ports',opts.reject_foreign_stun and 'reject' or 'proxy')
+    assert(math.max(wx,wxip,rtc)<world and world<stun and stun<turn,'STUN priority changed')
     local dot=opts.block_encrypted_dns and 'reject' or 'proxy'
     route('network.dot-doq',dot)
     for _,t in ipairs({'cn','world'}) do
@@ -119,11 +208,24 @@ local function check(c,cache,options,filters)
     cur:foreach('passwall2','nodes',function(n)
         for _,k in ipairs({'address','download_address'}) do if n[k] then nodes[n[k]:lower():gsub('%.$','')]=true end end
     end)
+    check_chain(c.dns.rules,servers,triple)
     for i,r in ipairs(c.dns.rules)do
         if r.server=='direct' then
             assert(r.action=='route' and not r.invert)
-            assert(r.domain or r.domain_suffix or r.rule_set or r.domain_regex or r.domain_keyword,'unbounded ADG rule')
-            if i==1 and r.domain then for _,h in ipairs(r.domain)do assert(nodes[h])end end
+            local bounded=false
+            for field,values in pairs(r) do
+                if field~='action' and field~='server' then
+                    local terms=direct_terms[field]
+                    assert((terms or field=='rule_set') and type(values)=='table' and #values>0,'unbounded ADG rule')
+                    for _,v in ipairs(values) do
+                        if terms then
+                            assert(terms[v] or (i==1 and field=='domain' and nodes[v]),'unconfirmed ADG name')
+                        elseif v:match('^rr2%.') then assert(local_dns[v],'unconfirmed ADG group') end
+                    end
+                    bounded=true
+                end
+            end
+            assert(bounded,'unbounded ADG rule')
         elseif r.server then assert(servers[r.server]) end
         local kind=r.server=='direct' and 'direct' or r.server and 'remote' or r.rcode=='NXDOMAIN' and 'reject'
         if kind then

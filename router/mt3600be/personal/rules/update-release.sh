@@ -39,14 +39,17 @@ pending() {
 }
 switch_link() {
     tmp_link="$base/.link-${work##*.}"
-    test ! -e "$tmp_link" && test ! -L "$tmp_link"
-    ln -s "$1" "$tmp_link"
-    lua "$helper" swap "$tmp_link" "$2"
+    test ! -e "$tmp_link" && test ! -L "$tmp_link" || return 1
+    ln -s "$1" "$tmp_link" || return 1
+    if ! lua "$helper" swap "$tmp_link" "$2"; then
+        if [ -L "$tmp_link" ] && [ "$(readlink "$tmp_link")" = "$1" ]; then rm -f "$tmp_link"; fi
+        return 1
+    fi
 }
 semantic() { lua "$helper" semantic "$1" "$work/delta" > "$work/private.semantic" && sha "$work/private.semantic"; }
 copy_atomic() {
     local scratch
-    scratch=$(mktemp "${2%/*}/.routing-rules.XXXXXXXX")
+    scratch=$(mktemp "${2%/*}/.routing-rules.XXXXXXXX") || return 1
     cp -p "$1" "$scratch" && mv -f "$scratch" "$2" || { rm -f "$scratch"; return 1; }
 }
 remember_edition() {
@@ -82,6 +85,23 @@ wait_runtime() {
     for i in $(seq 1 100); do runtime_ready "$1" && return 0; sleep 2; done
     return 1
 }
+catalog_ready() {
+    curl -fsS --noproxy '*' --max-time 10 "http://127.0.0.1:8080/luci-static/resources/pw2-platform/services.json?version=$1" -o "$work/ui-http" &&
+        cmp -s "$work/ui-http" "$2/services.json"
+}
+recovered_runtime() {
+    timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- >"$work/rollback.log" 2>&1 || return 1
+    wait_runtime "$old_pointer" || return 1
+    # A process can be alive while DNS or transparent proxying is broken.
+    # Check the same data path as activation for managed native releases.
+    if [ -n "$old_pointer" ] && [ -e "$base/current/active-slot" ];then
+        regular_file "$base/current/active-slot" &&
+            "$rrdir/health.sh" >>"$work/rollback.log" 2>&1 || return 1
+        if [ "$missing_ui" = 0 ]; then
+            catalog_ready "$(head -n1 "$base/current/release")" "$base/current" || return 1
+        fi
+    fi
+}
 finish() {
     code=$?
     trap - EXIT HUP INT TERM
@@ -95,7 +115,8 @@ finish() {
                 return "$code"
             fi
         fi
-        rr_unswitch || echo 'native slot recovery failed' >&2
+        recovered_files=1
+        rr_unswitch || { recovered_files=0; echo 'native slot recovery failed' >&2; }
         if [ "$phase" -ge 1 ]; then
             curr=$(readlink "$base/current")
             if [ "$curr" = "$new_pointer" ]; then
@@ -113,17 +134,18 @@ finish() {
                 copy_atomic "$work/old/passwall2" "$pkg"
             fi
         fi
-        recovered_files=1
         if [ -n "$old_pointer" ]; then
-            [ "$(readlink "$base/current")" = "$old_pointer" ] || recovered_files=0
+            [ "$(readlink "$base/current")" = "$old_pointer" ] &&
+                valid_pointer "$old_pointer" && [ ! -L "$base/current/active-slot" ] || recovered_files=0
         elif [ -L "$base/current" ] || [ -e "$base/current" ]; then recovered_files=0; fi
         recovered_config=$(semantic /etc/config) || recovered_files=0
         before_config=$(semantic "$work/old") || recovered_files=0
         [ -n "$before_config" ] && [ "$recovered_config" = "$before_config" ] || recovered_files=0
-        if timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- >"$work/rollback.log" 2>&1 && wait_runtime "$old_pointer" && [ "$recovered_files" = 1 ]; then
+        if [ "$recovered_files" = 1 ] && recovered_runtime; then
             echo 'Activation failed; previous configuration restored and running again.' >&2
+            phase=0
         else
-            echo 'Activation failed. Recovery restart or runtime validation also failed; service recovery is unconfirmed.' >&2
+            echo 'Activation failed. Recovery files, restart or data path failed verification; service recovery is unconfirmed.' >&2
         fi
     fi
     if [ -n "$disk_stage" ] && [ -d "$disk_stage" ]; then
@@ -379,8 +401,7 @@ if [ -f "$base/current/active-slot" ]; then
     "$rrdir/health.sh" || err 'native data path failed validation'
 fi
 lua "$helper" selections "$work/old" /etc/config "$work/delta" "$work/egress-delta"
-curl -fsS --noproxy '*' --max-time 10 "http://127.0.0.1:8080/luci-static/resources/pw2-platform/services.json?version=$tag" -o "$work/ui-http"
-cmp -s "$work/ui-http" "$newdir/services.json" || err 'LuCI cannot serve the new platform catalogue'
+catalog_ready "$tag" "$newdir" || err 'LuCI cannot serve the new platform catalogue'
 if [ "$recovery_only" = 0 ] && [ -n "$old_pointer" ] && [ "$old_pointer" != "$new_pointer" ]; then switch_link "$old_pointer" "$base/previous"; fi
 if [ "$action" = rollback ]; then : > "$base/paused"; elif [ "$action" = resume ]; then rm -f "$base/paused"; fi
 phase=0

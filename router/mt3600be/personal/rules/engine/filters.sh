@@ -1,11 +1,14 @@
 # Sourced by pack.sh; reuse its strict HTTPS, direct-then-local-SOCKS transport.
 # The caller holds the update/apply lock. All downloads and checks run in RAM.
 profile=${mode%%-*}
+if [ -n "${4:-}" ];then read_pins "$4";fi
 case "$profile" in filters|phishing) ;; *) exit 2;;esac
 mode=filters-${mode#*-}
 filter_plan() {
+    if [ -n "${pinned_ext:-}" ];then valid "$1" "$ext_digest" || return 1;fi
     lua "$here/filters.lua" filter-plan "$1" "$pack/index.json" "$stage/body" "$profile" >"$stage/plan" || return 1
     edition=$(head -n1 "$stage/plan") || return 1
+    [ -z "${pinned_ext:-}" ] || [ "$edition" = "$pinned_ext" ] || return 1
     [ "$(sha "$stage/body"|cut -c1-16)" = "${edition##*-}" ] || return 1
     tail -n+2 "$stage/plan" >"$stage/parts"
 }
@@ -67,11 +70,16 @@ payload="$stage/sidecar"
 mkdir "$payload"
 cp "$pack/index.json" "$payload/feed.json"
 raw=https://raw.githubusercontent.com/Ghostdehole/routing-rules
-download "$raw/extensions/index.json" "$payload/index.json" 1048576 filter_plan
-# Require the same index at the immutable tag and at the publication head.
-pin=$(sha "$payload/index.json")
-pin_ok(){ valid "$1" "$pin"; }
-download "$raw/$edition/index.json" "$stage/tagged" 1048576 pin_ok
+if [ -n "${pinned_ext:-}" ];then
+    # The release already pins this index. No second moving-branch request.
+    download "$raw/$pinned_ext/index.json" "$payload/index.json" 1048576 filter_plan
+else
+    # A later manual opt-in has no update transaction. Verify both copies.
+    download "$raw/extensions/index.json" "$payload/index.json" 1048576 filter_plan
+    pin=$(sha "$payload/index.json")
+    pin_ok(){ valid "$1" "$pin"; }
+    download "$raw/$edition/index.json" "$stage/tagged" 1048576 pin_ok
+fi
 while read -r digest bytes part;do
     download "$raw/$edition/sing-box/$part" "$payload/$part" "$bytes" filter_valid
 done <"$stage/parts"

@@ -13,6 +13,41 @@ end
 local function num(x,lo,hi)
     return type(x)=='number' and x==math.floor(x) and x>=lo and x<=hi
 end
+-- Bind one release to both immutable data trees. Fetch the receipt only after
+-- validating its advertised URL, SHA-256 and size. Never follow a URL from it.
+local function receipt(meta,tag,path)
+    local j=loadfile_json(meta)
+    assert(core(tag) and j.tag_name==tag and j.draft==false and j.prerelease==false)
+    local base='https://github.com/Ghostdehole/routing-rules/releases/download/'..tag..'/'
+    local digests,bytes={},nil
+    for _,a in ipairs(j.assets) do
+        local name=a.name
+        local digest=type(a.digest)=='string' and a.digest:match('^sha256:([a-f0-9]+)$')
+        assert(name:match('^[%w][%w_.%-]*$') and not digests[name] and a.state=='uploaded'
+            and a.browser_download_url==base..name and hex(digest),'invalid release asset')
+        digests[name]=digest
+        if name=='release.json' then bytes=a.size end
+    end
+    assert(num(bytes,1,1048576))
+    if not path then print(digests['release.json']..' '..string.format('%d',bytes));return end
+    local r=loadfile_json(path)
+    local refs=r.refs
+    assert(r.schema==1 and refs.canonical==tag and hex(refs.feed_index_sha256)
+        and hex(refs.extensions_index_sha256))
+    for _,key in ipairs({'feed','extensions'}) do
+        local prefix=(key=='feed' and 'feeds-' or 'extensions-')..tag:sub(7)..'-'
+        local ref=refs[key]
+        assert(#ref==#prefix+16 and ref:sub(1,#prefix)==prefix and ref:sub(-16):match('^[a-f0-9]+$'))
+    end
+    digests['release.json']=nil
+    for name,digest in pairs(digests) do assert(r.sha256[name]==digest,'asset not sealed') end
+    for name,digest in pairs(r.sha256) do assert(digests[name]==digest,'missing release asset') end
+    assert(digests['extensions-index.json']==refs.extensions_index_sha256
+        and digests['router-manifest.json'] and digests['router.tar.gz'] and digests['feed-SHA256SUMS'])
+    print(table.concat({refs.feed,refs.feed_index_sha256,refs.extensions,
+                        refs.extensions_index_sha256,digests['feed-SHA256SUMS'],
+                        digests['router-manifest.json'],digests['router.tar.gz']},' '))
+end
 local function checkindex(p,tag)
     local j=loadfile_json(p)
     assert(core(tag) and j.schema==1 and j.canonical_tag==tag,'feed and canonical release differ')
@@ -142,7 +177,8 @@ local function pack(p,r,raw,dir)
     local tail=h:read('*a');assert(#tail<10240 and not tail:find('[^%z]'),'invalid trailer')
     h:close();write('verified.sha',table.concat(sums))
 end
-if arg[1]=='index' then checkindex(arg[2],arg[3])
+if arg[1]=='receipt' then receipt(arg[2],arg[3],arg[4])
+elseif arg[1]=='index' then checkindex(arg[2],arg[3])
 elseif arg[1]=='sums' then sums(arg[2])
 elseif arg[1]=='manifest' then
     local t=manifest(arg[2],arg[3]);print(t.sha256..' '..t.bytes..' '..t.layout_sha256)

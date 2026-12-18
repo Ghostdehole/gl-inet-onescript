@@ -39,10 +39,11 @@ with tempfile.TemporaryDirectory() as temp:
     write(home + 'transaction.sh', localize('transaction.sh'))
     write(home + 'pack.sh', '''#!/bin/sh
 case "$1" in
-    list) cat "$3/index.json";;
-    fetch) test ! -e "$FIX/stop" || exit 1; echo "$3/new";;
+    list) test ! -e "$FIX/fail-copy" || exit 1; cat "$3/index.json";;
+    fetch) test ! -e "$FIX/stop" && test "$(cat "$5")" = pins || exit 1; echo "$3/new";;
     cache) echo "$3/old";;
     filters-prepare|filters-check|phishing-check|phishing-prepare)
+        test -z "${4:-}" || test "$(cat "$4")" = pins || exit 1
         echo "$1" >>"$FIX/downloads"
         test "$1" != phishing-prepare || test ! -e "$FIX/corrupt" || exit 1
         echo "$FIX/testpack";;
@@ -52,6 +53,12 @@ esac
     write('bin/lua', '''#!/bin/sh
 case "$1 $2" in
     *portable.lua*) echo ok;;
+    *"bundle.lua receipt")
+        test "$3" = "$FIX/work/meta" && test "$4" = tag || exit 1
+        if [ -z "${5:-}" ];then echo "digest 12";else
+            test "$(cat "$5")" = publication && test ! -e "$FIX/mix" || exit 1
+            echo pins
+        fi;;
     *"bundle.lua manifest") test "$4" = "$FIX/work/full-receipt";;
     *"options.lua encode") echo "$3";;
     *"options.lua bits") cat "$FIX/fs/etc/mt3600be-routing/options.json";;
@@ -74,6 +81,11 @@ tag=tag; offline=0; core=true; new_pointer=same; old_pointer=same
 err(){ echo "$1";exit 1; }
 unavailable(){ err "$@"; }
 copy_atomic(){ cp "$1" "$2"; }
+download(){
+    test "$1" = https://github.com/Ghostdehole/routing-rules/releases/download/tag/release.json &&
+        test "$3" = 12 && test "$4" = digest || exit 1
+    echo publication > "$2"
+}
 regular_file(){ test -f "$1" && test ! -L "$1"; }
 . "$scriptdir/engine/transaction.sh"
 '''
@@ -81,11 +93,22 @@ regular_file(){ test -f "$1" && test ! -L "$1"; }
     write('stop', 'fetch failed')
     assert 'retained' in run(base + 'rr_preflight', False)
     (root/'stop').unlink()
+    write('mix','withdrawn or mismatched attachment')
+    assert 'Mixed publication' in run(base+'rr_preflight',False)
+    (root/'mix').unlink()
     run(base + 'core=false; rr_preflight', False)
     assert (root/store/'active-slot').read_text().strip() == 'a'
+    assert 'copy failed' in run(base + 'rr_preflight;touch "$FIX/fail-copy";rr_stage',False)
+    (root/'fail-copy').unlink()
+    assert not list((root/store).glob('.slot-*'))
     run(base + '''
 rr_preflight; rr_stage; rr_switch
-test "$(cat "$newdir/active-slot")" = b; rr_unswitch
+test "$(cat "$newdir/active-slot")" = b
+copy_atomic(){ :; }
+if rr_unswitch;then exit 1;fi
+test "$(cat "$newdir/active-slot")" = b
+copy_atomic(){ cp "$1" "$2"; }
+rr_unswitch;rr_unswitch
 test "$(cat "$newdir/active-slot")" = a
 test "$(cat "$newdir/slot-a/index.json")" = old
 ''')
