@@ -12,6 +12,7 @@ import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from lupa.lua51 import LuaRuntime, lua_type, LuaError
+from native_dns import altered_configs, check_dns
 
 repo = Path(__file__).resolve().parents[1]
 engine = repo / 'personal/rules/engine'
@@ -306,6 +307,7 @@ with tempfile.TemporaryDirectory() as tmp:
         bits = f'{i:09b}'
         assert settings.bits(settings.decode(bits))==bits
     checks=0
+    probes=0
     # Deliberately present wide selectors first in UCI. The signed policy
     # places deny-only controls before filters and registries after products.
     def with_choices(use_ads):
@@ -459,6 +461,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 cfg.write_text(json.dumps(conf),encoding='utf-8')
                 for core in cores.values():
                     subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
+                    if on and combined:
+                        probes+=check_dns(core,tmp,conf,'001111011')
         print('PASS 12 phishing checks on both cores including combined, standalone, expired and clock skew')
         lua.execute('os.date=real_date')
         print('PASS 12 filter checks on both real cores with active, expired and not-yet-valid TIF')
@@ -480,6 +484,12 @@ with tempfile.TemporaryDirectory() as tmp:
         for version,core in cores.items():
             subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
             checks+=1
+            if bits in ('000000000','101111000'):
+                probes+=check_dns(core,tmp,res,bits)
+        if bits=='101111000':
+            for count,changed in enumerate(altered_configs(res),1):
+                expect_error(verify,lua.table_from(changed,recursive=True),cache,options)
+            print('PASS',count,'invalid DNS, STUN and UDP 443 configurations rejected')
         if i==0:
             if mapping:
                 for key in ['geosite-google','geoip-google']:
@@ -494,3 +504,4 @@ with tempfile.TemporaryDirectory() as tmp:
             obj.dns.final='direct'
             expect_error(verify,obj,cache,options)
     print('PASS',checks,'real core checks, 32 rule combinations x 2 DNS policies x 2 core versions,',stats.assets,'native sets')
+    print('PASS',probes,'isolated router DNS queries, including outage, retry, NXDOMAIN and separate video detour')
