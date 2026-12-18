@@ -15,9 +15,9 @@ rr_manifest() {
     fi
 }
 rr_preflight() {
-    local oldpack= oldhash= oldfeed= newfeed= fresh= newhash= profile flag enabled filter_mode
+    local oldpack= oldhash= fresh= newhash= profile flag enabled filter_mode digest bytes
     want_filters=0
-    if [ -e "$newdir/active-slot" ];then
+    if [ -e "$newdir/active-slot" ] || [ -L "$newdir/active-slot" ];then
         regular_file "$newdir/active-slot" || err 'Unexpected native slot'
         rr_prev=$(cat "$newdir/active-slot")
         case "$rr_prev" in a|b) ;; *) err 'Invalid original native slot';; esac
@@ -33,7 +33,13 @@ rr_preflight() {
         fresh=$("$rrdir/pack.sh" cache "$work/release" "$rr_source") || err 'Cannot open saved native pack'
     else
         rr_source="$work/extension"
-        fresh=$("$rrdir/pack.sh" fetch "$work/release" "$rr_source" "$oldpack") || unavailable 'No usable publication; current version retained'
+        lua "$rrdir/bundle.lua" receipt "$work/meta" "$tag" >"$work/seal" ||
+            unavailable 'Missing release receipt. Keeping current release.'
+        read -r digest bytes <"$work/seal" || unavailable 'Invalid receipt metadata'
+        download "https://github.com/Ghostdehole/routing-rules/releases/download/$tag/release.json" "$work/release.json" "$bytes" "$digest"
+        lua "$rrdir/bundle.lua" receipt "$work/meta" "$tag" "$work/release.json" >"$work/pins" ||
+            unavailable 'Mixed publication. Keeping current release.'
+        fresh=$("$rrdir/pack.sh" fetch "$work/release" "$rr_source" "$oldpack" "$work/pins") || unavailable 'No usable publication; current version retained'
         newhash=${fresh##*/}
         if [ "$oldhash" != "$newhash" ] || ! cmp -s "$oldpack/index.json" "$rr_source/index.json"; then
             rr_dirty=1;rr_slot=a
@@ -52,7 +58,7 @@ rr_preflight() {
                 want_filters=1
                 filter_mode=$profile-prepare
                 if [ "$action" = check ];then filter_mode=$profile-check;fi
-                "$rrdir/pack.sh" "$filter_mode" "$work/release" "$rr_source" >/dev/null ||
+                "$rrdir/pack.sh" "$filter_mode" "$work/release" "$rr_source" "$work/pins" >/dev/null ||
                     unavailable 'Matching filter extension unavailable. Keeping current release.'
             done
         fi
@@ -72,10 +78,17 @@ rr_stage() {
             rmdir "$dest"
         fi
         test "$(df -k "$newdir" | awk 'END{print $4}')" -gt 24576 || err 'Not enough free flash to retain a rollback'
-        scratch=$(mktemp -d "$newdir/.slot-XXXXXXXX")
-        cp -p "$rr_source/index.json" "$rr_source/router-manifest.json" "$rr_source/router.tar.gz" "$rr_source/SHA256SUMS" "$scratch/"
-        "$rrdir/pack.sh" list "$work/release" "$scratch" >/dev/null || err 'native flash copy failed verification'
-        mv "$scratch" "$dest"
+        (
+            scratch=$(mktemp -d "$newdir/.slot-XXXXXXXX") || exit 1
+            trap 'if [ -d "$scratch" ] && [ ! -L "$scratch" ]; then
+                rm -f "$scratch/index.json" "$scratch/router-manifest.json" "$scratch/router.tar.gz" "$scratch/SHA256SUMS"
+                rmdir "$scratch"
+            fi' EXIT
+            cp -p "$rr_source/index.json" "$rr_source/router-manifest.json" "$rr_source/router.tar.gz" "$rr_source/SHA256SUMS" "$scratch/" || exit 1
+            "$rrdir/pack.sh" list "$work/release" "$scratch" >/dev/null || exit 1
+            [ ! -e "$dest" ] && [ ! -L "$dest" ] || exit 1
+            mv "$scratch" "$dest"
+        ) || err 'native flash copy failed verification'
         printf '%s\n' "$rr_slot" > "$work/active-slot"
     fi
 }
@@ -86,13 +99,24 @@ rr_switch() {
     fi
 }
 rr_unswitch() {
+    local selector current
     if [ "$rr_switched" = 1 ] && [ "$new_pointer" = "$old_pointer" ];then
+        selector="$newdir/active-slot"
+        [ ! -L "$selector" ] || return 1
+        # rr_switch arms recovery before the atomic write. A failed write may
+        # already have left the original state intact.
+        if [ ! -e "$selector" ];then [ -z "$rr_prev" ];return;fi
+        regular_file "$selector" || return 1
+        current=$(cat "$selector") || return 1
+        if [ -n "$rr_prev" ] && [ "$current" = "$rr_prev" ];then return 0;fi
+        [ "$current" = "$rr_slot" ] || return 1
         if [ -z "$rr_prev" ]; then
-            [ "$(cat "$newdir/active-slot")" = "$rr_slot" ] && rm -f "$newdir/active-slot"
+            rm -f "$selector" && [ ! -e "$selector" ] && [ ! -L "$selector" ]
             return
         fi
-        printf '%s\n' "$rr_prev" > "$work/rr-previous"
-        copy_atomic "$work/rr-previous" "$newdir/active-slot" || return 1
+        printf '%s\n' "$rr_prev" > "$work/rr-previous" || return 1
+        copy_atomic "$work/rr-previous" "$selector" || return 1
+        regular_file "$selector" && cmp -s "$work/rr-previous" "$selector"
     fi
 }
 rr_safe_slot() {

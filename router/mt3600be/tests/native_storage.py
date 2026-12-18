@@ -74,17 +74,25 @@ def storage(tmp, engine, sb, xr, mf, pack, receipt, dat, fetch, base, feed, pins
         s=s.replace('/usr/share/routing-rules',posix+'/state').replace('/usr/bin/sing-box','"$SB"').replace('/usr/bin/xray','"$XR"')
         script(name,s)
     script('bin/lua','#!/bin/sh\nexec "$PY" -B "$SUITE" "$@"\n')
+    if os.name=='nt':
+        # Git for Windows lacks flock. This fixture owns a single-use cache.
+        # Linux CI still acquires the actual file lock.
+        script('bin/flock','#!/bin/sh\ntest "$*" = "-w 45 7"\n')
     script('bin/curl',r'''#!/bin/sh
 set -eu
 while [ "$1" != -o ];do shift;done
+echo "$3" >>"$ROOT/downloads"
 case "$3" in
+    */"$FEED"/index.json) cp "$ROOT/state/current/slot-a/index.json" "$2"; exit;;
+    */feed-SHA256SUMS) cp "$ROOT/state/current/slot-a/SHA256SUMS" "$2"; exit;;
+    */router-manifest.json|*/router.tar.gz) cp "$ROOT/state/current/slot-a/${3##*/}" "$2"; exit;;
     */index.json) file=index.json;;
     */sing-box/*.srs) file=sing-box/${3##*/};;
     *) exit 42;;
 esac
 cp "$ROOT/remote/$file" "$2"
 ''')
-    env=dict(os.environ,MSYS='winsymlinks:sys',PY=Path(sys.executable).as_posix(),
+    env=dict(os.environ,MSYS='winsymlinks:sys',PY=Path(sys.executable).as_posix(),FEED=feed,
              ROOT=posix,SUITE=Path(__file__).resolve().as_posix(),SB=sb.as_posix(),XR=xr.as_posix())
     def run(code,ok=True):
         x=subprocess.run([shell,'-ec','export PATH="$ROOT/bin:$PATH"\n'+code],env=env,cwd=root,
@@ -96,6 +104,51 @@ cp "$ROOT/remote/$file" "$2"
         shutil.copytree(active,state/'current')
     else:
         run('cd state && ln -s releases/'+key+' current')
+    # No network in this tree. Use actual published bytes for both indexes,
+    # the receipt, the compressed SRS bundle and the optional filter shards.
+    publication=tmp/'release.json'
+    if not publication.exists():
+        publication=pack.with_name('release.json')
+    raw=publication.read_bytes()
+    data=json.loads(raw)
+    tag=data['refs']['canonical']
+    assert tag==receipt.splitlines()[0] and feed==data['refs']['feed']
+    assets=[dict(name=name,state='uploaded',browser_download_url=base+'/'+name,
+                 digest='sha256:'+sha,size=len(raw) if name=='release.json' else 10)
+            for name,sha in {**data['sha256'],'release.json':hashlib.sha256(raw).hexdigest()}.items()]
+    (root/'gh.json').write_text(json.dumps(dict(tag_name=tag,draft=False,prerelease=False,assets=assets)))
+    (root/'release.json').write_bytes(raw)
+    cmd='lua bundle.lua receipt gh.json '+tag
+    assert run(cmd)==hashlib.sha256(raw).hexdigest()+' '+str(len(raw))
+    run(cmd+' release.json > pins')
+    sealed=(root/'pins').read_text().strip().split()
+    assert sealed==[feed,pins['index.json'],data['refs']['extensions'],
+                    data['refs']['extensions_index_sha256'],pins['SHA256SUMS'],
+                    data['sha256']['router-manifest.json'], data['sha256']['router.tar.gz']]
+    for ref,value in [('feed','../untrusted'),('extensions','extensions-other'),
+                      ('extensions_index_sha256','a'*64),('canonical','old')]:
+        (root/'changed').write_text(json.dumps({**data,'refs':{**data['refs'],ref:value}}))
+        run(cmd+' changed',False)
+    (root/'changed').write_text(json.dumps({**data,'sha256':{**data['sha256'],'router.tar.gz':'1'*64}}))
+    run(cmd+' changed',False)
+    fetch_cmd='./pack.sh fetch state/current/release "$ROOT/ram/new" state/current/slot-a pins'
+    run(fetch_cmd)
+    assert (root/'ram/new/index.json').read_bytes()==(slot/'index.json').read_bytes()
+    assert '/'+feed+'/index.json' in (root/'downloads').read_text()
+    assert '/feeds/index.json' not in (root/'downloads').read_text()
+    (root/'wrong').write_text(' '.join([feed,'f'*64,*sealed[2:]])+'\n',newline='\n')
+    run(fetch_cmd.replace('/ram/new','/ram/bad').replace('slot-a pins','slot-a wrong'),False)
+    assert not (root/'ram/bad/index.json').exists()
+    for i, bad in [(0,'feeds-other'), (3,'x'*64), (4,'a'*63), (5,'1'*64), (6,'2'*64)]:
+        wrong=sealed.copy()
+        wrong[i]=bad
+        (root/'wrong').write_text(' '.join(wrong)+'\n',newline='\n')
+        run(fetch_cmd.replace('/ram/new','/ram/rejected-'+str(i)).replace('slot-a pins','slot-a wrong'),False)
+        assert not (root/'ram'/('rejected-'+str(i))/'router-manifest.json').exists()
+    for profile in ('filters','phishing'):
+        run('./pack.sh '+profile+'-check state/current/release state/current/slot-a pins')
+    assert '/'+sealed[2]+'/index.json' in (root/'downloads').read_text()
+    assert '/extensions/index.json' not in (root/'downloads').read_text()
     def filt(mode,ok=True):
         return run('./pack.sh filters-'+mode+' state/current/release state/current/slot-a',ok)
     installed=state/'filters'/feed
@@ -109,6 +162,8 @@ cp "$ROOT/remote/$file" "$2"
     assert not installed.exists()
     sample.write_bytes(raw)
     filt('prepare')
+    (root/'wrong').write_text(' '.join([*sealed[:3],'e'*64,*sealed[4:]])+'\n',newline='\n')
+    run('./pack.sh filters-check state/current/release state/current/slot-a wrong',False)
     assert filt('local')==posix+'/state/filters/'+feed
     groups=json.loads((installed/'index.json').read_bytes())['groups']
     assert len(list(installed.glob('*.srs')))==2+sum(len(groups[n]['shards']) for n in ('balanced-combined','global-pro','cn-app-lite'))

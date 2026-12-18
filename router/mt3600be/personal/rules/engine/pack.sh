@@ -30,13 +30,34 @@ index_ok() {
 }
 sums_ok() {
     valid "$1" "$data_hash" && lua_bundle sums "$1" "$meta_name" > "$stage/sums" &&
-        read -r manifest_hash archive_hash < "$stage/sums"
+        read -r manifest_hash archive_hash < "$stage/sums" || return 1
+    [ "$mode" != fetch ] ||
+        { [ "$manifest_hash" = "$sealed_manifest" ] && [ "$archive_hash" = "$sealed_archive" ]; }
 }
 meta_ok() {
     valid "$1" "$manifest_hash" && lua_bundle manifest "$1" "$release" > "$stage/manifest" &&
         read -r archive size layout < "$stage/manifest" && [ "$archive_hash" = "$archive" ]
 }
 file_ok() { valid "$1" "$archive" && [ "$(wc -c < "$1")" -eq "$size" ]; }
+read_pins() {
+    local value
+    [ -f "$1" ] && [ ! -L "$1" ] &&
+        read -r pinned_feed feed_digest pinned_ext ext_digest sums_digest sealed_manifest sealed_archive <"$1" ||
+        fail 'missing publication pins'
+    case "$pinned_feed:$pinned_ext" in
+        "feeds-${tag#rules-}-"????????????????":extensions-${tag#rules-}-"????????????????) ;;
+        *) fail 'wrong publication tags';;
+    esac
+    case "${pinned_feed##*-}${pinned_ext##*-}" in *[!a-f0-9]*) fail 'invalid publication tag';; esac
+    for value in "$feed_digest" "$ext_digest" "$sums_digest" "$sealed_manifest" "$sealed_archive"; do
+        [ "${#value}" = 64 ] || fail 'invalid publication digest length'
+        case "$value" in *[!a-f0-9]*) fail 'invalid publication digest';; esac
+    done
+}
+sealed_index() {
+    valid "$1" "$feed_digest" && index_ok "$1" &&
+        [ "$feed" = "$pinned_feed" ] && [ "$data_hash" = "$sums_digest" ]
+}
 ports() {
     local f
     for f in /tmp/etc/passwall2/nodesocks_default_*.json; do
@@ -102,8 +123,9 @@ filters-prepare|filters-check|filters-local|filters-retire|phishing-prepare|phis
     exit 0 ;;
 fetch)
     case "$pack" in /tmp/*) ;; *) fail 'fetch to RAM only';; esac
+    read_pins "${5:?}"
     mkdir "$pack"
-    download https://raw.githubusercontent.com/Ghostdehole/routing-rules/feeds/index.json "$pack/index.json" 524288 index_ok
+    download "https://raw.githubusercontent.com/Ghostdehole/routing-rules/$pinned_feed/index.json" "$pack/index.json" 524288 sealed_index
     url=https://github.com/Ghostdehole/routing-rules/releases/download/$tag
     download "$url/feed-SHA256SUMS" "$pack/SHA256SUMS" 524288 sums_ok
     download "$url/$meta_name" "$pack/$meta_name" 1048576 meta_ok

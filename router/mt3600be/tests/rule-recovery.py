@@ -32,8 +32,12 @@ rr_manifest(){ printf '%s/manifest.json\n' "$1"; }
 rr_preflight(){ rr_cache=; rr_source=; }
 rr_stage(){ :; }
 rr_switch(){ :; }
-rr_unswitch(){ :; }
+rr_unswitch(){ test ! -e "$FIX/fail-slot"; }
 ''')
+    write('fs/tool/engine/health.sh','''#!/bin/sh
+echo checked >>"$FIX/health-log"
+test ! -e "$FIX/fail-health"
+''').chmod(0o755)
     for tool in ('gate','prune','state'):
         write('fs/tool/engine/'+tool+'.sh','#!/bin/sh\nexit 0\n').chmod(0o755)
     base='fs/usr/share/routing-rules'
@@ -90,7 +94,8 @@ if [ "$1" = check ]; then test "$(cat "$3")" = ready; else echo '{"rules":[{}]}'
     write('bin/flock','#!/bin/sh\nexit 0\n')
     write('bin/curl','''#!/bin/sh
 case "$*" in
-  *127.0.0.1:8080/*) while [ "$1" != -o ]; do shift; done; cp "$FIX/fs/www/luci-static/resources/pw2-platform/services.json" "$2";;
+  *127.0.0.1:8080/*) while [ "$1" != -o ]; do shift; done
+      if [ -e "$FIX/fail-ui" ]; then echo stale > "$2"; else cp "$FIX/fs/www/luci-static/resources/pw2-platform/services.json" "$2"; fi;;
   *) echo request >> "$FIX/netlog"; [ -f "$FIX/online" ] || exit 7
      while [ "$1" != -o ]; do shift; done; cat "$FIX/online" > "$2";;
 esac
@@ -100,6 +105,7 @@ tag=$(head -n1 "$FIX/fs/usr/share/routing-rules/current/release")
 echo "$tag" >> "$FIX/start-tags"
 value=ready
 if [ -e "$FIX/fail-all" ] || [ "$tag" = "$(cat "$FIX/fail-one" 2>/dev/null)" ]; then value=broken; fi
+if [ -e "$FIX/fail-activation" ]; then rm "$FIX/fail-activation"; value=broken; fi
 mkdir -p "$FIX/fs/tmp/etc/passwall2/acl"
 printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
 ''')
@@ -158,4 +164,24 @@ printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
     assert 'Already current' in invoke('update')
     assert (root/'start-tags').read_bytes()==before+b'bad\n'
     assert not (root/'unexpected-conversion').exists()
+    # A running process alone must never mask a failed native slot reversal
+    # or a missing DNS / firewall path. Faults occur after the UCI swap.
+    write(f'{base}/{b}/active-slot','a\n')
+    for fault in ('fail-slot','fail-health','fail-ui','healthy'):
+        write(cfg,'old-order chosen-node')
+        write(fault,'1')
+        write('fail-activation','1')
+        starts=(root/'start-tags').read_bytes()
+        outcome=invoke('update',ok=False)
+        assert (root/cfg).read_text()=='old-order chosen-node'
+        assert run(f'readlink {base}/current').strip()==b
+        if fault=='healthy':
+            assert 'restored and running again' in outcome and 'Diagnostics in' not in outcome,outcome
+            assert (root/'start-tags').read_bytes()==starts+b'bad\nbad\n'
+        else:
+            assert 'service recovery is unconfirmed' in outcome and 'restored and running again' not in outcome,outcome
+            if fault=='fail-slot':
+                assert (root/'start-tags').read_bytes()==starts+b'bad\n'
+        (root/fault).unlink()
+    assert (root/'health-log').read_text().splitlines()==['checked']*3
     print('PASS offline preview/activation without runtime, missing current pointer, checked recovery failure, same-version repair and retry')
