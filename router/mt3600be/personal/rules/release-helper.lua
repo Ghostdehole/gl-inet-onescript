@@ -191,14 +191,16 @@ local function update_policy(cur,old_dir,new_dir,old_catalog,ledger)
             local p,q=indices[id],assert(indices[next_id])
             -- Keep unrelated rows in their current order. An insertion must precede
             -- its nearest published successor even when existing user rows intervene.
-            local move=p>q
-            if not move and upstream_reordered then
+            local target=p>q and q or p
+            if p<q and upstream_reordered then
+                -- Move right only past misplaced managed rows. Local rows
+                -- after the last inversion already have the right priority.
                 for _,key in ipairs(expected) do
-                    if indices[key]>p and indices[key]<q then move=true;break end
+                    local at=indices[key]
+                    if at>target and at<q then target=at end
                 end
             end
-            if move then
-                local target=p<q and q-1 or q
+            if target~=p then
                 if not inserted[id] then
                     for other,n in pairs(indices) do
                         if n>=math.min(p,target) and n<=math.max(p,target) and other~=id and

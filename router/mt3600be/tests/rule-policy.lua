@@ -164,6 +164,23 @@ local before_second
 for n,id in ipairs(states.cross.order) do if id=='PfSecond' then before_second=n-1 end end
 cross:reorder('','PfOptional3',before_second)
 assert(not pcall(upgrade,'cross'),'publishing cannot silently cross an assigned custom policy')
+-- First moves behind Second and ChangedDefault. Local choices immediately
+-- AFTER that span must stay put, even across an insert and a retirement.
+states.trailing=copy(states.initial)
+local tail=cursor('trailing')
+local after=position('trailing','PfChangedDefault')+1
+tail:reorder('','PfOptional3',after)
+tail:set('','PfOptional4','shunt_rules');tail:set('','PfOptional4','group','CN')
+tail:set('','Other','PfOptional4','MyNode')
+tail:reorder('','PfOptional4',after+1)
+upgrade('trailing')
+local first=position('trailing','PfFirst')
+assert(position('trailing','PfSecond')<first and position('trailing','PfChangedDefault')==first-1)
+assert(position('trailing','PfOptional3')==first+1 and position('trailing','PfOptional4')==first+2)
+assert(tail:get('','Shunt','PfOptional3')=='MyNode' and tail:get('','Other','PfOptional4')=='MyNode')
+local settled=order('trailing')
+run('sync','trailing','unused',newdir,newdir,'update',tmp..'/delta')
+assert(order('trailing')==settled,'a repeated update must not churn the local order')
 states.refs=copy(states.initial)
 local refs=cursor('refs')
 refs:set('','Shunt','type','sing-box')
