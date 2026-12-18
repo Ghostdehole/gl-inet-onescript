@@ -420,7 +420,18 @@ with tempfile.TemporaryDirectory() as tmp:
         legacy=json.dumps(legacy,separators=(',',':'),sort_keys=True)
         filt.bind(legacy,feed)
         expect_error(filt.bind,legacy,feed,'phishing')
-        for t,on in [(validity['source_utc'],True),(validity['expires_utc'],False),('1970-01-01T00:00:00Z',False)]:
+        # Independent sources issue updates at different hours. Exercising only
+        # the phishing start time can leave TIF on fallback in every joint test.
+        windows = (life, validity)
+        joint_start = max(w['source_utc'] for w in windows)
+        joint_end = min(w['expires_utc'] for w in windows)
+        checkpoints = {'1970-01-01T00:00:00Z'} | {
+            w[k] for w in windows for k in ('source_utc', 'expires_utc')
+        }
+        joint_checks = profile_checks = 0
+        for t in sorted(checkpoints):
+            on = validity['source_utc'] <= t < validity['expires_utc']
+            tif = life['source_utc'] <= t < life['expires_utc']
             lua.globals().test_utc=t
             ps,status,expires,count=filt.selected(folder.as_posix(),feed,None,'phishing')
             assert (len(ps)>0)==on and status==('active' if on else 'expired')
@@ -429,6 +440,11 @@ with tempfile.TemporaryDirectory() as tmp:
             assert bool(len(last))!=on and reported==('fresh_pending' if on else 'expired_pending')
             for combined in [False,True]:
                 parts=filt.selected(folder.as_posix(),feed)[0] if combined else lua.table()
+                if combined:
+                    active = {row['tag'] for row in pythonize(parts) if not row.get('guard')}
+                    profiles = ('balanced-combined',) if tif else ('global-pro', 'cn-app-lite')
+                    assert active == {'rrfilter.' + part['id'] for name in profiles
+                                      for part in x['groups'][name]['shards']}
                 for i in range(1,len(ps)+1):
                     parts[len(parts)+1]=ps[i]
                 options=settings.decode('001111011' if combined else '001111001')
@@ -461,9 +477,15 @@ with tempfile.TemporaryDirectory() as tmp:
                 cfg.write_text(json.dumps(conf),encoding='utf-8')
                 for core in cores.values():
                     subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
-                    if on and combined:
+                    profile_checks += 1
+                    if on and combined and tif:
+                        joint_checks += 1
+                    if combined and t == (joint_start if joint_start < joint_end else validity['source_utc']):
+                        assert on and (tif or joint_start >= joint_end)
                         probes+=check_dns(core,tmp,conf,'001111011')
-        print('PASS 12 phishing checks on both cores including combined, standalone, expired and clock skew')
+        assert (joint_checks >= len(cores)) == (joint_start < joint_end)
+        print('PASS', profile_checks, 'phishing checks across both freshness windows,',
+              joint_checks, 'with active TIF + phishing, including standalone, expiry and clock skew')
         lua.execute('os.date=real_date')
         print('PASS 12 filter checks on both real cores with active, expired and not-yet-valid TIF')
     for i in range(64):
