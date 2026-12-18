@@ -13,6 +13,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from lupa.lua51 import LuaRuntime, lua_type, LuaError
 from native_dns import altered_configs, check_dns
+from native_route import check_routes
 
 repo = Path(__file__).resolve().parents[1]
 engine = repo / 'personal/rules/engine'
@@ -308,6 +309,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert settings.bits(settings.decode(bits))==bits
     checks=0
     probes=0
+    route_probes=0
     # Deliberately present wide selectors first in UCI. The signed policy
     # places deny-only controls before filters and registries after products.
     def with_choices(use_ads):
@@ -483,6 +485,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     if combined and t == (joint_start if joint_start < joint_end else validity['source_utc']):
                         assert on and (tif or joint_start >= joint_end)
                         probes+=check_dns(core,tmp,conf,'001111011')
+                        route_probes+=check_routes(core,conf,'001111011')
         assert (joint_checks >= len(cores)) == (joint_start < joint_end)
         print('PASS', profile_checks, 'phishing checks across both freshness windows,',
               joint_checks, 'with active TIF + phishing, including standalone, expiry and clock skew')
@@ -508,6 +511,8 @@ with tempfile.TemporaryDirectory() as tmp:
             checks+=1
             if bits in ('000000000','101111000'):
                 probes+=check_dns(core,tmp,res,bits)
+            if bits in ('000000000','101111000','111111000'):
+                route_probes+=check_routes(core,res,bits)
         if bits=='101111000':
             for count,changed in enumerate(altered_configs(res),1):
                 expect_error(verify,lua.table_from(changed,recursive=True),cache,options)
@@ -527,3 +532,4 @@ with tempfile.TemporaryDirectory() as tmp:
             expect_error(verify,obj,cache,options)
     print('PASS',checks,'real core checks, 32 rule combinations x 2 DNS policies x 2 core versions,',stats.assets,'native sets')
     print('PASS',probes,'isolated router DNS queries, including outage, retry, NXDOMAIN and separate video detour')
+    print('PASS',route_probes,'loopback HTTP, TLS, STUN and UDP first-match checks with isolated outbounds')
