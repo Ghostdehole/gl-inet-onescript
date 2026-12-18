@@ -45,6 +45,22 @@ u:foreach('passwall2',nil,function(r)n[r['.name']]=i;i=i+1 end)
 assert(n.PfWechat==n.PfLocalDirect+1 and n.PfEduDirect==n.PfWechat+1 and n.PfAdsSafe==n.PfEduDirect+1)
 assert(u:reorder('passwall2','PfWechat',n.PfAdsSafe))
 assert(u:commit('passwall2'))
+-- Compare with a fresh install that has the same local selection immediately
+-- after the pair. The retired and newly inserted rows must not drag it along.
+for _,spec in ipairs({{'upgrade','da','PfTestSecond'},{'fresh','db','PfTestFirst'}}) do
+ local cur=require('uci').cursor(arg[1]..'/'..spec[1],arg[1]..'/'..spec[2])
+ local index,count=nil,0
+ cur:foreach('passwall2',nil,function(r)
+    if r['.name']==spec[3] then index=count end
+    count=count+1
+ end)
+ assert(cur:set('passwall2','PfOptional3','shunt_rules'))
+ assert(cur:set('passwall2','PfOptional3','group','CN'))
+ assert(cur:set('passwall2','PfOptional3','domain_list','full:optional3.invalid'))
+ assert(cur:set('passwall2','Shunt','PfOptional3','Example'))
+ assert(cur:reorder('passwall2','PfOptional3',assert(index)+1))
+ assert(cur:commit('passwall2'))
+end
 LUA
 lua "$h" sync "$t/upgrade" "$t/da" "$t/a" "$t/b" update "$t/ledger"
 lua "$h" ads "$t/upgrade" "$t/da" present "$t/b"

@@ -76,7 +76,9 @@ LUA
 transfer() {
     local rc
     rm -f "$stage/dl" || return 1
-    if curl -q "$@" 2>/dev/null; then
+    if curl -q "$@" -fsSL --proto '=https' --proto-redir '=https' \
+        --connect-timeout "$connect" --max-time "$t" --max-filesize "$max" \
+        --speed-limit 1024 --speed-time 25 -o "$stage/dl" "$url" 2>/dev/null; then
         "$verify" "$stage/dl" && return 0
     else
         rc=$?
@@ -87,27 +89,46 @@ transfer() {
     fi
     return 1
 }
+# Only this invocation's verified sidecar downloads share the hint. No state
+# survives the batch, and a successful direct transfer restores normal budgets.
+shard_rescues=0
 download() {
-    local url="$1" path="$2" max="$3" verify="$4" t=33 port delay transient connect=8
-    if [ "$max" -gt 1048576 ]; then t=165; fi
+    local url="$1" path="$2" max="$3" verify="$4" t port delay transient connect=8
+    local budget=33 direct_error shard=0
+    if [ "$max" -gt 1048576 ]; then budget=165; fi
+    case "$verify:$url" in
+        filter_valid:https://raw.githubusercontent.com/Ghostdehole/routing-rules/extensions-*/sing-box/*.srs) shard=1 ;;
+    esac
     # One intermittent socket failure should not discard already verified shards.
     # Always try the local proxy before sleeping. Keep the same pinned URL and verifier.
     for delay in 0 2 5; do
+        t=$budget
         if [ "$delay" != 0 ]; then
             echo "Native: retry ${path##*/} in ${delay}s" >&2
             sleep "$delay" || return 1
             connect=18
+        elif [ "$shard" = 1 ] && [ "$shard_rescues" -ge 2 ]; then
+            # Keep direct first. Shorten only its first attempt after two
+            # transient failures recovered by a verified loopback proxy.
+            connect=2; t=6
         fi
         transient=0
-        set -- -fsSL --proto '=https' --proto-redir '=https' --connect-timeout "$connect" --max-time "$t" \
-            --max-filesize "$max" --speed-limit 1024 --speed-time 25 -o "$stage/dl" "$url"
-        if transfer --noproxy '*' "$@"; then
+        if transfer --noproxy '*'; then
+            shard_rescues=0
             echo "Native: direct OK ${path##*/}" >&2
             mv "$stage/dl" "$path"; return
         fi
+        direct_error=$transient
+        t=$budget
+        if [ "$delay" = 0 ]; then connect=8; fi
         for port in $(ports); do
             case "$port" in ''|*[!0-9]*) continue;; esac
-            if transfer --proxy "socks5h://127.0.0.1:$port" --noproxy '' "$@"; then
+            if transfer --proxy "socks5h://127.0.0.1:$port" --noproxy ''; then
+                if [ "$shard" = 1 ] && [ "$direct_error" = 1 ]; then
+                    shard_rescues=$((shard_rescues+1))
+                else
+                    shard_rescues=0
+                fi
                 echo "Native: local proxy OK ${path##*/}" >&2
                 mv "$stage/dl" "$path"; return
             fi

@@ -306,3 +306,48 @@ download https://example.invalid/guard.srs "$FIX/accepted" 4357 valid
         assert x.returncode==(0 if good else 75) and x.stdout.split()==trace.split(),(codes,x)
         assert (root/'accepted').read_text().strip()==('verified' if good else 'retained')
     print('PASS bounded per-file native retries, hash checks and retention')
+    # Exercise the exact download loop across multiple shards. The hint applies
+    # only to the first direct attempt on fixed-tag extension binaries.
+    batch=fixture.split('codes=$MODE')[0].replace(
+        ' --max-time 33 --max-filesize 4357 ', ' --max-time $t --max-filesize $max '
+    ).replace('https://example.invalid/guard.srs', '$url').replace(
+        'echo "$route-$connect"', 'echo "$route-$connect-$t"'
+    )+r'''
+filter_valid(){ valid "$1"; }
+raw=https://raw.githubusercontent.com/Ghostdehole/routing-rules/extensions-example/sing-box
+shard(){ download "$raw/$1.srs" "$FIX/accepted" 4357 filter_valid; }
+codes="28 0 28 0 28 0 28 28 0 0"
+shard one; shard two
+download "$raw/large.srs" "$FIX/accepted" 2097152 filter_valid
+shard retry; shard recovered
+test -z "$codes"
+codes="bad 0 bad 0 0 28 0 28 0 0"
+shard corrupt1; shard corrupt2; shard normal
+shard one; shard two
+download https://example.invalid/guard.srs "$FIX/accepted" 4357 filter_valid
+test -z "$codes"
+'''
+    batched=run(batch)
+    assert batched.stdout.split()==(
+        'D-8-33 P-8-33 D-8-33 P-8-33 D-2-6 P-8-165 '
+        'D-2-6 P-8-33 wait-2 D-18-33 D-8-33 '
+        'D-8-33 P-8-33 D-8-33 P-8-33 D-8-33 '
+        'D-8-33 P-8-33 D-8-33 P-8-33 D-8-33'
+    ).split(),batched
+    print('PASS bounded first probe, full proxy and retry budgets, hash failure and host isolation')
+    jobs=(sources/'engine/jobs.sh').read_text('utf8')
+    classify=jobs[jobs.index('if [ "$code" = failed ];then'):jobs.index("printf '%s %s %s %s %s")]
+    for issue, expected in [
+        ('Published priority crosses a locally assigned rule: Example','priority'),
+        ('Published priority conflicts with a local reorder near Example','priority'),
+        ('Missing, foreign or reordered anchor: CN','priority'),
+        ('unrelated validation failure','failed'),
+        ('Unable to download and verify the official rule release','download'),
+        ('no verified copy of part.srs, keeping installed release','download'),
+        ('restored and running again','restored'),
+        ('recovery_unconfirmed','recovery'),
+    ]:
+        write('check.log','Verified rule download through local PassWall2.\nNative: local proxy OK part.srs\n'+issue+'\n')
+        x=run('set -eu;code=failed;log="$FIX/check.log"\n'+classify+'\necho "$code"')
+        assert x.stdout.strip()==expected,(issue,x)
+    print('PASS recovered transfers cannot mask policy conflicts or other failures in LuCI')

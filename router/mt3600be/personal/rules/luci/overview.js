@@ -27,6 +27,7 @@ const reasons = {
     schedule: '规则已通过验证，但未能启用自动更新，请检查 cron。',
     inactive: '增强策略尚未通过运行检查，请检查规则、引擎和服务。', no_previous: '没有可用的上一版规则。',
     paused: '当前已暂停自动更新。', failed: '操作未通过校验。请刷新查看当前运行状态。',
+    priority: '新规则与本机的分流优先级冲突，已保留当前规则。请在 PassWall2 的规则管理中核对手动排序。',
     download: '未能取得完整、匹配的规则，已保留原版。', restored: '应用失败，已恢复上一份配置并核验服务。',
     recovery: '恢复后服务未通过验证，请立即检查 PassWall2。', interrupted: '任务被中断，请刷新核对实际配置。'
 };

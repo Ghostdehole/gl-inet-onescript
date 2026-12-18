@@ -33,8 +33,10 @@ work)
             if grep -qE 'recovery_unconfirmed|recovery is unconfirmed' "$log";then code=recovery
             elif grep -qE '^restored$|restored and running again' "$log";then code=restored
             elif grep -qE '^stale$|concurrent|Unapplied|New user edits' "$log";then code=stale
-            elif grep -qiE 'download|keeping installed|no usable|network|current version retained' "$log";then code=download
-            elif grep -q 'transaction is running' "$log";then code=busy;fi
+            elif grep -q 'transaction is running' "$log";then code=busy
+            elif grep -qE 'Published priority (crosses|conflicts)|reordered anchor' "$log";then code=priority
+            elif grep -viE '^Verified .*download|^Native: (direct|local proxy) OK ' "$log" |
+                grep -qiE 'download|keeping installed|no usable|network|current version retained';then code=download;fi
         fi
         printf '%s %s %s %s %s\n' "$id" "$op" "$code" "$(date +%s)" "${target:--}" >"$dir/job.next"
         mv -f "$dir/job.next" "$dir/job"
