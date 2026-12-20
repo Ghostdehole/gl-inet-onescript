@@ -2,13 +2,17 @@
 local j = require('luci.jsonc')
 local model = {}
 model.path = '/etc/mt3600be-routing/options.json'
-model.keys = { 'block_foreign_quic', 'reject_foreign_stun', 'block_encrypted_dns',
-               'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard', 'balanced_filter', 'phishing_active' }
+-- Eight independent switches followed by the three encrypted DNS choices.
+model.flags = { 'block_foreign_quic','reject_foreign_stun','firefox_canary','extra_ads',
+                'triple_dns','startup_guard','balanced_filter','phishing_active' }
+model.modes = {'encrypted_dns_cn','encrypted_dns_world','encrypted_dns_853'}
 model.defaults = {
-    block_foreign_quic=false, reject_foreign_stun=false, block_encrypted_dns=true,
-    firefox_canary=true, extra_ads=false, triple_dns=true, startup_guard=false, balanced_filter=false,
-    phishing_active=false
+    block_foreign_quic=false, reject_foreign_stun=false, firefox_canary=true, extra_ads=false,
+    triple_dns=true, startup_guard=false, balanced_filter=false, phishing_active=false,
+    encrypted_dns_cn='reject', encrypted_dns_world='reject', encrypted_dns_853='reject'
 }
+local code={proxy='0',reject='1',direct='2'}
+local value={['0']='proxy',['1']='reject',['2']='direct'}
 function model.read(path)
     local f = io.open(path,'rb')
     if not f then return nil end
@@ -19,33 +23,43 @@ end
 function model.bits(o)
     assert(type(o)=='table')
     local bits=''
-    for _,k in ipairs(model.keys) do
+    for _,k in ipairs(model.flags) do
         assert(type(o[k])=='boolean','missing flag')
         bits=bits..(o[k] and '1' or '0')
     end
-    for k in pairs(o) do assert(model.defaults[k]~=nil,'unknown flag') end
+    for _,k in ipairs(model.modes) do
+        local digit=assert(code[o[k]],'invalid encrypted DNS policy')
+        assert(k=='encrypted_dns_cn' or digit~='2','direct is restricted to domestic DNS')
+        bits=bits..digit
+    end
+    for k in pairs(o) do assert(model.defaults[k]~=nil,'unknown setting') end
     return bits
 end
 function model.decode(bits)
-    assert(type(bits)=='string' and #bits==#model.keys and bits:match('^[01]+$'),'invalid settings')
+    assert(type(bits)=='string' and #bits==#model.flags+#model.modes,'invalid settings length')
     local o={}
-    for i,k in ipairs(model.keys) do o[k]=bits:sub(i,i)=='1' end
+    for i,k in ipairs(model.flags) do
+        local b=bits:sub(i,i)
+        assert(b=='0' or b=='1','invalid flag')
+        o[k]=b=='1'
+    end
+    for i,k in ipairs(model.modes) do
+        local pos=#model.flags+i
+        o[k]=value[bits:sub(pos,pos)]
+    end
+    assert(model.bits(o)==bits,'invalid settings')
     return o
 end
-function model.load(path, migrate)
-    local raw=assert(model.read(path or model.path),'missing settings')
-    assert(#raw<=2048,'invalid length')
-    local o=assert(j.parse(raw))
-    -- Old settings files never opt into new filters. Stale browser requests
-    -- must still pass the full-width decode() check.
-    if o.balanced_filter==nil then o.balanced_filter=false end
-    if o.phishing_active==nil then o.phishing_active=false end
-    if migrate then
-        for _,k in ipairs({'triple_dns','startup_guard'}) do
-            if o[k]==nil then o[k]=model.defaults[k] end
-        end
-    end
-    return model.decode(model.bits(o))
+local function parse(raw)
+    assert(raw and #raw<=2048,'missing or invalid settings')
+    local o=j.parse(raw)
+    assert(type(o)=='table','invalid settings')
+    return o
+end
+function model.load(path)
+    local o=parse(model.read(path or model.path))
+    model.bits(o)
+    return o
 end
 function model.mode(v)
     assert(v=='redirect' or v=='tproxy','invalid mode')

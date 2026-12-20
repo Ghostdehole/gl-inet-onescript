@@ -39,6 +39,12 @@ def altered_configs(conf):
 
     for op in (
         swap, ahead, switch, protocol, inline,
+        lambda d, r, *_: r.insert(2, r.pop(next(i for i,x in enumerate(r)
+            if 'rr2.network.dot-doq' in x.get('rule_set',[])))),
+        lambda d, r, *_: next(x for x in r if 'rr2.split.dns-public-world.ranges'
+            in x.get('rule_set',[])).update(action='route',outbound='direct'),
+        lambda d, *_: next(x for x in d if 'rr2.split.dns-public-cn.names'
+            in x.get('rule_set',[])).update(rcode='NOERROR'),
         lambda d, *_: d.insert(1, dict(action='route', server='direct', domain_suffix=['invalid'])),
         lambda d, *_: d.insert(1, dict(action='route', server='direct', domain=[])),
         lambda d, *_: d.pop(-6),
@@ -83,7 +89,7 @@ def serve(ports, seen, done):
 def check_dns(core, tmp, config, flags):
     # Only the resolver sockets are replaced. Keep real rules, compaction,
     # local SRS and server tags. Never pass subscription data or proxy credentials.
-    triple = flags[5] == '1'
+    triple = flags['triple_dns']
     seen, done = [], threading.Event()
     with ExitStack() as stack:
         ports = stack.enter_context(selectors.DefaultSelector())
@@ -128,11 +134,15 @@ def check_dns(core, tmp, config, flags):
             ('absent.invalid', 'proxy', [1], 3),
             ('down.invalid', 'proxy', [1, 2, 3] if triple else [1], 2),
         ]
-        if flags[4] == '1':
+        if flags['extra_ads']:
             tests.append(('cm.bilibili.com', None, [], 3))
-        if flags[2] == '1':
-            tests.append(('dns.google', None, [], 3))
-        if flags[3] == '1':
+        for host, key in [('dns.alidns.com','cn'), ('doh.pub','cn'), ('dot.pub','cn'),
+                          ('dns.google','world'), ('cloudflare-dns.com','world'),
+                          ('dns.quad9.net','world'), ('dns.adguard-dns.com','world')]:
+            decision = flags['encrypted_dns_' + key]
+            expected = {'direct': ('adg', [0], 0), 'proxy': ('proxy', [1], 0), 'reject': (None, [], 3)}
+            tests.append((host, *expected[decision]))
+        if flags['firefox_canary']:
             tests.append(('use-application-dns.net', None, [], 3))
         if triple:
             tests.extend([('retry.invalid', 'proxy', [1, 2], 0),

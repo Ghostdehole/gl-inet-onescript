@@ -63,8 +63,10 @@ case "$1 $2" in
     *"options.lua encode") echo "$3";;
     *"options.lua bits") cat "$FIX/fs/etc/mt3600be-routing/options.json";;
     *"options.lua get")
-        case "$3" in balanced_filter) k=8;; phishing_active) k=9;; *)exit 1;;esac
-        cut -c "$k" "$FIX/fs/etc/mt3600be-routing/options.json";;
+        case "$3" in balanced_filter) k=7;; phishing_active) k=8;; *)exit 1;;esac
+        file="$FIX/fs/etc/mt3600be-routing/options.json"
+        if [ -n "$4" ];then file="$4";fi
+        cut -c "$k" "$file";;
     *"filters.lua filter-fresh") test ! -e "$FIX/expired";;
     *"bridge.lua preview") echo engine;;
     *) exit 2;;
@@ -128,7 +130,7 @@ test ! -e "$newdir/active-slot"
     write('fs/etc/version.build', '1204\n')
     write(guard + '/native.json', 'synthetic\n')
     for flags,calls in [('00',[]),('01',['phishing']),('10',['filters']),('11',['filters','phishing'])]:
-        write(opts,'0011010'+flags+'\n')
+        write(opts,'001010'+flags+'111\n')
         write('downloads','')
         run(base+'action=check;rr_preflight;test "$want_filters" = '+str(int(bool(calls))))
         assert (root/'downloads').read_text().splitlines()==[part+'-check' for part in calls]
@@ -136,7 +138,7 @@ test ! -e "$newdir/active-slot"
     assert 'Keeping current release' in run(base+'action=update;rr_preflight',False)
     assert (root/store/'active-slot').read_text().strip()=='a'
     (root/'corrupt').unlink()
-    write(opts,'001101000\n')
+    write(opts,'00101000111\n')
     original = b"config global_forwarding\n\toption tcp_proxy_way 'tproxy'\nconfig nodes 'SavedChoice'\n"
     write(cfg,original.decode())
     write(home+'control.sh',localize('control.sh'))
@@ -173,7 +175,7 @@ fi
 ''')
     run(f'sha256sum {pwd}/{guard}/native.json > {guard}/prepared')
     ctl = 'bash '+home+'control.sh '
-    cmd = ctl+'apply 101101001 redirect 0123456789abcdef01234567'
+    cmd = ctl+'apply 10101001200 redirect 0123456789abcdef01234567'
     assert 'stale' in run(cmd + '0',False)
     for failure in ['pending','modified','invalid','expired','corrupt']:
         write(failure,'blocked')
@@ -184,20 +186,20 @@ fi
         write(failure,'fail')
         assert 'restored' in run(cmd,False)
         assert (root/cfg).read_bytes() == original
-        assert (root/opts).read_bytes() == b'001101000\n'
+        assert (root/opts).read_bytes() == b'00101000111\n'
         assert (root/'gated').read_text().endswith('on\noff\n')
     assert 'verified' in run(cmd)
-    assert (root/opts).read_bytes() == b'101101001\n'
+    assert (root/opts).read_bytes() == b'10101001200\n'
     assert (root/cfg).read_bytes() == original.replace(b'tproxy', b'redirect')
-    assert 'verified' in run(ctl+'apply 001101000 tproxy 0123456789abcdef01234567')
+    assert 'verified' in run(ctl+'apply 00101000111 tproxy 0123456789abcdef01234567')
     assert (root/cfg).read_bytes() == original
     # An interrupted job must be recoverable even after its client disconnected.
     crash = guard+'/apply.abcdefgh'
     write(crash+'/pending','1')
-    write(crash+'/before.json','001101000\n')
-    write(crash+'/after.json','101101001\n')
-    write(opts,'101101001\n')
+    write(crash+'/before.json','00101000111\n')
+    write(crash+'/after.json','10101001200\n')
+    write(opts,'10101001200\n')
     assert 'restored' in run(ctl+'recover "' + pwd+'/'+crash+'"')
     assert not (root/crash).exists()
-    assert (root/opts).read_bytes() == b'001101000\n'
+    assert (root/opts).read_bytes() == b'00101000111\n'
     print('PASS offline baseline/native, A/B rollback, stale/pending/integrity, dry-run, startup and health failure, apply and crash recovery')

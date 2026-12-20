@@ -200,10 +200,26 @@ def replay(core, route, cases):
         return results
 
 
-def check_routes(core, config, bits):
-    stun = 'reject' if bits[1] == '1' else 'proxy'
-    quic = 'reject' if bits[0] == '1' else 'video'
+def check_routes(core, config, flags):
+    stun = 'reject' if flags['reject_foreign_stun'] else 'proxy'
+    quic = 'reject' if flags['block_foreign_quic'] else 'video'
+    cn, world, other = (flags['encrypted_dns_' + k] for k in ('cn','world','853'))
     cases = [
+        # Host, IP and naked encrypted transport. Known servers must win over port 853.
+        ('tls', '114.114.114.114', 'dns.alidns.com', 443, cn),
+        ('tls', '114.114.114.114', 'doh.pub', 443, cn),
+        ('tls', '114.114.114.114', 'dot.pub', 853, cn),
+        ('udp', '223.5.5.5', None, 443, cn),
+        ('udp', '223.6.6.6', None, 853, cn),
+        ('udp', '119.29.29.29', None, 853, cn),
+        ('tls', '114.114.114.114', 'dns.google', 853, world),
+        ('tls', '114.114.114.114', 'cloudflare-dns.com', 443, world),
+        ('tls', '223.5.5.5', 'dns.google', 443, world),
+        ('udp', '8.8.8.8', None, 853, world),
+        ('udp', '1.1.1.1', None, 443, world),
+        ('udp', '9.9.9.9', None, 853, world),
+        ('tls', '114.114.114.114', 'unlisted.invalid', 853, other),
+        ('udp', '114.114.114.114', None, 853, other),
         ('tls', '114.114.114.114', 'www.youtube.com', 443, 'video'),
         ('http', '8.8.4.123', 'pay.weixin.qq.com', 80, 'direct'),
         ('tls', '114.114.114.114', 'connectivitycheck.gstatic.com', 443, 'proxy'),
@@ -220,16 +236,14 @@ def check_routes(core, config, bits):
         ('udp', 'www.bilibili.com', None, 443, 'direct'),
         ('udp', 'pay.weixin.qq.com', None, 443, 'direct'),
     ]
-    if bits[2] == '1':
-        cases.append(('tls', '8.8.8.8', 'dns.google', 853, 'reject'))
-    if bits[4] == '1':
+    if flags['extra_ads']:
         cases.append(('tls', '114.114.114.114', 'cm.bilibili.com', 443, 'reject'))
     actual = replay(core, config['route'], [c[:4] for c in cases])
     assert len(actual) == len(cases)
     for case, (lane, row) in zip(cases, actual):
-        assert lane == case[4], (bits, case, lane, row)
+        assert lane == case[4], (flags, case, lane, row)
         # Earlier feeds only remove the ad false positive for this site.
         # Their permitted result is the proxy fallback, never a block.
         if case[2] != 'cms.iproyal.com':
-            assert row is not None, (bits, case, lane)
+            assert row is not None, (flags, case, lane)
     return len(actual)

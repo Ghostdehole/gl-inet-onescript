@@ -63,12 +63,12 @@ local function tag_for(p)
 end
 local function check(c,cache,options,filters)
     local layout=object(cache..'/layout.json')
-    local opts=object(cache..'/objects/'..assert(layout.links['options.json'] or layout.links['v2/options.json'])).defaults
-    local triple=not options or options.triple_dns~=false
-    for k,v in pairs(options or {}) do
-        assert(type(v)=='boolean')
-        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' and k~='phishing_active' then assert(type(opts[k])=='boolean');opts[k]=v end
-    end
+    local opts=assert(options)
+    local triple=opts.triple_dns
+    local cn_mode,world_mode,other=opts.encrypted_dns_cn,opts.encrypted_dns_world,opts.encrypted_dns_853
+    assert(cn_mode=='direct' or cn_mode=='proxy' or cn_mode=='reject')
+    assert(world_mode=='proxy' or world_mode=='reject')
+    assert(other=='proxy' or other=='reject')
     local refs=all(c.route.rule_set)
     if layout.selectors then
         for k,v in pairs(refs) do
@@ -97,8 +97,12 @@ local function check(c,cache,options,filters)
     for _,item in ipairs(program.order) do
         if item.part=='names' or item.part=='ranges' then
             local t=tag_for(item.file)
-            if item.outbound=='default' or item.outbound=='hy2' then foreign[t]=true end
-            if item.dns=='adg' then local_dns[t]=true end
+            if item.id=='dns-public-cn' or item.id=='dns-public-world' then
+                local_dns[t]=item.id=='dns-public-cn' and cn_mode=='direct' and item.part=='names'
+            else
+                if item.outbound=='default' or item.outbound=='hy2' then foreign[t]=true end
+                if item.dns=='adg' then local_dns[t]=true end
+            end
         end
     end
     local direct_terms={domain={},domain_suffix={},domain_keyword={},domain_regex={}}
@@ -171,11 +175,26 @@ local function check(c,cache,options,filters)
     local world=route('group.rtc-world',opts.reject_foreign_stun and 'reject' or 'proxy')
     local turn=route('network.stun-turn-ports',opts.reject_foreign_stun and 'reject' or 'proxy')
     assert(math.max(wx,wxip,rtc)<world and world<stun and stun<turn,'STUN priority changed')
-    local dot=opts.block_encrypted_dns and 'reject' or 'proxy'
-    route('network.dot-doq',dot)
-    for _,t in ipairs({'cn','world'}) do
-        route('split.dns-public-'..t..'.names',dot);route('split.dns-public-'..t..'.ranges',dot)
+    local function encrypted_route(key,expected)
+        local pos=route(key,expected)
+        if expected=='proxy' then assert(c.route.rules[pos].outbound==c.route.final,'wrong encrypted DNS exit') end
+        return pos
     end
+    local dot=encrypted_route('network.dot-doq',other)
+    local function endpoint(region,expected)
+        local positions={}
+        for _,part in ipairs({'names','ranges'}) do
+            local key='split.dns-public-'..region..'.'..part
+            local pos=encrypted_route(key,expected)
+            assert(pos<dot,'known encrypted DNS must precede port 853')
+            positions[part]=pos
+        end
+        return positions
+    end
+    local public_world=endpoint('world',world_mode)
+    local public_cn=endpoint('cn',cn_mode)
+    assert(wx<public_world.names and math.max(public_world.names,public_world.ranges)<
+        math.min(public_cn.names,public_cn.ranges) and dot<world,'encrypted DNS priority changed')
     local edu=route('split.education-direct.names','direct')
     local cn=route('split.cn-supplement.names','direct')
     local ip=route('group.cn-ip','direct')
@@ -241,6 +260,17 @@ local function check(c,cache,options,filters)
     assert(dnsTag['rr2.split.PfWechat.names'][1]=='direct')
     assert(dnsTag['rr2.group.rtc-world'][1]==(opts.reject_foreign_stun and 'reject' or 'remote'))
     assert(dnsTag['rr2.split.education-direct.names'][1]=='direct')
+    local function check_endpoint_dns(region,expected)
+        local d=assert(dnsTag['rr2.split.dns-public-'..region..'.names'])
+        assert(d[1]==(expected=='proxy' and 'remote' or expected),'encrypted DNS resolution mismatch')
+        return d[2]
+    end
+    local wd=check_endpoint_dns('world',world_mode)
+    local cd=check_endpoint_dns('cn',cn_mode)
+    -- The DNS optimizer merges adjacent selectors with identical actions.
+    -- A shared row is safe because each tag's expected action was checked above.
+    assert(dnsTag['rr2.split.PfWechat.names'][2]<wd and wd<=cd and cd<=dnsTag['rr2.group.rtc-world'][2],
+        'encrypted DNS resolution priority changed')
     local function optional_reject(tag,active)
         if active then
             assert(byTag[tag] and byTag[tag][1]=='reject' and dnsTag[tag] and dnsTag[tag][1]=='reject',tag)

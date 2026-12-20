@@ -4,8 +4,9 @@ const {chromium} = require('playwright');
 const source=fs.readFileSync(path.join(__dirname,'../personal/rules/luci/overview.js'),'utf8');
 const cssDir=process.argv[2];
 const themeCSS=cssDir?['base','admin'].map(k=>fs.readFileSync(path.join(cssDir,k+'.css'),'utf8')).join('\n'):'';
-const options={block_foreign_quic:false,reject_foreign_stun:false,block_encrypted_dns:true,
-    firefox_canary:true,extra_ads:false,triple_dns:true,startup_guard:false,balanced_filter:false,phishing_active:false};
+const options={block_foreign_quic:false,reject_foreign_stun:false,firefox_canary:true,extra_ads:false,
+    triple_dns:true,startup_guard:false,balanced_filter:false,phishing_active:false,
+    encrypted_dns_cn:'reject',encrypted_dns_world:'reject',encrypted_dns_853:'reject'};
 const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'tproxy',tcp:'tproxy',
     installed:'rules-202612112204-00188fcced15',previous:'rules-202612102204-000000000000',
     selected:true,attached:true,has_bundle:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
@@ -28,7 +29,9 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
                     const [op,rev,bits,mode]=args;
                     window.last={op,rev,bits,mode};
                     if(op==='apply'){
-                        Object.keys(state.options).forEach((key,i)=>state.options[key]=bits[i]==='1');
+                        if (!/^[01]{8}[012][01]{2}$/.test(bits)) throw Error('invalid policy');
+                        const names=['proxy','reject','direct'];
+                        Object.keys(state.options).forEach((key,i)=>state.options[key]=i<8 ? bits[i]==='1' : names[bits[i]]);
                         state.mode=state.tcp=mode;
                         state.routes+=2;
                     }
@@ -43,7 +46,23 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             },{source,state:JSON.parse(JSON.stringify(state))});
             const byName=name=>page.getByRole('button',{name,exact:true});
             const quic=page.getByRole('switch',{name:'阻断海外 QUIC'});
-            assert.equal(await page.getByRole('switch').count(),9);
+            assert.equal(await page.getByRole('switch').count(),8);
+            const group=name=>page.getByRole('group',{name,exact:true});
+            const cn=group('国内公共加密 DNS'),world=group('海外公共加密 DNS'),other=group('未知 DoT / DoQ');
+            const choose=(region,name)=>region.getByRole('button',{name,exact:true});
+            const active=async(region,name)=>assert.equal(await choose(region,name).getAttribute('aria-pressed'),'true');
+            assert.equal(await cn.getByRole('button').count(),3);
+            for(const g of [world,other]) {
+                assert.equal(await g.getByRole('button').count(),2);
+                assert.equal(await choose(g,'直连').count(),0);
+            }
+            await active(cn,'拦截');await active(world,'拦截');await active(other,'拦截');
+            await choose(cn,'直连').click();await active(cn,'直连');await active(world,'拦截');
+            assert.ok(await page.getByText(/无法过滤查询内容/).isVisible());
+            await choose(world,'代理').click();await active(other,'拦截');
+            await choose(other,'代理').click();
+            assert.ok(await page.getByText(/3 项待应用/).isVisible());
+            await byName('撤销').click();await active(cn,'拦截');await active(world,'拦截');await active(other,'拦截');
             assert.equal(await page.getByRole('switch',{name:'PRO + TIF Mini + 秋风'}).getAttribute('aria-checked'),'false');
             assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');
             if(process.env.MT_IMAGES)await page.screenshot({path:path.join(process.env.MT_IMAGES,'policy-'+w+'.png'),fullPage:true});
@@ -80,11 +99,15 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             assert.ok(await byName('更新并应用').isDisabled());
             await byName('撤销').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
             await byName('REDIRECT').click();await byName('撤销').click();
-            await quic.press('Space');await byName('保存并应用').click();
-            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'101101000',mode:'tproxy'});
+            await quic.press('Space');
+            await choose(cn,'直连').click();await choose(world,'代理').click();await choose(other,'代理').click();
+            await byName('保存并应用').click();
+            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'10101000200',mode:'tproxy'});
             await page.getByText(/完成，运行配置已核验/).waitFor({timeout:9000});
             assert.equal(await quic.getAttribute('aria-checked'),'true');
+            await active(cn,'直连');await active(world,'代理');await active(other,'代理');
             await byName('恢复默认').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
+            await active(cn,'拦截');await active(world,'拦截');await active(other,'拦截');
             await byName('撤销').click();
             await page.getByRole('switch',{name:'启动与故障保护'}).click();
             await byName('保存并应用').click();await byName('取消').click();await byName('撤销').click();
@@ -111,9 +134,13 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             assert.ok(await page.getByText(/应用失败，已恢复/).isVisible());
             await page.evaluate(()=>{window.readOnly=true;window.mount();});
             assert.ok(await quic.isDisabled());assert.ok(await byName('更新并应用').isDisabled());
+            assert.ok(await choose(world,'代理').isDisabled());
+            await page.evaluate(()=>window.mount({options:{}}));
+            assert.ok(await page.getByText(/页面与后台版本不同/).isVisible());
+            assert.equal(await byName('保存并应用').count(),0);
             assert.deepEqual(errors,[]);
             await page.close();
         }
-        console.log('PASS LuCI desktop/mobile, light/dark, 9 controls, draft, undo, save, reload, expiry, rollback, resume and permission states');
+        console.log('PASS LuCI desktop/mobile, light/dark, 8 switches, 3 independent DNS policies, draft, undo, save, reload, expiry, rollback, resume and permission states');
     }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

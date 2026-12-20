@@ -293,20 +293,26 @@ with tempfile.TemporaryDirectory() as tmp:
         from native_storage import storage
         storage(tmp,engine,cores['1.14.9'],xr,mf,pack,receipt,tmp/'xray-only',fetch,base,feed,pins)
     dns = (repo/'personal/dns/mt3600be_dns.lua').as_posix()
-    assert settings.bits(settings.defaults)=='001101000'
-    old=pythonize(settings.defaults)
-    old.pop('phishing_active')
-    old['balanced_filter']=True
-    (tmp/'old.json').write_text(json.dumps(old))
-    assert settings.bits(settings.load((tmp/'old.json').as_posix()))=='001101010'
-    old.pop('balanced_filter')
-    (tmp/'old.json').write_text(json.dumps(old))
-    assert settings.bits(settings.load((tmp/'old.json').as_posix()))=='001101000'
-    for bad in ('',True,'111','111111121','00000000;', '1234567','00110100','1111111111'):
+    default='00101000111'
+    assert settings.bits(settings.defaults)==default
+    settings_path=tmp/'options.json'
+    defaults=pythonize(settings.defaults)
+    settings_path.write_text(json.dumps(defaults))
+    assert settings.bits(settings.load(settings_path.as_posix()))==default
+    for key, value in [('encrypted_dns_world','direct'),('encrypted_dns_853','direct'),
+                       ('encrypted_dns_cn',''), ('encrypted_dns_cn',True), ('extra_ads',1),
+                       ('balanced_filter',None), ('unknown_key',False)]:
+        settings_path.write_text(json.dumps({**defaults,key:value}))
+        expect_error(settings.load,settings_path.as_posix())
+    for bad in ('',True,'111','001101000','00000000;00','00000200111','00000000202',
+                '00000000220','00000000300','000000000000'):
         expect_error(settings.decode,bad)
-    for i in range(512):
-        bits = f'{i:09b}'
-        assert settings.bits(settings.decode(bits))==bits
+    modes=[a+b+c for a in '012' for b in '01' for c in '01']
+    for i in range(256):
+        for mode in modes:
+            bits = f'{i:08b}'+mode
+            assert settings.bits(settings.decode(bits))==bits
+    print('PASS 3072 settings combinations and invalid input rejection')
     checks=0
     probes=0
     route_probes=0
@@ -352,7 +358,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     assert barrier<group('AppleUpdate')<group('GoogleRegistryTld')
                     assert group('Alphabet')<=group('GoogleRegistryTld')<group('DomainsCn')
             lua.globals().mock=lua.table_from(ui,recursive=True)
-        for flags in ('000000000','001111000'): extra_order(settings.decode(flags))
+        for flags in ('00000000000','00111000111','00111000200'): extra_order(settings.decode(flags))
     else:
         extra_order=None
     if os.environ.get('MT_FILTERS'):
@@ -386,7 +392,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert len(prior)+len(parts)==len(allparts)+2
             assert sum(bool(p.get('guard')) for p in pythonize(parts))==2
             assert all(('balanced-combined' in p['tag'])==(status=='balanced') for p in pythonize(parts) if not p.get('guard'))
-            for bits in ('001101010','111111110'):
+            for bits in ('00101010111','11111110200'):
                 options=settings.decode(bits)
                 obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns,parts)
                 assert verify(obj,cache,options,parts)==stats.assets
@@ -449,7 +455,7 @@ with tempfile.TemporaryDirectory() as tmp:
                                       for part in x['groups'][name]['shards']}
                 for i in range(1,len(ps)+1):
                     parts[len(parts)+1]=ps[i]
-                options=settings.decode('001111011' if combined else '001111001')
+                options=settings.decode('00111011200' if combined else '00111001111')
                 if extra_order and on and combined:
                     extra_order(options,parts)
                 obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns,parts)
@@ -484,15 +490,18 @@ with tempfile.TemporaryDirectory() as tmp:
                         joint_checks += 1
                     if combined and t == (joint_start if joint_start < joint_end else validity['source_utc']):
                         assert on and (tif or joint_start >= joint_end)
-                        probes+=check_dns(core,tmp,conf,'001111011')
-                        route_probes+=check_routes(core,conf,'001111011')
+                        probes+=check_dns(core,tmp,conf,pythonize(options))
+                        route_probes+=check_routes(core,conf,pythonize(options))
         assert (joint_checks >= len(cores)) == (joint_start < joint_end)
         print('PASS', profile_checks, 'phishing checks across both freshness windows,',
               joint_checks, 'with active TIF + phishing, including standalone, expiry and clock skew')
         lua.execute('os.date=real_date')
         print('PASS 12 filter checks on both real cores with active, expired and not-yet-valid TIF')
-    for i in range(64):
-        bits = f'{i:06b}000'
+    # Cover all 32 unrelated switch configurations in both endpoint extremes.
+    # Exercise the other ten DNS combinations with the common LAN settings.
+    scenarios=[f'{i:05b}000'+mode for i in range(32) for mode in ('000','111')]
+    scenarios.extend('00111000'+mode for mode in modes if mode not in ('000','111'))
+    for i,bits in enumerate(scenarios):
         options=settings.decode(bits)
         obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns)
         assert verify(obj,cache,options)==stats.assets and stats.assets>=1100
@@ -509,11 +518,11 @@ with tempfile.TemporaryDirectory() as tmp:
         for version,core in cores.items():
             subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
             checks+=1
-            if bits in ('000000000','101111000'):
-                probes+=check_dns(core,tmp,res,bits)
-            if bits in ('000000000','101111000','111111000'):
-                route_probes+=check_routes(core,res,bits)
-        if bits=='101111000':
+            if bits.startswith('00111000') or bits in ('00000000000','10111000111'):
+                probes+=check_dns(core,tmp,res,pythonize(options))
+            if bits.startswith('00111000') or bits in ('00000000000','10111000111','11111000111'):
+                route_probes+=check_routes(core,res,pythonize(options))
+        if bits=='10111000111':
             for count,changed in enumerate(altered_configs(res),1):
                 expect_error(verify,lua.table_from(changed,recursive=True),cache,options)
             print('PASS',count,'invalid DNS, STUN and UDP 443 configurations rejected')
@@ -530,6 +539,6 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect_error(render,broken,cache,options,None,dns)
             obj.dns.final='direct'
             expect_error(verify,obj,cache,options)
-    print('PASS',checks,'real core checks, 32 rule combinations x 2 DNS policies x 2 core versions,',stats.assets,'native sets')
+    print('PASS',checks,'real core checks, 12 DNS combinations plus switch matrix on two core versions,',stats.assets,'native sets')
     print('PASS',probes,'isolated router DNS queries, including outage, retry, NXDOMAIN and separate video detour')
     print('PASS',route_probes,'loopback HTTP, TLS, STUN and UDP first-match checks with isolated outbounds')

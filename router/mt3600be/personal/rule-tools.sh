@@ -215,20 +215,32 @@ else
         printf '%s\n' "${app:-default}" >"$work/prior"
         plan "$work/prior" "$root/prior-path" 600
     fi
-    if [ ! -f "$root/options.json" ];then
-        prior=$v/options.json
-        [ ! -L "$prior" ] || fail 'Unexpected options link'
-        lua - "$pkg/engine/settings.lua" "$prior" <<'LUA' >"$work/options"
+    # Stage only the current settings. The service and UI never read a retired switch.
+    prior=$root/options.json
+    [ -f "$prior" ] || prior=$v/options.json
+    [ ! -L "$prior" ] || fail 'Unexpected options link'
+    lua - "$pkg/engine/settings.lua" "$prior" <<'LUA' >"$work/options"
 local m=dofile(arg[1])
-local input=m.read(arg[2]) and m.load(arg[2],true) or m.defaults
-print(require('luci.jsonc').stringify(input))
+local raw=m.read(arg[2])
+local j=require('luci.jsonc')
+if not raw then print(j.stringify(m.defaults));return end
+assert(#raw<=2048)
+local saved=assert(j.parse(raw))
+for _,key in ipairs(m.modes) do
+    if saved[key]~=nil then
+        m.bits(saved)
+        io.write(raw) -- Leave a valid file byte-identical on repeat installs.
+        return
+    end
+end
+local input=m.defaults
+for _,key in ipairs(m.flags) do
+    if saved[key]~=nil then input[key]=saved[key] end
+end
+m.bits(input)
+print(j.stringify(input))
 LUA
-        plan "$work/options" "$root/options.json" 600
-    else
-        lua - "$pkg/engine/settings.lua" <<'LUA'
-assert(dofile(arg[1]).load())
-LUA
-    fi
+    plan "$work/options" "$root/options.json" 600
     if [ ! -e "$root/legacy-releases" ];then
         : >"$work/legacy"
         for release in "$store/current" "$store/previous";do

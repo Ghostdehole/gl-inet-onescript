@@ -19,7 +19,7 @@ local function report()
     local n=cfg.node and u:get_all('passwall2',cfg.node) or {}
     local f=section('global_forwarding')
     local o=s.load()
-    local r={version='1.6.8',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
+    local r={version='1.6.9',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
         core=(version or ''):match('^[%d%.]+$') or '-',guard=guard=='guarded',pending=quiet~='clean',
         paused=paused=='paused',scheduled=cron=='scheduled' or cron=='daily',daily=cron=='daily',active=false,tcp=tcp,
         installed=s.tag(base..'/current/release'),previous=s.tag(base..'/previous/release'),
@@ -67,7 +67,7 @@ local function submit()
     if op=='apply' and not state.active then return {error='inactive'} end
     if op=='rollback' and not state.previous then return {error='no_previous'} end
     if op=='update' and state.paused then return {error='paused'} end
-    -- Only fixed enums, a fixed-length digest and nine binary digits reach jobs.sh.
+    -- Only fixed enums, a fixed-length digest and validated numeric settings reach jobs.sh.
     local p=assert(io.popen(table.concat({home..'/jobs.sh','queue',op,req.revision,bits,mode},' ')))
     local reply=p:read('*l') or ''; p:close()
     if #reply==16 and reply:match('^[a-f0-9]+$') then return {id=reply} end

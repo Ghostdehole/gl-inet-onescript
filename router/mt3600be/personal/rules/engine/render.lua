@@ -53,13 +53,17 @@ local function render(c,cache,opts,recorded,adapter,filters)
     local prefix=layout.links['policy.json'] and '' or 'v2/'
     local prog=jsonfile(file(prefix..'policy.json'))
     assert(prog.schema==2 and prog.scope=='forwarded-clients' and prog.dns_final=='remote' and prog.final=='default')
-    local options=copy(prog.options)
-    for k,v in pairs(opts or {}) do
-        assert(type(v)=='boolean','invalid option')
-        if k~='triple_dns' and k~='startup_guard' and k~='balanced_filter' and k~='phishing_active' then
-            assert(type(options[k])=='boolean','unknown option')
-            options[k]=v
-        end
+    -- The local model owns the endpoint decisions. The signed feed supplies
+    -- only their predicates and positions, never an implicit direct route.
+    local options=assert(opts)
+    local encrypted={
+        ['dns-public-cn']=assert(opts.encrypted_dns_cn),
+        ['dns-public-world']=assert(opts.encrypted_dns_world),
+        ['dot-doq']=assert(opts.encrypted_dns_853)
+    }
+    for id,value in pairs(encrypted) do
+        assert(value=='proxy' or value=='reject' or (id=='dns-public-cn' and value=='direct'),
+            'invalid encrypted DNS action')
     end
     local have,sets,paths={},{},{}
     for path in pairs(layout.links) do
@@ -291,8 +295,8 @@ local function render(c,cache,opts,recorded,adapter,filters)
         end
         if protected[id] then out='direct' end
         if (id=='rtc-world' or id=='stun-protocol' or id=='stun-turn-ports') and options.reject_foreign_stun then out='reject' end
-        local doh=id=='dns-public-world' or id=='dns-public-cn' or id=='dot-doq'
-        if doh and not options.block_encrypted_dns then out=c.route.final end
+        local policy=encrypted[id]
+        if policy then out=policy=='proxy' and c.route.final or policy end
         local skip=(id=='firefox-canary' and not options.firefox_canary)
             or (id:match('^Pf') and not row and u:get('passwall2',k)=='shunt_rules' and not protected[id]
                 and id~='PfEducationChaoxing' and id~='PfEducationBistu')
@@ -305,10 +309,10 @@ local function render(c,cache,opts,recorded,adapter,filters)
             local dns
             if part=='names' then
                 if out=='reject' then dns='reject'
-                elseif out=='direct' and item.dns=='adg' then dns='direct'
+                elseif out=='direct' and (item.dns=='adg' or id=='dns-public-cn') then dns='direct'
                 else dns=dns_for(out) end
             end
-            local foreign=item.outbound=='default' or item.outbound=='hy2'
+            local foreign=not policy and (item.outbound=='default' or item.outbound=='hy2')
             emit(rule,out,dns,foreign and (part=='names' or part=='ranges'))
         end
         -- The insertion point remains valid when the base ad rule is off.

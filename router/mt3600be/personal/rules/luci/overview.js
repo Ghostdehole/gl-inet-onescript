@@ -7,14 +7,33 @@ const getState = rpc.declare({ object: 'mt3600be.routing', method: 'status' });
 const submit = rpc.declare({
     object: 'mt3600be.routing', method: 'submit', params: ['operation', 'revision', 'bits', 'mode']
 });
-const keys = ['block_foreign_quic', 'reject_foreign_stun', 'block_encrypted_dns',
-              'firefox_canary', 'extra_ads', 'triple_dns', 'startup_guard', 'balanced_filter', 'phishing_active'];
+const flags = ['block_foreign_quic','reject_foreign_stun','firefox_canary','extra_ads',
+               'triple_dns','startup_guard','balanced_filter','phishing_active'];
+const encrypted = [
+    ['encrypted_dns_cn','国内公共加密 DNS','阿里 DNS、腾讯 DNSPod 等已收录的域名和 IP。',['direct','proxy','reject']],
+    ['encrypted_dns_world','海外公共加密 DNS','Google、Cloudflare、Quad9、AdGuard 等已收录的域名和 IP。',['proxy','reject']],
+    ['encrypted_dns_853','未知 DoT / DoQ','前两组及优先保护规则未命中的 TCP、UDP 853 端口。',['proxy','reject']]
+];
+const labels = {direct:'直连',proxy:'代理',reject:'拦截'};
+const codes = {proxy:'0',reject:'1',direct:'2'};
+const keys = flags.concat(encrypted.map(([key])=>key));
+function encode(options) {
+    let bits = '';
+    for (const key of flags) {
+        if (typeof options[key] !== 'boolean') return null;
+        bits += options[key] ? '1' : '0';
+    }
+    for (const [key,,,choices] of encrypted) {
+        if (!choices.includes(options[key])) return null;
+        bits += codes[options[key]];
+    }
+    return bits;
+}
 const policies = [
     ['block_foreign_quic', '阻断海外 QUIC', '仅拦截命中海外代理规则的 UDP 443，促使支持回退的应用改用 TCP。国内直连和微信保持原样。'],
     ['reject_foreign_stun', '阻断海外 STUN / TURN', '关闭时走代理。开启后部分海外音视频、游戏语音可能无法连接。'],
     ['extra_ads', '国内应用广告增强', '由 sing-box 拦截更多广告。若出现页面或小程序异常，可在此关闭。'],
     ['triple_dns', '三路远程 DNS 回退', '按顺序使用 Cloudflare、Google、Quad9。关闭后只用 Cloudflare，失败仍不会转交国内 DNS。'],
-    ['block_encrypted_dns', '阻断已知公共加密 DNS', '覆盖规则收录的公共 DoH 地址与 853 端口。关闭时这些请求走代理。'],
     ['firefox_canary', 'Firefox DoH 金丝雀', '向 Firefox 返回网络已设置 DNS 的信号。浏览器显式指定的 DoH 仍需单独管理。'],
     ['startup_guard', '启动与故障保护', '主局域网 br-lan 的 IPv4 保护。代理不可用时阻止公网 TCP、UDP 及未接管的普通 DNS，直至服务恢复。'],
     ['balanced_filter', 'PRO + TIF Mini + 秋风', '仅由 sing-box 拦截，保留微信直连。首次启用下载匹配当前规则的组合包和备用包。TIF 过期后，下次加载只用 PRO 和秋风。'],
@@ -72,6 +91,16 @@ const css = `
 #mt-route .rr-ok{background:var(--goodbg);color:var(--good)}
 #mt-route .rr-bar.rr-dirty{position:sticky}#mt-route .rr-bar{bottom:10px;z-index:12;padding:14px 18px;margin-top:15px;box-shadow:0 3px 18px #16284c14;flex-wrap:wrap}
 #mt-route .rr-space{margin-top:12px}
+#mt-route .rr-dns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:14px 0 6px}
+#mt-route .rr-dns>div{padding:0 18px;min-width:0;border-left:1px solid var(--line);display:flex;flex-direction:column;align-items:flex-start}
+#mt-route .rr-dns>div:first-child{padding-left:0;border:0}
+#mt-route .rr-dns>div:last-child{padding-right:0}
+#mt-route .rr-dns .rr-sub{flex:1}
+#mt-route .rr-dns .rr-segment{display:flex;width:100%;gap:4px;margin-top:12px}
+#mt-route .rr-dns button{flex:1;min-width:0;padding:6px 3px;min-height:34px}
+#mt-route .rr-dns [aria-pressed=true]{background:var(--fill);color:#fff;border-color:transparent}
+#mt-route .rr-dns-note{margin-bottom:0}
+@media(max-width:1040px){#mt-route .rr-dns{grid-template-columns:1fr}#mt-route .rr-dns>div{padding:15px 0;border-left:0;border-top:1px solid var(--line)}#mt-route .rr-dns>div:last-child{padding-bottom:2px}#mt-route .rr-dns .rr-segment{max-width:390px}}
 #mt-route [hidden]{display:none!important}
 #mt-route a{font-size:13px;color:var(--blue);text-decoration:none;margin-right:14px}
 #mt-route .rr-wrap{overflow-wrap:anywhere;min-width:0}
@@ -170,7 +199,9 @@ return view.extend({
             reload.dataset.refresh = '';
             root.append(box('rr-top', box('rr-flex', box('rr-title','分流增强'),
                 el('span','rr-chip' + (state.active ? '' : ' rr-warn'),state.active ? '运行中' : '未接管')),reload),alert);
-            if (state.error) { report('无法读取分流增强后台。请刷新页面或检查安装状态。',true);return; }
+            if (state.error || !state.options || !state.defaults || !encode(state.options) || !encode(state.defaults)) {
+                report('增强设置无效或页面与后台版本不同，请刷新后核对。',true);return;
+            }
             draft = Object.assign({},state.options);
             mode = state.mode;
             busy = !!state.job && state.job.code === 'running';
@@ -215,7 +246,7 @@ return view.extend({
                 box('rr-metrics',metric('TCP 转发',tcp),metric('规则集总数',state.total||'—'),
                     metric('路由规则',state.routes||'—'),metric('DNS 规则',state.dns||'—')),chips,
                 box('rr-sub rr-space',state.active ?
-                    '包含 '+state.assets+' 个 native 规则集。已确认的国内直连域名和节点引导查询使用 ADG，海外与未知域名使用代理 DNS。' :
+                    '包含 '+state.assets+' 个原生规则集。路由器接管的普通 DNS 中，已确认的国内直连域名和节点引导查询使用 ADG，海外与未知域名使用代理 DNS。' :
                     '未核验的项目显示为 —。'),
                 box('rr-sub rr-space','请用适配版升级 sing-box。PassWall2「组件更新」可能覆盖独立启动器。')));
             const allowed = writable && state.attached && state.selected && !state.pending && !busy;
@@ -235,9 +266,34 @@ return view.extend({
                 controls.push(()=>{toggle.setAttribute('aria-checked',String(draft[key]));row.classList.toggle('rr-changed',draft[key]!==state.options[key]);});
                 return row;
             }
+            const endpoints=box('rr-dns');
+            for (const [key,label,desc,choices] of encrypted) {
+                const tab=box('rr-segment');
+                const hint=sub(desc);hint.id='rr-'+key;
+                const row=box('rr-wrap',box('rr-label',label),hint,tab);
+                tab.setAttribute('role','group');
+                tab.setAttribute('aria-label',label);
+                tab.setAttribute('aria-describedby',hint.id);
+                for (const option of choices) {
+                    const item=button(labels[option],()=>{draft[key]=option;sync();});
+                    item.disabled=!editable;tab.append(item);
+                    controls.push(()=>item.setAttribute('aria-pressed',String(draft[key]===option)));
+                }
+                controls.push(()=>row.classList.toggle('rr-changed',draft[key]!==state.options[key]));
+                endpoints.append(row);
+            }
+            const note=box('rr-note rr-dns-note');
+            controls.push(()=>{
+                const direct=draft.encrypted_dns_cn==='direct';
+                note.classList.toggle('rr-warn',direct);
+                note.textContent=direct ? '国内直连时，设备的加密查询直接发给对应服务商，路由器无法过滤查询内容。' :
+                    '代理使用当前默认代理节点。拦截会拒绝对应连接。未收录的 HTTPS 域名仍按普通分流处理。';
+            });
+            root.append(box('rr-box rr-space',head('客户端加密 DNS'),
+                sub('先匹配已知服务，再处理其余 853 端口。这里不改变路由器自身的 DNS 上游。'),endpoints,note));
             root.append(box('rr-grid',
-                box('rr-box',head('应用与连接'),policy(0),policy(1),policy(2),policy(7)),
-                box('rr-box',head('DNS 与网站保护'),policy(8),policy(3),policy(4),policy(5))));
+                box('rr-box',head('应用与连接'),policy(0),policy(1),policy(2),policy(6)),
+                box('rr-box',head('DNS 与网站保护'),policy(7),policy(3),policy(4))));
             const selector=box('rr-segment');
             for (const option of ['tproxy','redirect']) {
                 const choice=button(option==='tproxy'?'TProxy':'REDIRECT',()=>{mode=option;sync();});
@@ -246,14 +302,14 @@ return view.extend({
             }
             root.append(box('rr-box',head('转发与故障保护'),
                 box('rr-policy',box('rr-wrap',box('rr-label','TCP 转发方式'),
-                    sub('仅切换 TCP。UDP 继续使用 TProxy，IPv6 设置保持不变。'),selector)),policy(6)));
+                    sub('仅切换 TCP。UDP 继续使用 TProxy，IPv6 设置保持不变。'),selector)),policy(5)));
             async function send(op) {
                 if (busy || !allowed) return;
                 busy=true;
                 for (const btn of root.querySelectorAll('button')) btn.disabled=true;
                 report(verbs[op]+'中，请稍候。');
                 try {
-                    const res=await submit(op,state.revision,keys.map(k=>draft[k]?'1':'0').join(''),mode);
+                    const res=await submit(op,state.revision,encode(draft),mode);
                     if (!res.id) {
                         busy=false;reload.disabled=false;
                         report(reasons[res.error]||reasons.failed,true);return;
@@ -288,7 +344,7 @@ return view.extend({
             const count=sub('');
             const undo=button('撤销',()=>{draft=Object.assign({},state.options);mode=state.mode;sync();});
             const reset=button('恢复默认',()=>{draft=Object.assign({},state.defaults);mode=state.mode;sync();});
-            reset.title='恢复各项开关的默认值，保留设备的 TCP 模式。保存后生效。';
+            reset.title='恢复各项策略的默认值，保留设备的 TCP 模式。保存后生效。';
             const save=button('保存并应用',()=>{
                 if (draft.startup_guard && !state.options.startup_guard)
                     confirmDialog('开启启动与故障保护','若代理不可用，主局域网设备将无法通过 IPv4 直连公网。仍可通过局域网管理路由器。',()=>send('apply'));

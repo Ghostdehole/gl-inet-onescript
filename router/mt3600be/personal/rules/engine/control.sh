@@ -100,19 +100,20 @@ trap finish EXIT
 trap 'exit 1' HUP INT TERM
 cp -p "$opts" "$work/before.json"
 lua "$home/options.lua" encode "$bits" >"$work/after.json"
-case "$bits" in ???????1?|????????1)
+balanced=$(lua "$home/options.lua" get balanced_filter "$work/after.json")
+phishing=$(lua "$home/options.lua" get phishing_active "$work/after.json")
+if [ "$balanced" = 1 ] || [ "$phishing" = 1 ];then
     root=/usr/share/routing-rules/current
     slot=$(cat "$root/active-slot")
     case "$slot" in a|b) ;; *) exit 1;; esac
-    case "$bits" in ???????1?) "$home/pack.sh" filters-prepare "$root/release" "$root/slot-$slot" >/dev/null;;esac
-    case "$bits" in ????????1)
+    if [ "$balanced" = 1 ];then "$home/pack.sh" filters-prepare "$root/release" "$root/slot-$slot" >/dev/null;fi
+    if [ "$phishing" = 1 ];then
         phish=$("$home/pack.sh" phishing-prepare "$root/release" "$root/slot-$slot")
         if [ "$(lua "$home/options.lua" get phishing_active)" = 0 ];then
             lua "$home/filters.lua" filter-fresh "$phish/index.json" "$root/slot-$slot/index.json"
         fi
-    ;;esac
-    ;;
-esac
+    fi
+fi
 old=$(mode)
 if [ "$old" != "$tcp" ];then
     case "$old" in tproxy|redirect) ;; *)exit 1;;esac
