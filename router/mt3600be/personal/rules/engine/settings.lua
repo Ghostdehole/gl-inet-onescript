@@ -9,7 +9,7 @@ model.modes = {'encrypted_dns_cn','encrypted_dns_world','encrypted_dns_853'}
 model.defaults = {
     block_foreign_quic=false, reject_foreign_stun=false, firefox_canary=true, extra_ads=false,
     triple_dns=true, startup_guard=false, balanced_filter=false, phishing_active=false,
-    encrypted_dns_cn='reject', encrypted_dns_world='reject', encrypted_dns_853='reject'
+    encrypted_dns_cn='direct', encrypted_dns_world='proxy', encrypted_dns_853='proxy'
 }
 local code={proxy='0',reject='1',direct='2'}
 local value={['0']='proxy',['1']='reject',['2']='direct'}

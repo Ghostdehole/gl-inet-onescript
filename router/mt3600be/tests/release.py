@@ -1,6 +1,7 @@
 """Exercise the router download entry point against the reproducible archive."""
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import tarfile
@@ -22,6 +23,7 @@ with tempfile.TemporaryDirectory() as directory:
         injectors = [n for n in members if n.endswith(".apk") and "/glinjector-" in n]
         assert injectors == ["mt3600be/assets/glinjector-3.0.7-r11.apk"], injectors
         for name in ("personal/rules/engine/launch.sh", "personal/rules/engine/rpc.lua", "personal/rules/luci/overview.js",
+                     "personal/rules/engine/settings.lua", "personal/rules/engine/options.lua",
                      "view-cache-fix/install.sh", "view-cache-fix/view.ut", "hosts-fix/install.sh", "hosts-fix/hosts.js",
                      "personal/rule-tools.sh", "personal/rules/luci/platform-menu.json", "personal/rules/luci/platform-catalog.js",
                      "personal/rules/luci/menu.json", "personal/rules/luci/acl.json", "personal/previous.sha256",
@@ -32,6 +34,14 @@ with tempfile.TemporaryDirectory() as directory:
     compiled = (repository/"main.sh").read_text("utf-8")
     digest = (root/"SHA256SUMS").read_text().split()[0]
     version = release["ARCHIVE"].removeprefix("mt3600be-op25-").removesuffix(".tar.gz")
+    # The command a user copies after a reset must fetch this exact installer.
+    quick_start = (repository/"README.md").read_text("utf-8")
+    pins = re.findall(r"https://raw\.githubusercontent\.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v([^/\s]+)/main\.sh", quick_start)
+    assert set(pins) == {version}, f"Quick start points at {pins}, expected {version}"
+    url = f"https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v{version}"
+    for guide in (quick_start, (component/"README.md").read_text("utf-8")):
+        assert url + ")" in guide, f"Missing installer release link for {version}"
+    assert f"version='{version}'" in (component/"personal/rules/engine/rpc.lua").read_text("utf-8"), "LuCI version differs"
     for assignment in (f"release=mt3600be-op25-v{version}", "archive=" + release["ARCHIVE"], "archive_sha=" + digest):
         assert assignment in compiled.splitlines(), "Downloader and release differ"
     for name in ["/etc/openwrt_release", "/proc/gl-hw-info/model", "/tmp/sysinfo/board_name",

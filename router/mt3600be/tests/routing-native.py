@@ -293,7 +293,7 @@ with tempfile.TemporaryDirectory() as tmp:
         from native_storage import storage
         storage(tmp,engine,cores['1.14.9'],xr,mf,pack,receipt,tmp/'xray-only',fetch,base,feed,pins)
     dns = (repo/'personal/dns/mt3600be_dns.lua').as_posix()
-    default='00101000111'
+    default='00101000200'
     assert settings.bits(settings.defaults)==default
     settings_path=tmp/'options.json'
     defaults=pythonize(settings.defaults)
@@ -501,6 +501,8 @@ with tempfile.TemporaryDirectory() as tmp:
     # Exercise the other ten DNS combinations with the common LAN settings.
     scenarios=[f'{i:05b}000'+mode for i in range(32) for mode in ('000','111')]
     scenarios.extend('00111000'+mode for mode in modes if mode not in ('000','111'))
+    # Also exercise the exact clean-install profile with optional app ads off.
+    scenarios.append(default)
     for i,bits in enumerate(scenarios):
         options=settings.decode(bits)
         obj,stats=render(lua.table_from(native,recursive=True),cache,options,None,dns)
@@ -518,9 +520,9 @@ with tempfile.TemporaryDirectory() as tmp:
         for version,core in cores.items():
             subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
             checks+=1
-            if bits.startswith('00111000') or bits in ('00000000000','10111000111'):
+            if bits.startswith('00111000') or bits in (default,'00000000000','10111000111'):
                 probes+=check_dns(core,tmp,res,pythonize(options))
-            if bits.startswith('00111000') or bits in ('00000000000','10111000111','11111000111'):
+            if bits.startswith('00111000') or bits in (default,'00000000000','10111000111','11111000111'):
                 route_probes+=check_routes(core,res,pythonize(options))
         if bits=='10111000111':
             for count,changed in enumerate(altered_configs(res),1):

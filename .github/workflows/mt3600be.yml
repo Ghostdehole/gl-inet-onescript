@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, 'verify/mt3600be-*']
     tags: ['mt3600be-op25-v*']
-    paths: ['router/mt3600be/**', 'main.sh', '.github/workflows/mt3600be.yml']
+    paths: ['router/mt3600be/**', 'main.sh', 'README.md', '.github/workflows/mt3600be.yml']
 permissions:
   contents: read
 jobs:
@@ -178,7 +178,7 @@ jobs:
           [[ "$(cat SHA256SUMS)" == "$(sha256sum "$file")" ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --verify-tag --draft --title "GL-MT3600BE · OpenWrt 25 · ${tag#mt3600be-op25-v}" \
-            --notes '「服务 → 分流增强」新增三组客户端加密 DNS 选择。国内可直连、代理或拦截，海外与未知 TCP/UDP 853 可代理或拦截。已知端点优先。首次拆分默认拦截，升级后请核对。可执行 sh install.sh routing-enhance，仅更新外围组件，保留节点、原厂 ADG 和官方 PassWall2。' \
+            --notes '完整安装默认将已知国内公共加密 DNS 设为直连，已知海外公共加密 DNS 和其余 TCP、UDP 853 连接设为代理。首次拆分和 LuCI「恢复默认」使用相同设置。重装保留已保存的三项选择。国内直连的加密查询由对应服务商处理。仅升级外围组件可执行 sh install.sh routing-enhance，保留节点、原厂 ADG 和官方 PassWall2。' \
             "$file" SHA256SUMS
           gh api "repos/$GH_REPO/releases?per_page=50" > "$RUNNER_TEMP/receipt.json"
           python3 - "$RUNNER_TEMP/receipt.json" "$file" <<'PY'

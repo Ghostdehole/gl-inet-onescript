@@ -100,7 +100,19 @@ original_arch=$(target /bin/cat /etc/apk/arch)
 bash "$(dirname "$0")/upstream-glinjector-firmware.sh" "$root"
 ! target /usr/bin/apk info -e glinjector >/dev/null 2>&1 || exit 1
 target sed '/cgi-bin/,/}/{/X-Frame-Options/d;}' /etc/nginx/conf.d/gl.conf > "$root/tmp/personal-ci/expected-gl.conf"
+# Exercise menu 1 on the clean image. A retry must preserve an explicit
+# all-reject choice from a previous installation, even after changing defaults.
+target /bin/sh -ec 'test ! -e /etc/mt3600be-routing/options.json'
 run_component 1
+target /bin/sh -ec '
+    options=/etc/mt3600be-routing/options.json
+    cli=/usr/libexec/routing-rules/engine/options.lua
+    test "$(lua "$cli" bits)" = 00101000200
+    cp -p "$options" /tmp/personal-ci/factory-options
+    lua "$cli" encode 00101000111 > "$options"
+    cp -p "$options" /tmp/personal-ci/custom-options
+'
+echo 'Verified factory DNS policy after menu 1: CN direct, overseas proxy, other 853 proxy'
 [[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]
 chroot --userspec=nobody:nogroup "$root" /bin/sh -ec '
     set -- /www/js/glinjector-[0-9]*.js
@@ -155,6 +167,13 @@ run_component passwall2
 target /bin/sh -c 'set -e; sha256sum -c /tmp/personal-ci/preexisting-core.sha; mv /usr/bin/sing-box.fixture-original /usr/bin/sing-box'
 transactions=$(target /bin/cat /tmp/personal-ci/add-calls)
 for action in glinjector glinjector-upstream argon istore quickstart passwall2 all; do run_component "$action"; done
+target /bin/sh -ec '
+    options=/etc/mt3600be-routing/options.json
+    cmp /tmp/personal-ci/custom-options "$options"
+    mv /tmp/personal-ci/factory-options "$options"
+    test "$(lua /usr/libexec/routing-rules/engine/options.lua bits)" = 00101000200
+'
+echo 'Verified saved encrypted DNS choices survived a full reinstall'
 [[ "$(target /bin/cat /tmp/personal-ci/add-calls)" == "$transactions" ]]
 [[ "$(target /bin/sh -ec 'sha256sum /etc/config/glinjector /www/gl_home.html /www/js/glinjector-*.js /etc/nginx/conf.d/gl.conf')" == "$appearance" ]]
 [[ "$(target /bin/sh /tmp/personal/glinjector-upstream/install.sh verify)" == active ]]

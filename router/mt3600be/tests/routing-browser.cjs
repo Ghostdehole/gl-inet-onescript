@@ -6,7 +6,7 @@ const cssDir=process.argv[2];
 const themeCSS=cssDir?['base','admin'].map(k=>fs.readFileSync(path.join(cssDir,k+'.css'),'utf8')).join('\n'):'';
 const options={block_foreign_quic:false,reject_foreign_stun:false,firefox_canary:true,extra_ads:false,
     triple_dns:true,startup_guard:false,balanced_filter:false,phishing_active:false,
-    encrypted_dns_cn:'reject',encrypted_dns_world:'reject',encrypted_dns_853:'reject'};
+    encrypted_dns_cn:'direct',encrypted_dns_world:'proxy',encrypted_dns_853:'proxy'};
 const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'tproxy',tcp:'tproxy',
     installed:'rules-202612112204-00188fcced15',previous:'rules-202612102204-000000000000',
     selected:true,attached:true,has_bundle:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
@@ -56,13 +56,13 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
                 assert.equal(await g.getByRole('button').count(),2);
                 assert.equal(await choose(g,'直连').count(),0);
             }
-            await active(cn,'拦截');await active(world,'拦截');await active(other,'拦截');
-            await choose(cn,'直连').click();await active(cn,'直连');await active(world,'拦截');
+            await active(cn,'直连');await active(world,'代理');await active(other,'代理');
             assert.ok(await page.getByText(/无法过滤查询内容/).isVisible());
-            await choose(world,'代理').click();await active(other,'拦截');
-            await choose(other,'代理').click();
+            await choose(cn,'拦截').click();await active(cn,'拦截');await active(world,'代理');
+            await choose(world,'拦截').click();await active(other,'代理');
+            await choose(other,'拦截').click();
             assert.ok(await page.getByText(/3 项待应用/).isVisible());
-            await byName('撤销').click();await active(cn,'拦截');await active(world,'拦截');await active(other,'拦截');
+            await byName('撤销').click();await active(cn,'直连');await active(world,'代理');await active(other,'代理');
             assert.equal(await page.getByRole('switch',{name:'PRO + TIF Mini + 秋风'}).getAttribute('aria-checked'),'false');
             assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');
             if(process.env.MT_IMAGES)await page.screenshot({path:path.join(process.env.MT_IMAGES,'policy-'+w+'.png'),fullPage:true});
@@ -100,15 +100,17 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await byName('撤销').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
             await byName('REDIRECT').click();await byName('撤销').click();
             await quic.press('Space');
-            await choose(cn,'直连').click();await choose(world,'代理').click();await choose(other,'代理').click();
+            await choose(cn,'代理').click();await choose(world,'拦截').click();await choose(other,'拦截').click();
             await byName('保存并应用').click();
-            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'10101000200',mode:'tproxy'});
+            assert.deepEqual(await page.evaluate(()=>window.last),{op:'apply',rev:state.revision,bits:'10101000011',mode:'tproxy'});
             await page.getByText(/完成，运行配置已核验/).waitFor({timeout:9000});
             assert.equal(await quic.getAttribute('aria-checked'),'true');
-            await active(cn,'直连');await active(world,'代理');await active(other,'代理');
+            await active(cn,'代理');await active(world,'拦截');await active(other,'拦截');
             await byName('恢复默认').click();assert.equal(await quic.getAttribute('aria-checked'),'false');
-            await active(cn,'拦截');await active(world,'拦截');await active(other,'拦截');
+            await active(cn,'直连');await active(world,'代理');await active(other,'代理');
+            assert.equal(await page.evaluate(()=>window.last.bits),'10101000011');
             await byName('撤销').click();
+            await active(cn,'代理');await active(world,'拦截');await active(other,'拦截');
             await page.getByRole('switch',{name:'启动与故障保护'}).click();
             await byName('保存并应用').click();await byName('取消').click();await byName('撤销').click();
             await byName('回退规则').click();await byName('取消').click();
