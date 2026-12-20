@@ -259,12 +259,15 @@ if command == 'manifest' then
     local j = assert(json.parse(read(arg[2])))
     assert(j.draft == false and j.prerelease == false)
     local cutoff=os.getenv('RR_RELEASE_AFTER')
-    if cutoff and cutoff~='' then
+    local until_time=os.getenv('RR_RELEASE_BEFORE')
+    if cutoff or until_time then
         -- Use GitHub publication time. The upstream GeoSite timestamp in
         -- the tag may lag this build and must not decide freshness.
-        assert(cutoff:match('^%d%d%d%d%-%d%d%-%d%dT05:30:00Z$'))
+        local boundary='^%d%d%d%d%-%d%d%-%d%dT22:53:00Z$'
+        assert(cutoff and until_time and cutoff:match(boundary) and until_time:match(boundary)
+            and cutoff<until_time, 'Invalid daily release window')
         assert(type(j.published_at)=='string' and j.published_at:match('^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$')
-            and j.published_at>=cutoff,'Daily release not published yet')
+            and j.published_at>=cutoff and j.published_at<until_time,'Release outside the due window')
     end
     local tag = assert(j.tag_name)
     assert(tag:match('^[%w][%w_%.%-]*$') and #tag <= 100)

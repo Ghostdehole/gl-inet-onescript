@@ -78,7 +78,7 @@ case "$2" in *'rows=[]'*) printf '["previous"]';; *'rows=json'*) exit 0;; *) ech
 case "$2" in
   manifest)
     if [ "$MODE" = late ];then
-        echo "$RR_RELEASE_AFTER" >> "$FIX/cutoff"
+        echo "$RR_RELEASE_AFTER $RR_RELEASE_BEFORE" >> "$FIX/cutoff"
         test -e "$FIX/delays" || exit 9
     fi
     case "$(cat "$3")" in prior|new) if [ "$(cat "$3")" = prior ]; then cat "$FIX/previous-manifest"; else cat "$FIX/new-manifest"; fi;; *) exit 9;; esac;;
@@ -165,21 +165,27 @@ case "$MODE:$route:$kind" in
             write('epoch',str(epoch+3600))
         assert snapshot()==before and not (root/'reloads').exists()
     cutoffs=(root/'cutoff').read_text().splitlines()
-    assert cutoffs==['2027-01-01T05:30:00Z']*3
-    assert checkpoint.read_text().strip()==cutoffs[0]+' '+current
+    start='2026-12-31T22:53:00Z'
+    assert cutoffs==[start+' 2027-01-01T22:53:00Z']*3
+    assert checkpoint.read_text().strip()==start+' '+current
     write('network-log','')
+    run(call_daily)
+    run(call_boot)
+    assert (root/'network-log').read_text()==''
+    # An upgrade on a day that already succeeded must not force a download.
+    checkpoint.write_text('2027-01-01T05:30:00Z '+current+'\n')
     run(call_daily)
     run(call_boot)
     assert (root/'network-log').read_text()==''
     checkpoint.unlink()
     write('epoch',str(epoch-1))
     run(call_boot,'direct-up')
-    assert checkpoint.read_text().strip()=='2026-12-31T05:30:00Z '+current
+    assert checkpoint.read_text().strip()=='2026-12-30T22:53:00Z '+current
     assert (root/'network-log').read_text().splitlines()==['direct-meta']
     write('epoch',str(epoch))
     run(call_daily,'direct-up')
     assert (root/'network-log').read_text().splitlines()==['direct-meta']*2
-    assert checkpoint.read_text().strip()==cutoffs[0]+' '+current
+    assert checkpoint.read_text().strip()==start+' '+current
     checkpoint.write_text('blocked '+current+'\n')
     (rules/'paused').touch()
     run(call_boot)

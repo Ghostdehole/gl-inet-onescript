@@ -12,7 +12,12 @@ due(){
     now=$(date +%s) || return 1
     [ "$now" -ge 1767225600 ] || return 1
     day=$(date -u -d "@$((now-21600))" +%Y-%m-%d) || return 1
-    cutoff="$day"T05:30:00Z
+    prior_day=$(date -u -d "@$((now-21600-86400))" +%Y-%m-%d) || return 1
+    # 06:53 Beijing is 22:53 UTC on the preceding date. A missed check
+    # may catch up yesterday, but must not install today's build before 14:00.
+    boundary=T22:53:00Z
+    cutoff="$prior_day$boundary"
+    next_cutoff="$day$boundary"
 }
 note() {
     [ ! -L "$status" ] || return
@@ -50,9 +55,14 @@ if [ "${1:-}" = daily ];then
         fi
         enabled && due && [ "$cutoff" = "$target" ] || exit 0
         live=$(readlink "$base/current" || :)
-        if [ -n "$live" ] && [ -s "$base/current/release" ] &&
-           [ "$(cat "$base/daily-state" 2>/dev/null)" = "$target $live" ];then exit 0;fi
-        RR_RELEASE_AFTER="$target" sh "$0" attempt 5>&-
+        if [ -n "$live" ] && [ -s "$base/current/release" ];then
+            # Honor a completed check from before the clock change on the
+            # same day and receipt. Never translate a blocked/failed marker.
+            case "$(cat "$base/daily-state" 2>/dev/null)" in
+                "$target $live"|"${day}T05:30:00Z $live") exit 0 ;;
+            esac
+        fi
+        RR_RELEASE_AFTER="$target" RR_RELEASE_BEFORE="$next_cutoff" sh "$0" attempt 5>&-
         code=$?
         [ "$code" -eq 75 ] || exit "$code"
     done

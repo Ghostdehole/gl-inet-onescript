@@ -198,3 +198,42 @@ refs:set('','R','v2ray_location_asset','/usr/share/routing-rules/current/')
 refs:set('','Shunt','type','Xray')
 assert(not pcall(run,'references','refs','unused'),'primary changed while checking')
 print('PASS additions, withdrawal, rank changes, default migration, fresh/upgrade parity, custom fields, shunt selection, optional services, and conflicts')
+
+-- Exercise the real GitHub release admission path. Use an unrelated upstream
+-- tag so that a client comparing tag dates instead of publication times fails.
+do
+    local start,stop='2026-12-31T22:53:00Z','2027-01-01T22:53:00Z'
+    local tag='rules-202612302200-123456abcdef'
+    local release={draft=false,prerelease=false,tag_name=tag,assets={}}
+    for _,name in ipairs({'geosite.dat','geoip.dat','cn-supplement.srs','education-direct.srs','catalog.json','policy.json','ads.srs'}) do
+        table.insert(release.assets,{name=name,state='uploaded',size=64,digest='sha256:'..string.rep('a',64),
+            browser_download_url='https://github.com/Ghostdehole/routing-rules/releases/download/'..tag..'/'..name})
+    end
+    objects.release=release
+    local path=tmp..'/metadata'
+    write(path,'release')
+    local getenv,output=os.getenv,print
+    local function accepts(when,lower,upper)
+        release.published_at=when
+        local env={RR_RELEASE_AFTER=lower,RR_RELEASE_BEFORE=upper}
+        os.getenv=function(k) return env[k] end
+        print=function() end
+        local ok=pcall(run,'manifest',path)
+        os.getenv,print=getenv,output
+        return ok
+    end
+    assert(not accepts('2026-12-31T22:52:59Z',start,stop))
+    assert(accepts(start,start,stop))
+    assert(accepts('2027-01-01T00:10:00Z',start,stop),'08:10 Beijing must qualify at 14:00')
+    assert(accepts('2027-01-01T11:12:24Z',start,stop),'late publication')
+    assert(accepts('2027-01-01T22:52:59Z',start,stop))
+    assert(not accepts(stop,start,stop),'next batch must wait until its own 14:00')
+    assert(not accepts('2027-01-01T23:10:00Z',start,stop))
+    assert(not accepts(nil,start,stop))
+    assert(not accepts(start,start,nil) and not accepts(start,nil,stop))
+    assert(not accepts(start,stop,start) and not accepts(start,'bad',stop))
+    assert(accepts(stop,nil,nil),'manual updates remain available')
+    release.draft=true
+    assert(not accepts(start,start,stop) and not accepts(start,nil,nil))
+    print('PASS scheduled publication window, manual checks and draft rejection')
+end
