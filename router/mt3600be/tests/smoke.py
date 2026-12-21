@@ -167,7 +167,20 @@ apk info -e glinjector=3.0.7-r11 || apk --no-network --repositories-file /dev/nu
         assert cache_calls.read_text().splitlines() == previous + ["install"], patch
         assert " add " not in run(["uninstall-" + patch])
         assert calls.read_text().splitlines()[-1] == "uninstall"
-    assert "--repository https://istore.istoreos.com/repo-apk/all/nas_luci/packages.adb" in seq
+    store = "https://istore.istoreos.com/repo-apk/"
+    feeds = ("all/store", "all/nas_luci", "aarch64_generic/nas",
+             "all/linkease-noarch", "aarch64_generic/linkease-bin")
+    calls = [s.split() for s in seq.splitlines() if "/all/nas_luci/packages.adb" in s]
+    assert len(calls) == 3, calls
+    for args, action in zip(calls, (["update"], ["add", "--simulate"], ["add"])):
+        assert "--allow-untrusted" not in args and "--keys-dir" in args
+        assert [args[i+1] for i, a in enumerate(args) if a == "--repository"] == [
+            store + f + "/packages.adb" for f in feeds]
+        start = args.index(action[0])
+        assert args[start:start+len(action)] == action
+        assert ("--simulate" in args) == ("--simulate" in action)
+    assert not any("linkease-" in s and "/all/nas_luci/packages.adb" not in s
+                   for s in seq.splitlines())
     assert "tcping@passwall" in seq and "sing-box@passwall" in seq
     assert seq.count(" add ") == 9
     assert " add " not in run(["all"])

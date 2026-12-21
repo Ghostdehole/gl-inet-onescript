@@ -207,8 +207,12 @@ signed_apk() {
     local mode=$1
     shift
     if [ "$mode" = quickstart ]; then
+        # iStore moved QuickStart to its LinkEase feeds. Keep NAS dependencies
+        # and use the same pinned key and repositories for all three steps.
         set -- --repository "$store_url/all/nas_luci/packages.adb" \
-            --repository "$store_url/aarch64_generic/nas/packages.adb" "$@"
+            --repository "$store_url/aarch64_generic/nas/packages.adb" \
+            --repository "$store_url/all/linkease-noarch/packages.adb" \
+            --repository "$store_url/aarch64_generic/linkease-bin/packages.adb" "$@"
     fi
     apk --cache-dir "$work/cache" --keys-dir "$work/keys" --repositories-file "$stock_feeds" \
         --repository "$store_url/all/store/packages.adb" "$@"
