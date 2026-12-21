@@ -416,6 +416,7 @@ elseif command=='ads' then
 elseif command == 'semantic' then
     -- Return the ordered runtime identity without mutable service bookkeeping.
     local cur = require('uci').cursor(arg[2], arg[3])
+    local count=0
     local function kv(s)
         local keys = {}
         for k in pairs(s) do
@@ -428,9 +429,11 @@ elseif command == 'semantic' then
         end
     end
     cur:foreach('passwall2', nil, function(s)
+        count=count+1
         print(s['.type'], s['.anonymous'] and '' or s['.name'])
         kv(s)
     end)
+    assert(count>0,'cannot identify empty PassWall2 configuration')
 elseif command == 'config' then
     local cfg = 'passwall2'
     local cur = require('uci').cursor(arg[2],arg[3])

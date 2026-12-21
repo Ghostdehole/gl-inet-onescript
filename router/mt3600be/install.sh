@@ -376,6 +376,13 @@ target
 command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
 case "$action" in
+    all|passwall2)
+        for mark in /usr/share/routing-rules/.pending /tmp/rr2-mt3600be-gate;do
+            [ ! -e "$mark" ] && [ ! -L "$mark" ] ||
+                die '分流切换或恢复尚未确认，暂不改动软件包。请先核对分流增强状态。'
+        done ;;
+esac
+case "$action" in
     rule-tools|routing-enhance) exec sh "$base/personal/rule-tools.sh" stage ;;
     rules-subscribe) sh "$base/personal/rule-tools.sh" stage; exec sh "$base/personal/rule-tools.sh" subscribe ;;
     uninstall-rule-tools) exec sh "$base/personal/rule-tools.sh" remove ;;

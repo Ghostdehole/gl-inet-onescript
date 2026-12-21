@@ -81,17 +81,49 @@ case "$action" in remove|detach) [ -f "$root/files" ] || exit 0 ;;
     ;;
 esac
 exec 8>/tmp/routing-rules-update.lock;flock -n 8 || fail 'Rule update in progress'
+[ ! -e "$store/.pending" ] && [ ! -L "$store/.pending" ] ||
+    fail '上次切换尚未确认，请先运行 sh /usr/libexec/routing-rules/update-release.sh recover 并确认恢复。'
+[ ! -e /tmp/rr2-mt3600be-gate ] && [ ! -L /tmp/rr2-mt3600be-gate ] ||
+    fail '临时转发保护尚未解除，请先核对分流服务及恢复状态。'
 sh "$pkg/engine/state.sh" quiet || fail '请先处理 PassWall2 待应用的配置。'
 work=$(mktemp -d /tmp/mt-install.XXXXXXXX)
 gated=0;started=0;restart=0;reload=0;init_changed=0
+rpc_was_up=0
+if pidof rpcd >/dev/null 2>&1;then rpc_was_up=1;fi
 before=$(sha "$cfg")
 : >"$work/plan"; : >"$work/files"; : >"$work/undo"
 refresh(){
     local file
     for file in /tmp/luci-indexcache /tmp/luci-indexcache.*;do
-        if regular "$file";then rm -f "$file";fi
+        if regular "$file";then rm -f "$file" || return 1;fi
     done
-    if pidof rpcd >/dev/null 2>&1;then /etc/init.d/rpcd reload 7>&- 8>&-;fi
+    if [ "$rpc_was_up" = 1 ] || pidof rpcd >/dev/null 2>&1;then
+        rpc_was_up=1
+        /etc/init.d/rpcd reload 7>&- 8>&- || return 1
+    fi
+}
+rpc_ready(){
+    local expected i
+    [ "$rpc_was_up" = 1 ] || return 0
+    expected=$(sed -n "s/.*{version='\([0-9][0-9.]*\)',revision=.*/\1/p" "$pkg/engine/rpc.lua")
+    [ -n "$expected" ] || return 1
+    for i in $(seq 1 12);do
+        if pidof rpcd >/dev/null 2>&1 && ubus -t 6 call mt3600be.routing status 2>/dev/null |
+            EXPECTED="$expected" lua -e '
+                local r=require("luci.jsonc").parse(io.read("*a"))
+                if type(r)~="table" or r.version~=os.getenv("EXPECTED") or
+                    type(r.revision)~="string" or #r.revision~=24 or not r.revision:match("^%x+$") or
+                    r.intact~=true or r.attached~=true or r.pending~=false or r.recoveryPending~=false then os.exit(1) end
+            ' 2>/dev/null;then return 0;fi
+        sleep 1
+    done
+    return 1
+}
+release_gate(){
+    if [ "$gated" = 1 ];then
+        sh "$pkg/engine/gate.sh" off || sh "$pkg/engine/gate.sh" off || return 1
+        gated=0
+    fi
 }
 finish(){
     rc=$?
@@ -100,7 +132,7 @@ finish(){
     saved=0
     if [ "$started" = 1 ] && [ "$rc" != 0 ];then
         if [ "$moving" = 1 ];then layout_undo || saved=1;fi
-        if [ "$init_changed" = 1 ];then /etc/init.d/mt3600be-routing disable;fi
+        if [ "$init_changed" = 1 ];then /etc/init.d/mt3600be-routing disable || saved=1;fi
         while read -r dst bak expected mode;do
             if [ -f "$dst" ] && [ "$(sha "$dst")" != "$expected" ];then
                 if [ -f "$bak" ] && cmp -s "$bak" "$dst";then continue;fi
@@ -109,18 +141,26 @@ finish(){
             if [ "$bak" = - ];then rm -f "$dst" || saved=1
             else put "$bak" "$dst" "$mode" || saved=1;fi
         done <"$work/undo"
-        if [ "$init_changed" = 2 ];then /etc/init.d/mt3600be-routing enable;fi
-        if [ "$reload" = 1 ];then refresh;fi
+        if [ "$init_changed" = 2 ];then /etc/init.d/mt3600be-routing enable || saved=1;fi
+        if [ "$reload" = 1 ];then refresh || saved=1;fi
         if [ "$restart" = 1 ];then
             if [ "$moving" = 1 ];then v=$bin/v2;fi
-            if [ -x "$v/protect.sh" ];then "$v/protect.sh" sync;fi
+            if [ -x "$v/protect.sh" ];then "$v/protect.sh" sync || saved=1;fi
             timeout 175 /etc/init.d/passwall2 restart 7>&- 8>&- >"$work/recover" 2>&1 || saved=1
             running || saved=1
         fi
-        if [ "$saved" = 0 ];then echo '分流组件已恢复到安装前状态。' >&2;fi
     fi
-    if [ "$gated" = 1 ] && [ "$saved" = 0 ];then sh "$pkg/engine/gate.sh" off;fi
-    if [ "$saved" = 0 ];then rm -rf "$work";else echo "Recovery needs review. Protected copy in $work" >&2;fi
+    if [ "$saved" = 0 ] && ! release_gate;then
+        echo '未能确认临时转发保护已解除，请检查分流状态。' >&2
+        rc=1;saved=1
+    fi
+    if [ "$saved" = 0 ];then
+        if [ "$started" = 1 ] && [ "$rc" != 0 ];then echo '分流组件已恢复到安装前状态。' >&2;fi
+        rm -rf "$work"
+    else
+        if [ "$gated" = 1 ];then echo '分流恢复未确认，保留限时转发保护。' >&2;fi
+        echo "Recovery needs review. Protected copy in $work" >&2
+    fi
     if [ "$moving" = 1 ];then flock -u 6;fi
     exit "$rc"
 }
@@ -309,7 +349,16 @@ case "$action" in
         sh "$src/../view-cache-fix/install.sh" install 7>&- 8>&- ||
             skip 'LuCI 页面版本补丁未通过核验，已保留分流配置。' ;;
 esac
-if [ ! -s "$work/plan" ];then echo '分流增强已是当前版本，无需重载。';exit 0;fi
+if [ ! -s "$work/plan" ];then
+    case "$action" in
+        stage|if-supported)
+            "$v/state.sh" integrity && rpc_ready || fail '当前适配程序或 LuCI 接口未通过校验。'
+            if [ -s "$store/current/active-slot" ] && [ "$(uci -q get 'passwall2.@global[0].enabled' || :)" = 1 ];then
+                running active || fail '当前服务未通过验收，请先核对运行状态。'
+            fi;;
+    esac
+    echo '分流增强已是当前版本，无需重载。';exit 0
+fi
 if [ "$action" = check ];then echo "Verified $(wc -l <"$work/plan") planned file changes. No activation.";exit 0;fi
 # A change confined to the two existing JS views and their checksums cannot
 # affect traffic. No daemon or client cache needs to be restarted in this case.
@@ -329,8 +378,8 @@ if [ "$views_only" = 0 ] && [ -s /tmp/etc/passwall2/acl/acl_default.json ] && [ 
 fi
 if [ "$restart" = 1 ];then
     sh "$pkg/engine/gate.sh" check
-    sh "$pkg/engine/gate.sh" on
     gated=1
+    sh "$pkg/engine/gate.sh" on
 fi
 test "$(sha "$cfg")" = "$before"
 sh "$pkg/engine/state.sh" quiet
@@ -381,19 +430,14 @@ if [ "$action" != remove ] && [ "$action" != detach ];then
 fi
 if [ "$action" != detach ];then
     reload=1;refresh
-    if [ "$action" != remove ] && pidof rpcd >/dev/null 2>&1;then
-        for i in $(seq 1 12);do
-            if ubus call mt3600be.routing status 2>/dev/null | grep -q '"revision"';then break;fi
-            sleep 1
-        done
-        ubus call mt3600be.routing status |grep -q '"revision"' || fail 'LuCI RPC not available'
-    fi
+    if [ "$action" != remove ];then rpc_ready || fail 'LuCI RPC not available or stale';fi
 fi
 if [ "$restart" = 1 ];then
     timeout 175 /etc/init.d/passwall2 restart 7>&- 8>&- >"$work/log" 2>&1
     case "$action" in remove|detach) running detach;;*)running active;;esac
 fi
 if grep -Fq " $cron " "$work/plan";then /etc/init.d/cron reload || /etc/init.d/cron restart;fi
+release_gate || fail '不能确认转发保护已解除，正恢复安装前状态。'
 started=0
 if [ "$moving" = 1 ];then layout_done || echo 'Review retained prior assets.' >&2;fi
 if [ "$action" != remove ] && [ "$action" != detach ] && regular "$root/cron-added" &&

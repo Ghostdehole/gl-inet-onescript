@@ -5,6 +5,57 @@ umask 077
 parent=/tmp/routing-rules-cache
 store=/usr/share/routing-rules
 here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
+[ ! -L "$store" ] && [ ! -e "$store/.pending" ] && [ ! -L "$store/.pending" ] || exit 1
+reap(){
+    local claim="$1" home="${1%/*}" marker feed part file name path
+    [ -f "$claim" ] && [ ! -L "$claim" ] && [ "$(wc -c <"$claim")" -le 32768 ] || return 1
+    read -r marker feed part <"$claim" || return 1
+    [ "$marker" = rr-sidecar-v1 ] && [ "$claim" = "$home/.pending-$feed" ] || return 1
+    case "$feed" in feeds-*[!a-z0-9-]*|*..*) return 1;;feeds-*) ;;*) return 1;;esac
+    case "$part" in .part.????????) ;;*) return 1;;esac
+    case "${part#.part.}" in *[!a-zA-Z0-9]*) return 1;;esac
+    awk 'NR>1 {
+        if(NF!=2 || length($1)!=64 || $1!~/^[0-9a-f]+$/ || names[$2]++ ||
+           ($2!="index.json" && $2!="feed.json" && $2!~/^[a-zA-Z0-9-]+[.]srs$/))exit 1
+    } END {if(!names["index.json"] || !names["feed.json"] || NR<4)exit 1}' "$claim" || return 1
+    for path in "$home/$part" "$home/$feed";do
+        [ ! -L "$path" ] || return 1
+        [ -e "$path" ] || continue
+        [ -d "$path" ] || return 1
+        # Leave unknown entries and changed files untouched, even inside a
+        # temporary directory that belonged to us before power loss.
+        for file in "$path"/* "$path"/.[!.]* "$path"/..?*;do
+            [ -e "$file" ] || [ -L "$file" ] || continue
+            name=${file##*/}
+            [ -f "$file" ] && [ ! -L "$file" ] &&
+                awk -v k="$name" -v h="$(sha256sum "$file" | cut -d' ' -f1)" \
+                    'NR>1 && $2==k && $1==h {found=1} END {exit !found}' "$claim" || return 1
+        done
+        if [ "$path" = "$home/$part" ];then
+            while read -r hash name;do
+                [ "$hash" != rr-sidecar-v1 ] || continue
+                rm -f "$path/$name" || return 1
+            done <"$claim"
+            rmdir "$path" || return 1
+        else
+            # Recheck both slots of current/previous and live ACLs using
+            # the same full index/part validation as ordinary retirement.
+            "$here/pack.sh" "${home##*/}-retire" "$claim" "$path" || return 1
+        fi
+    done
+    rm -f "$claim"
+}
+if [ "${1:-}" = pending ];then
+    status=0
+    for profile in filters phishing;do
+        [ -d "$store/$profile" ] && [ ! -L "$store/$profile" ] || continue
+        for claim in "$store/$profile"/.pending-feeds-*;do
+            [ -e "$claim" ] || [ -L "$claim" ] || continue
+            reap "$claim" || status=1
+        done
+    done
+    exit "$status"
+fi
 [ -d "$parent" ] && [ ! -L "$parent" ] || exit 0
 keep=" "
 kept_feeds=" "

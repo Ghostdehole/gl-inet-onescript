@@ -1,6 +1,23 @@
 local home='/usr/libexec/routing-rules/engine'
 local current='/usr/share/routing-rules/current'
 local j=require('luci.jsonc')
+-- Both the renderer and the independent verifier enforce these local choices.
+-- A legacy shunt may still contain another value. Never rewrite that UCI data.
+local policy={
+    direct={PfWechat=true,PfLocalDirect=true,PfEducationBistu=true,PfEducationChaoxing=true,
+        PfEduDirect=true,PfCnSupplement=true,CN=true,['rtc-cn']=true,['local-net']=true,
+        ['education-direct']=true,['cn-supplement']=true,['cn-ip']=true}
+}
+function policy.deny(id)
+    return id=='PfAdsSafe' or id:match('^PfOpt%u%l+%u[%l%d]*$')~=nil
+end
+function policy.family(cfg,server)
+    local key=server=='direct' and 'direct_dns_query_strategy' or 'remote_dns_query_strategy'
+    -- Match the pinned PassWall2 ACL defaults if the UCI option is absent.
+    local mode=cfg[key] or (server=='direct' and 'UseIP' or 'UseIPv4')
+    if mode=='UseIPv4' then return 'AAAA' end
+    if mode=='UseIPv6' then return 'A' end
+end
 local function read(p)
     local f=io.open(p,'rb');if not f then return end
     local s=f:read('*a');f:close();return s
@@ -16,14 +33,32 @@ local function slot()
     end
     local id=s:match('^([ab])\n$');assert(id,'invalid native slot');return id
 end
-local function eligible(flag,node)
+local function eligible(flag,node,strict)
     if flag~='acl_default' and flag~='global' then return false end
     local u=require('uci').cursor()
     local selected
     u:foreach('passwall2','global',function(s)selected=selected or s.node end)
+    if strict then assert(selected and selected~='','cannot read default ACL selection') end
     if not selected or (node and node~=selected) then return false end
     local n=u:get_all('passwall2',selected)
+    if strict then assert(n,'missing default ACL selection') end
     return n and n.protocol=='_shunt' and n.shunt_group=='CN' and n.type=='sing-box'
+end
+-- The pinned generator allocates the next free ports. Do not prepare the
+-- DNS cache if this ACL was moved away from the supported port assignment.
+local function ports(c)
+    local rows={}
+    for _,r in ipairs(c.inbounds or {}) do
+        if r.tag then
+            if rows[r.tag] then return false end
+            rows[r.tag]=r
+        end
+    end
+    local dns,both,tcp,udp=rows['dns-in'],rows.tproxy,rows.redirect_tcp,rows.tproxy_udp
+    if not (dns and dns.type=='direct' and dns.listen=='127.0.0.1' and dns.listen_port==2002 and not dns.network) then return false end
+    if both then return not tcp and not udp and both.type=='tproxy' and both.listen_port==2001 and not both.network end
+    return tcp and tcp.type=='redirect' and tcp.listen_port==2001 and udp and
+        udp.type=='tproxy' and udp.network=='udp' and udp.listen_port==2001 or false
 end
 local function enabled(flag,node)
     return eligible(flag,node) and slot()~=nil
@@ -37,6 +72,25 @@ local function cache()
     return value
 end
 local function options()return dofile(home..'/settings.lua').load()end
+-- The two PassWall lists describe the stock UCI predicates, not the native
+-- first-match policy. Only compare against the lists bound to this release.
+local function published()
+    local receipt=assert(read(current..'/release'))..'\n'
+    local by_id={}
+    for _,name in ipairs({'policy.json','catalog.json'}) do
+        local path=current..'/'..name
+        local f=assert(io.popen('sha256sum '..path))
+        local checksum=(f:read('*l') or ''):match('^(%x+) ')
+        f:close()
+        local expected=receipt:match('\n(%x+)%s+%d+%s+'..name:gsub('%.','%%.')..'%s')
+        assert(checksum and checksum==expected,'changed PassWall rule list')
+        for _,entry in ipairs(assert(j.parse(assert(read(path))))) do
+            assert(not by_id[entry.id])
+            by_id[entry.id]=entry
+        end
+    end
+    return by_id
+end
 local function filters(opts,validate,observed,seen_phishing)
     local info={status='off',count=0}
     if not opts.balanced_filter and not opts.phishing_active then return {},'off',nil,info end
@@ -68,11 +122,12 @@ local function apply(config,track,preview)
     local path=cache()
     local opts=preview or options()
     local parts=filters(opts,true)
-    local out=dofile(home..'/render.lua')(config,path,opts,track,nil,parts)
-    dofile(home..'/verify.lua')(out,path,opts,parts)
-    return out
+    local out,stats=dofile(home..'/render.lua')(config,path,opts,track,nil,parts,published())
+    dofile(home..'/verify.lua')(out,path,opts,parts,stats.local_rules)
+    return out,stats.local_rules
 end
-local function test(config,preview,observe)
+local function test(config,preview,observe,local_rules)
+    assert(ports(config),'unexpected default ACL ports')
     local id=assert(slot())
     local dir=current..'/slot-'..id
     local m=assert(j.parse(assert(read(dir..'/router-manifest.json') or read(dir..'/manifest-v2.json'))))
@@ -91,6 +146,6 @@ local function test(config,preview,observe)
         end
     end
     local parts,state,expires,phishing=filters(opts,false,observed,seen_phishing)
-    return dofile(home..'/verify.lua')(config,path,opts,parts),state,expires,m.native~=nil,phishing
+    return dofile(home..'/verify.lua')(config,path,opts,parts,local_rules),state,expires,m.native~=nil,phishing
 end
-return {eligible=eligible,enabled=enabled,apply=apply,test=test,slot=slot}
+return {eligible=eligible,enabled=enabled,apply=apply,test=test,slot=slot,ports=ports,policy=policy}

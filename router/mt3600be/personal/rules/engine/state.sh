@@ -32,6 +32,21 @@ ff50c64057d331f20b91fe6ef427f26a1a1f473ded6c66740da81dfe03e444eb  /usr/share/pas
 e5b80f77413ec0bba513998b1ba28bba318b4657dfadc732143ecdd5a73912d2  /usr/share/passwall2/utils.sh
 PINS
 }
+forwarding(){
+    # Read the same kernel state for the status page and the post-apply check.
+    local mangle dns
+    mangle=$(nft list chain inet passwall2 PSW2_MANGLE 2>/dev/null) || return 1
+    dns=$(nft list chain inet passwall2 PSW2_DNS 2>/dev/null) || return 1
+    printf '%s\n' "$mangle" | grep -Eq 'udp .*tproxy ip to :2001([[:space:]]|$)' || return 1
+    for proto in tcp udp; do
+        printf '%s\n' "$dns" | grep -Eq "(^|[[:space:]])$proto .*dport 53 .*redirect to :2005([[:space:]]|$)" || return 1
+    done
+    ip -4 route show table 999 2>/dev/null | grep -Eq '^local (default|0\.0\.0\.0/0) .*dev lo([[:space:]]|$)' || return 1
+    ip -4 rule show 2>/dev/null | grep -Eq 'fwmark 0x50005732([/[:space:]]).*lookup 999([[:space:]]|$)' || return 1
+    if printf '%s\n' "$mangle" | grep -Eq 'tcp .*tproxy ip to :2001([[:space:]]|$)'; then echo tproxy
+    elif nft list chain inet passwall2 PSW2_NAT 2>/dev/null | grep -Eq 'tcp .*redirect to :2001([[:space:]]|$)'; then echo redirect
+    else return 1; fi
+}
 ready(){
     test -f "$dir/prepared" && test ! -L "$dir/prepared" || return 1
     sha256sum -c "$dir/prepared" >/dev/null 2>&1 || return 1
@@ -50,6 +65,7 @@ revision(){
 case "$1" in
     quiet) quiet ;;
     integrity) integrity ;;
+    forwarding) forwarding ;;
     rev) revision ;;
     info)
         revision
@@ -60,12 +76,8 @@ case "$1" in
             echo daily
         elif grep -qF '/usr/libexec/routing-rules/check-scheduled.sh' /etc/crontabs/root 2>/dev/null;then echo scheduled
         else echo manual;fi
-        if [ -s "$store/current/active-slot" ] && ready && "$home/dns-cache.sh" verify >/dev/null 2>&1 &&
-            nft list chain inet passwall2 PSW2_MANGLE 2>/dev/null | grep -Eq 'udp .*tproxy ip to :2001' &&
-            nft list chain inet passwall2 PSW2_DNS 2>/dev/null | grep -q 'dport 53 .*redirect to :2005';then
-            if nft list chain inet passwall2 PSW2_MANGLE 2>/dev/null |grep -Eq 'tcp .*tproxy ip to :2001';then echo tproxy
-            elif nft list chain inet passwall2 PSW2_NAT 2>/dev/null |grep -Eq 'tcp .*redirect to :2001';then echo redirect
-            else echo inactive;fi
+        if [ -s "$store/current/active-slot" ] && ready && "$home/dns-cache.sh" verify >/dev/null 2>&1; then
+            forwarding || echo inactive
         else echo inactive;fi
         /usr/bin/sing-box version 2>/dev/null|awk 'NR==1{ver=$3}END{print ver?ver:"-"}'
         integrity && echo intact || echo mismatch

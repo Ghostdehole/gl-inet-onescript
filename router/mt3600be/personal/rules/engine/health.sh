@@ -33,19 +33,14 @@ if [ "$checkmode" != legacy ]; then
     "$here/engine/dns-cache.sh" verify
     test "$(uci -q get 'passwall2.@global_app[0].sing_box_file')" = "$here/engine/launch.sh"
     sha256sum -c /tmp/mt3600be-routing/prepared >/dev/null
-    if [ "$(lua "$here/engine/options.lua" get startup_guard)" = 1 ];then
-        "$here/engine/protect.sh" status
-    elif "$here/engine/protect.sh" status;then exit 1;fi
+    guard=$(lua "$here/engine/options.lua" get startup_guard)
+    case "$guard" in
+        1) "$here/engine/protect.sh" status ;;
+        0) if "$here/engine/protect.sh" status;then exit 1;fi ;;
+        *) exit 1 ;;
+    esac
 fi
-nft list chain inet passwall2 PSW2_MANGLE |grep -Eq 'udp .*tproxy ip to :2001'
-case "$mode" in
-    redirect) nft list chain inet passwall2 PSW2_NAT | grep -Eq 'tcp .*redirect to :2001' ;;
-    tproxy) nft list chain inet passwall2 PSW2_MANGLE |grep -Eq 'tcp .*tproxy ip to :2001' ;;
-    *) exit 1;;
-esac
-test "$(nft list chain inet passwall2 PSW2_DNS |grep -c 'dport 53 .*redirect to :2005')" -ge 2
-ip -4 route show table 999 |grep -q 'local .*dev lo'
-ip -4 rule show |grep -q '0x50005732.*lookup 999'
+test "$("$here/engine/state.sh" forwarding)" = "$mode"
 lookup() {
     dig +tries=1 +timeout=8 +short @127.0.0.1 -p "$1" "$2" A 2>/dev/null |grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
 }

@@ -16,7 +16,9 @@ copy(){
     tmp=$(mktemp "${2%/*}/.mt-routing.XXXXXXXX") || return 1
     cp -p "$1" "$tmp" && mv -f "$tmp" "$2" || { rm -f "$tmp";return 1; }
 }
-test ! -L "$guard"; mkdir -p "$guard"; chmod 700 "$guard"
+test ! -L "$guard"
+[ -d "$guard" ] || mkdir "$guard" || { [ -d "$guard" ] && [ ! -L "$guard" ]; }
+chmod 700 "$guard"
 action=${1:-status}
 if [ "$action" = status ];then
     echo "tcp=$(mode)"
@@ -37,6 +39,19 @@ if [ "$action" = watch ];then
 fi
 exec 8>/tmp/routing-rules-update.lock
 if [ "$action" = recover ];then flock -w 60 8;else flock -n 8;fi
+if [ -e /usr/share/routing-rules/.pending ] || [ -L /usr/share/routing-rules/.pending ];then
+    echo recovery_unconfirmed >&2
+    exit 77
+fi
+release_guard(){
+    local attempt
+    for attempt in 1 2 3;do
+        if "$home/gate.sh" off;then return 0;fi
+        [ "$attempt" = 3 ] || sleep 1
+    done
+    echo transition_guard_unconfirmed >&2
+    return 1
+}
 restart(){
     local i until_time
     "$home/protect.sh" sync || return 1
@@ -56,20 +71,21 @@ rollback(){
     fi
     if cmp -s "$opts" "$work/after.json";then copy "$work/before.json" "$opts" || return 1
     elif ! cmp -s "$opts" "$work/before.json";then return 1;fi
-    if restart;then echo 'restored';return 0;fi
-    echo 'recovery_unconfirmed'
-    return 1
+    restart
 }
 if [ "$action" = recover ];then
     work=$2
     case "$work" in "$guard"/apply.????????) :;;*)exit 2;;esac
     [ -f "$work/pending" ] && [ ! -L "$work" ] || exit 0
     mv "$work/pending" "$work/recovery"
-    rollback || exit 1
-    "$home/gate.sh" off
+    rollback || { echo recovery_unconfirmed;exit 77; }
+    release_guard || exit 78
     rm -rf "$work"
+    echo restored
     exit 0
 fi
+# The watchdog owns the guard until rollback has finished.
+if [ -e /tmp/rr2-mt3600be-gate ];then release_guard || exit 78;fi
 "$home/state.sh" integrity || { echo mismatch;exit 1; }
 "$home/state.sh" quiet || { echo pending;exit 1; }
 test -s /usr/share/routing-rules/current/active-slot
@@ -90,9 +106,15 @@ finish(){
     keep=0
     if [ "$armed" = 1 ];then
         rm -f "$work/pending"
-        rollback || { keep=1;echo recovery_unconfirmed; }
+        rollback || { keep=1;rc=77;echo recovery_unconfirmed; }
     fi
-    if [ "$gated" = 1 ] && [ "$keep" = 0 ];then "$home/gate.sh" off;fi
+    if [ "$gated" = 1 ] && [ "$keep" = 0 ];then
+        if ! release_guard;then rc=78
+        elif [ "$armed" = 1 ];then echo restored;fi
+    fi
+    if [ "$keep" = 0 ] && [ -x "$home/prune.sh" ];then
+        "$home/prune.sh" pending || echo 'Pending filter cleanup deferred' >&2
+    fi
     if [ "$keep" = 0 ];then rm -rf "$work";fi
     exit "$rc"
 }
@@ -132,7 +154,8 @@ else
 fi
 "$home/protect.sh" check
 test "$rev" = "$("$home/state.sh" rev)" && "$home/state.sh" quiet || { echo stale;exit 1; }
-"$home/gate.sh" on;gated=1
+gated=1
+"$home/gate.sh" on
 echo "$$" > "$work/pending"
 nohup setsid "$home/control.sh" watch "$work" 8>&- 9>&- </dev/null >"$work/watch.log" 2>&1 &
 armed=1
@@ -147,4 +170,6 @@ test "$bits" = "$(lua "$home/options.lua" bits)"
 test "$(mode)" = "$tcp"
 rm -f "$work/pending"
 armed=0
+gated=0
+release_guard || exit 78
 echo 'verified'

@@ -16,13 +16,15 @@ with tempfile.TemporaryDirectory() as instance:
         file.write_text(data,encoding='utf8',newline='\n')
         return file
     def run(cmd, mode='unreachable', good=True, **env):
-        out=subprocess.run([bash,'-c',cmd],cwd=root,env=dict(os.environ,MSYS='winsymlinks:sys',FIX=path,MODE=mode,**env),capture_output=True,text=True)
+        out=subprocess.run([bash,'-c',cmd],cwd=root,env=dict(os.environ,MSYS='winsymlinks:sys',FIX=path,MODE=mode,**env),
+                           capture_output=True,text=True,encoding='utf8',errors='replace')
         assert (out.returncode==0)==good,(out.returncode,out.stdout,out.stderr)
         return out
     def localize(name):
         original=(sources/name).read_text('utf8')
         return re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|usr/share|usr/libexec)(?=/|\b)',lambda m:path+'/fs'+m[0],original)
     write('fs/usr/libexec/routing-rules/update-release.sh',localize('update-release.sh'))
+    write('fs/usr/libexec/routing-rules/engine/journal.sh',localize('engine/journal.sh'))
     write('fs/usr/libexec/routing-rules/check-scheduled.sh',localize('check-scheduled.sh'))
     write('fs/usr/libexec/routing-rules/release-helper.lua','fixture')
     # Include the DAT digests in metadata, never request the two large files.

@@ -28,7 +28,7 @@ async function mount(page, mode = 'normal', catalog = null) {
         const rule = (id, label) => section(id, 'shunt_rules', {group: 'CN', remarks: label});
         let rows = [
             section('global0','global',{node:'Shunt',flush_set:'0'}),
-            section('Shunt','nodes',{protocol:'_shunt',shunt_group:'CN',default_node:'ISP',
+            section('Shunt','nodes',{protocol:'_shunt',type:'sing-box',shunt_group:'CN',default_node:'ISP',CN:'_direct',
                 PfGoogle:'_default',PfYoutube:'HY2',PfGoogleScholar:'missing',PfSteamDownloadCn:'_direct',
                 PfSteamDownloadWorld:'ISP',pfc_PfYoutube:'HY2',pfg_Google:'_default'}),
             section('HY2','nodes',{remarks:'High throughput',address:'example.invalid',protocol:'hysteria2'}),
@@ -40,12 +40,18 @@ async function mount(page, mode = 'normal', catalog = null) {
         const services = catalog || [sample('PfGoogle','Google',30),sample('PfYoutube','YouTube',8),
             sample('PfGoogleGemini','Gemini',2),sample('PfGoogleScholar','Scholar',3),
             sample('PfSteam','Steam',40),sample('PfSteamDownloadCn','Steam 大陆下载',4),
+            sample('PfAppleIntelligence','Apple Intelligence',36),sample('PfAdsSafe','广告与跟踪',13),
             sample('PfSteamDownloadWorld','Steam 全球下载',5),sample('PfFirst','First',0),sample('PfMid','Middle',1),
             sample('PfLater','Later',2),sample('PfUnsafe','<img src=x>',10),
             {...sample('PfOptPuaDown','下载器分发',5),position:'before_world',domains:['full:dl.example']},
             {...sample('PfOptDepotPc','整站',6),position:'before_world',domains:['domain:example.org']},
             ...Array.from({length:65},(_,i)=> sample('PfOther'+i,'Other '+i,10+i))];
         if (mode === 'conflict') rows.push(section('PfLater','nodes',{remarks:'Existing unrelated node'}));
+        if (mode === 'bad-cn') rows[1].CN = '_default';
+        if (mode === 'bad-default') rows[1].default_node = 'missing';
+        if (mode === 'unsupported-filter') rows.find(r=>r['.name']==='PfYoutube').port = '443';
+        if (mode === 'legacy-lock') Object.assign(rows[1],{PfLocalDirect:'_blackhole',PfAdsSafe:'_direct'});
+        if (mode === 'explicit-off') rows.push(rule('PfAppleIntelligence','Apple Intelligence'));
         const index = () => rows.forEach((r, i) => { r['.index'] = i; });
         const byId = id => rows.find(row => row['.name'] === id);
         index();
@@ -103,7 +109,7 @@ async function mount(page, mode = 'normal', catalog = null) {
 async function main() {
     const browser = await chromium.launch({executablePath});
     try {
-        const page = await browser.newPage({viewport:{width:1280,height:850}});
+        const page = await browser.newPage({offline:true,viewport:{width:1280,height:850}});
         const errors=[];
         page.on('pageerror', e=>errors.push(e.message));
         const row = id => page.locator('select[data-rule-id="'+id+'"]');
@@ -124,6 +130,10 @@ async function main() {
         await query.fill('Steam');
         assert.deepEqual(await page.locator('[data-family="Steam"] select').evaluateAll(ds=>ds.map(d=>d.dataset.ruleId)),
             ['PfSteam','PfSteamStore','PfSteamCommunity','PfSteamDownloadCn','PfSteamDownloadWorld']);
+        for (const id of ['PfSteamStore','PfSteamCommunity']) {
+            assert.equal(await row(id).inputValue(),'_default');
+            assert.match(await row(id).locator('option:checked').innerText(),/发布默认/);
+        }
         await row('PfSteamDownloadCn').selectOption('HY2');
         await query.fill('YouTube'); await row('PfYoutube').selectOption('ISP');
         await query.fill('');
@@ -154,6 +164,38 @@ async function main() {
         assert.equal(shunt.PfSteamDownloadCn,'_direct');assert.equal(shunt.PfSteamDownloadWorld,'ISP');
         assert.equal(shunt.pfc_PfYoutube,'HY2');assert.equal(shunt.pfg_Google,'_default');assert.equal(shunt.PfGoogle,'_default');
         assert.equal(result.rows.find(r=>r['.name']==='PfLater').domain_list,'domain:PfLater.example');
+        await mount(page);
+        for (const id of ['PfSteamStore','PfSteamCommunity','PfAppleIntelligence']) {
+            await query.fill(id.slice(2));
+            assert.equal(await row(id).inputValue(),'_default');
+            assert.match(await row(id).locator('option:checked').innerText(),/发布默认/);
+            await row(id).selectOption('');
+        }
+        await query.fill('YouTube'); await row('PfYoutube').selectOption('');
+        assert.equal((await state()).writes.length,0);
+        await save.click(); await page.waitForFunction(()=>window.testState().applied===1);
+        result=await state();
+        for (const id of ['PfSteamStore','PfSteamCommunity','PfAppleIntelligence']) {
+            assert.equal(result.rows.find(r=>r['.name']===id)['.type'],'shunt_rules');
+            assert.equal(result.rows.find(r=>r['.name']==='Shunt')[id],undefined);
+            assert.ok(result.rows.findIndex(r=>r['.name']===id)<result.rows.findIndex(r=>r['.name']==='ProxyFront'));
+        }
+        assert.equal(result.rows.find(r=>r['.name']==='Shunt').PfYoutube,undefined);
+        await mount(page,'explicit-off');await query.fill('Apple');
+        assert.equal(await row('PfAppleIntelligence').inputValue(),'');
+        await row('PfAppleIntelligence').selectOption('_default');
+        await save.click();await page.waitForFunction(()=>window.testState().applied===1);
+        assert.equal((await state()).rows.find(r=>r['.name']==='Shunt').PfAppleIntelligence,'_default');
+        await mount(page,'legacy-lock');await query.fill('AdsSafe');
+        assert.deepEqual(await row('PfAdsSafe').locator('option').evaluateAll(opts=>opts.map(o=>o.value)),['','_blackhole']);
+        assert.equal(await row('PfAdsSafe').inputValue(),'_blackhole');
+        assert.match(await page.locator('.pfc').innerText(),/固定策略冲突/);
+        assert.equal((await state()).writes.length,0);
+        for (const mode of ['bad-cn','bad-default','unsupported-filter']) {
+            await mount(page,mode); await query.fill('First');await row('PfFirst').selectOption('ISP');
+            await save.click();await page.waitForFunction(()=>document.querySelector('[role=alert]').textContent.length>0);
+            result=await state();assert.equal(result.applied,0);assert.equal(result.writes.length,0);
+        }
         for (const mode of ['external-pw','external-network','baseline','conflict','concurrent-after','partial']) {
             await mount(page,mode);
             await query.fill('First'); await row('PfFirst').selectOption('ISP');

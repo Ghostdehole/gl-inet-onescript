@@ -38,9 +38,12 @@ on)
     fi
     ;;
 off)
-    if nft list table ip rr2_transition >/dev/null 2>&1;then
+    tables=$(nft list tables) || exit 1
+    if printf '%s\n' "$tables" | grep -qxF 'table ip rr2_transition';then
         owned || exit 1
         nft delete table ip rr2_transition
+        tables=$(nft list tables) || exit 1
+        if printf '%s\n' "$tables" | grep -qxF 'table ip rr2_transition';then exit 1;fi
     fi
     if [ -f "$state" ] && [ ! -L "$state" ] && [ "$(cat "$state")" = rr2-transition-v1 ];then rm -f "$state";fi
     ;;

@@ -11,7 +11,11 @@ end
 local function main()
     local op,path,target,bits=arg[1],arg[2],arg[3],arg[4]
     local c=read(path)
-    if not runtime.eligible('acl_default') then print('native');return end
+    if not runtime.eligible('acl_default',nil,true) then print('native');return end
+    if op~='preview' and os.execute(home..'/state.sh integrity')~=0 then
+        io.stderr:write('MT3600BE: incompatible PassWall2, core or adapter\n')
+        return os.exit(1)
+    end
     local engine=runtime.slot()
     local o=bits and settings.decode(bits) or settings.load()
     if not engine then
@@ -24,6 +28,10 @@ local function main()
         end
         print('native');return
     end
+    if not runtime.ports(c) then
+        io.stderr:write('MT3600BE: expected default ACL proxy port 2001 and local DNS port 2002\n')
+        return os.exit(1)
+    end
     for _,item in ipairs(c.route.rule_set or {}) do
         if item.tag:match('^rr2%.') then
             runtime.test(c,o)
@@ -31,9 +39,9 @@ local function main()
         end
     end
     assert(op=='render' or op=='preview','unexpected unprocessed runtime')
-    local active=runtime.apply(c,nil,o)
+    local active,local_rules=runtime.apply(c,nil,o)
     json(target,active)
-    runtime.test(read(target),o)
+    runtime.test(read(target),o,nil,local_rules)
     print('engine')
 end
 if not pcall(main) then

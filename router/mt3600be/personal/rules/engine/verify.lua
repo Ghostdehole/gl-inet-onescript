@@ -1,5 +1,7 @@
 -- Check activation and the route/DNS invariants from the committed canonical pair.
 local j=require('luci.jsonc')
+local src=debug and debug.getinfo and debug.getinfo(1,'S').source or ''
+local policy=dofile((src:match('^@(.*/)') or '/usr/libexec/routing-rules/engine/')..'runtime.lua').policy
 local function read(p)local f=assert(io.open(p,'rb'));local s=f:read('*a');f:close();return s end
 local function object(p)return assert(j.parse(read(p)))end
 local function all(t)
@@ -17,8 +19,9 @@ end
 
 -- Check complete fallback blocks after compaction. Merely finding three resolver
 -- addresses does not prove that a failed query stays on its original detour.
-local function check_chain(rows,servers,triple)
+local function check_chain(rows,servers,triple,cfg)
     local ignore={action=true,server=true,tag=true,timeout=true}
+    local family_ignore={action=true,server=true,tag=true,timeout=true,query_type=true,rcode=true}
     local seen={}
     local function pair(i,server,timeout)
         local r=rows[i]
@@ -33,6 +36,16 @@ local function check_chain(rows,servers,triple)
     local i=1
     while i<=#rows do
         local r=rows[i]
+        local block
+        if r.action=='predefined' and r.rcode=='NOERROR' then
+            block=r;i=i+1;r=assert(rows[i],'orphan DNS family restriction')
+        end
+        local family=r.server and policy.family(cfg,r.server)
+        if family then
+            assert(block and not block.answer and not block.server and not block.tag and not block.timeout
+                and not r.query_type and same(block.query_type,{family}) and same(block,r,family_ignore),
+                'DNS family restriction missing or changed')
+        else assert(not block,'unexpected DNS family restriction') end
         if r.server and r.server~='direct' then
             local s=servers[r.server]
             assert(s.server=='1.1.1.1' and s.type=='https' and s.path=='/dns-query'
@@ -52,7 +65,8 @@ local function check_chain(rows,servers,triple)
             else assert(r.action=='route','unexpected single DNS action') end
             assert(same(r,{},ignore)==(i==#rows),'misplaced DNS default')
         else
-            assert(r.action=='predefined' or (r.action=='route' and r.server=='direct'),'orphan DNS action')
+            assert((r.action=='predefined' and r.rcode=='NXDOMAIN') or
+                (r.action=='route' and r.server=='direct'),'orphan DNS action')
         end
         i=i+1
     end
@@ -61,7 +75,41 @@ end
 local function tag_for(p)
     return 'rr2.'..p:gsub('^sing%-box/','group/'):gsub('^v2/',''):gsub('/','.'):gsub('%.srs$','')
 end
-local function check(c,cache,options,filters)
+-- Check the per-part rendering plan before activation. DNS compaction may
+-- combine adjacent positive lists with the same action into a single row.
+local function check_local(c,expected)
+    local route_ignore={action=true,outbound=true}
+    local dns_ignore={action=true,server=true,tag=true,timeout=true,rcode=true}
+    local function matches_dns(row,entry)
+        if entry.dns=='reject' then
+            if row.action~='predefined' or row.rcode~='NXDOMAIN' then return false end
+        elseif row.server~=entry.dns then return false end
+        if same(row,entry.match,dns_ignore) then return true end
+        local field,values=next(entry.match)
+        if next(entry.match,field) or type(row[field])~='table' then return false end
+        for key in pairs(row) do if not dns_ignore[key] and key~=field then return false end end
+        local present={}
+        for _,value in ipairs(row[field]) do present[value]=true end
+        for _,value in ipairs(values) do if not present[value] then return false end end
+        return true
+    end
+    local i=1
+    for _,entry in ipairs(expected or {}) do
+        local row=assert(c.route.rules[entry.index])
+        assert(same(row,entry.match,route_ignore) and
+            ((entry.out=='reject' and row.action=='reject') or (row.action=='route' and row.outbound==entry.out)),
+            'local route changed')
+        if entry.quic then
+            local prev=c.route.rules[entry.index-1]
+            assert(prev.action=='reject' and prev.network=='udp' and prev.port==443,'local UDP guard missing')
+        end
+        if entry.dns then
+            while c.dns.rules[i] and not matches_dns(c.dns.rules[i],entry) do i=i+1 end
+            assert(c.dns.rules[i],'local DNS condition missing')
+        end
+    end
+end
+local function check(c,cache,options,filters,local_rules)
     local layout=object(cache..'/layout.json')
     local opts=assert(options)
     local triple=opts.triple_dns
@@ -93,19 +141,24 @@ local function check(c,cache,options,filters)
     local function proxy(t)return t and out[t] and out[t].type~='direct' and out[t].type~='block' end
     assert(proxy(c.route.final) and c.route.default_domain_resolver.server=='remote')
     local program=object(cache..'/objects/'..assert(layout.links['policy.json'] or layout.links['v2/policy.json']))
-    local foreign,local_dns={},{}
+    local foreign,local_dns,managed={},{},{}
     for _,item in ipairs(program.order) do
+        managed[item.id]=true
         if item.part=='names' or item.part=='ranges' then
             local t=tag_for(item.file)
             if item.id=='dns-public-cn' or item.id=='dns-public-world' then
                 local_dns[t]=item.id=='dns-public-cn' and cn_mode=='direct' and item.part=='names'
             else
                 if item.outbound=='default' or item.outbound=='hy2' then foreign[t]=true end
-                if item.dns=='adg' then local_dns[t]=true end
+                if item.dns=='adg' or policy.direct[item.id] then local_dns[t]=true end
             end
         end
     end
-    local direct_terms={domain={},domain_suffix={},domain_keyword={},domain_regex={}}
+    for path in pairs(layout.links) do
+        local id=path:match('^sing%-box/(Pf%w+)%.srs$') or path:match('split/(Pf%w+)%.%a+%.srs$')
+        if id and not managed[id] and not policy.deny(id) then foreign[tag_for(path)]=true end
+    end
+    local direct_terms={domain={},domain_suffix={},domain_keyword={},domain_regex={},rule_set={}}
     local controls={action=true,outbound=true,network=true,port=true}
     local byTag,dnsTag,udp443,stun={}, {},0,0
     local allow,ads={},{}
@@ -134,7 +187,12 @@ local function check(c,cache,options,filters)
         checked[layer]=true
         return yes.rule_set
     end
-    local function collect(m,k,n,i) if m[k] then assert(m[k][1]==n,'inconsistent policy') else m[k]={n,i} end end
+    local function collect(m,k,n,i)
+        -- User-authored clauses may intentionally reuse a local Geo selector.
+        -- First-match consistency is mandatory for the installed native groups.
+        if not (k:match('^rr2%.') or k:match('^rrfilter%.')) then return end
+        if m[k] then assert(m[k][1]==n,'inconsistent policy') else m[k]={n,i} end
+    end
     for i,r in ipairs(c.route.rules)do
         if r.action=='route' or r.action=='reject' then
             local kind=r.action=='reject' and 'reject' or r.outbound=='direct' and 'direct' or proxy(r.outbound) and 'proxy'
@@ -200,8 +258,10 @@ local function check(c,cache,options,filters)
     local ip=route('group.cn-ip','direct')
     assert(wx<edu and edu<cn and cn<ip)
     local cur=require('uci').cursor()
-    local shunt;cur:foreach('passwall2','global',function(s)shunt=shunt or s.node end)
-    local ads=cur:get('passwall2',shunt,'PfAdsSafe')=='_blackhole'
+    local cfg;cur:foreach('passwall2','global',function(s)cfg=cfg or s end)
+    local shunt=assert(cfg.node)
+    local choice=cur:get('passwall2',shunt,'PfAdsSafe')
+    local ads=(choice and choice~='') or cur:get('passwall2','PfAdsSafe')~='shunt_rules'
     if ads then local a=route('group.PfAdsSafe','reject');assert(edu<a and a<cn) end
     local servers=all(c.dns.servers)
     assert(c.dns.final=='remote' and c.dns.reverse_mapping and servers.remote.detour==c.route.final)
@@ -227,7 +287,8 @@ local function check(c,cache,options,filters)
     cur:foreach('passwall2','nodes',function(n)
         for _,k in ipairs({'address','download_address'}) do if n[k] then nodes[n[k]:lower():gsub('%.$','')]=true end end
     end)
-    check_chain(c.dns.rules,servers,triple)
+    check_chain(c.dns.rules,servers,triple,cfg)
+    local bootstrap=policy.family(cfg,'direct') and 2 or 1
     for i,r in ipairs(c.dns.rules)do
         if r.server=='direct' then
             assert(r.action=='route' and not r.invert)
@@ -237,9 +298,8 @@ local function check(c,cache,options,filters)
                     local terms=direct_terms[field]
                     assert((terms or field=='rule_set') and type(values)=='table' and #values>0,'unbounded ADG rule')
                     for _,v in ipairs(values) do
-                        if terms then
-                            assert(terms[v] or (i==1 and field=='domain' and nodes[v]),'unconfirmed ADG name')
-                        elseif v:match('^rr2%.') then assert(local_dns[v],'unconfirmed ADG group') end
+                        assert(terms[v] or (i==bootstrap and field=='domain' and nodes[v]),'unconfirmed ADG name')
+                        if field=='rule_set' and v:match('^rr2%.') then assert(local_dns[v],'unconfirmed ADG group') end
                     end
                     bounded=true
                 end
@@ -250,8 +310,29 @@ local function check(c,cache,options,filters)
         if kind then
             for _,k in ipairs(matches(r,kind,'dns'))do
                 assert(not k:match('%.ranges$'))
-                if kind=='direct' then assert(byTag[k] and byTag[k][1]=='direct','DNS not aligned with direct route') end
+                if kind=='direct' and k:match('^rr2%.') then
+                    assert(byTag[k] and byTag[k][1]=='direct','DNS not aligned with direct route')
+                end
                 collect(dnsTag,k,kind,i)
+            end
+        end
+    end
+    for _,item in ipairs(program.order) do
+        if policy.direct[item.id] then
+            local key=tag_for(item.file)
+            assert(byTag[key] and byTag[key][1]=='direct','protected direct route changed')
+            if item.part=='names' then
+                assert(dnsTag[key] and dnsTag[key][1]=='direct','protected direct DNS changed')
+            end
+        end
+    end
+    for path in pairs(layout.links) do
+        local id=path:match('^sing%-box/(Pf%w+)%.srs$')
+        if id and policy.deny(id) then
+            local key=tag_for(path)
+            if byTag[key] or dnsTag[key] then
+                assert(byTag[key] and byTag[key][1]=='reject' and dnsTag[key] and dnsTag[key][1]=='reject',
+                    'deny-only selector changed')
             end
         end
     end
@@ -301,7 +382,7 @@ local function check(c,cache,options,filters)
     for k in pairs(refs) do
         if k:match('^rrfilter%.') then assert(expected[k],'unexpected filter shard') end
     end
-    if ads then assert(dnsTag['rr2.group.PfAdsSafe'][1]=='reject')end
+    optional_reject('rr2.group.PfAdsSafe',ads)
     -- Compare first deciding occurrences, not the order of rule_set declarations.
     -- Several shards in one logical predicate share the same position.
     for _,map in ipairs({byTag,dnsTag}) do
@@ -326,6 +407,7 @@ local function check(c,cache,options,filters)
             end
         end
     end
+    check_local(c,local_rules)
     return count
 end
 return check

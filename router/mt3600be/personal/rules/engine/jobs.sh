@@ -4,7 +4,9 @@ set -eu
 umask 077
 home=/usr/libexec/routing-rules/engine
 dir=/tmp/mt3600be-routing
-test ! -L "$dir"; mkdir -p "$dir";chmod 700 "$dir"
+test ! -L "$dir"
+[ -d "$dir" ] || mkdir "$dir" || { [ -d "$dir" ] && [ ! -L "$dir" ]; }
+chmod 700 "$dir"
 case "$1" in
 queue)
     op=$2;rev=$3;bits=$4;mode=$5
@@ -14,6 +16,9 @@ queue)
     lua "$home/options.lua" encode "$bits" >/dev/null || exit 2
     case "$mode" in redirect|tproxy) ;;*)exit 2;;esac
     exec 9>"$dir/submit.lock";flock -n 9 || { echo busy;exit; }
+    if [ -e /usr/share/routing-rules/.pending ] || [ -L /usr/share/routing-rules/.pending ];then
+        echo recovery;exit
+    fi
     [ "$rev" = "$("$home/state.sh" rev)" ] || { echo stale;exit; }
     "$home/state.sh" quiet || { echo pending;exit; }
     id=$(head -c 24 /dev/urandom|sha256sum|cut -c1-16)
@@ -30,7 +35,8 @@ work)
         trap - EXIT INT HUP TERM
         target=$(sed -nE 's/^.*(rules-[0-9]{12}-[a-f0-9]{12}).*$/\1/p' "$log" | tail -1)
         if [ "$code" = failed ];then
-            if grep -qE 'recovery_unconfirmed|recovery is unconfirmed' "$log";then code=recovery
+            if grep -qF 'transition_guard_unconfirmed' "$log";then code=guard
+            elif grep -qE 'recovery_unconfirmed|recovery is unconfirmed' "$log";then code=recovery
             elif grep -qE '^restored$|restored and running again' "$log";then code=restored
             elif grep -qE '^stale$|concurrent|Unapplied|New user edits' "$log";then code=stale
             elif grep -q 'transaction is running' "$log";then code=busy

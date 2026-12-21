@@ -66,7 +66,7 @@ def storage(tmp, engine, sb, xr, mf, pack, receipt, dat, fetch, base, feed, pins
         f=root/path
         f.write_text(txt,encoding='utf8',newline='\n')
         f.chmod(0o700)
-    for name in ('bundle.lua','filters.lua','filters.sh','pack.sh','xray.sh'):
+    for name in ('bundle.lua','filters.lua','filters.sh','pack.sh','prune.sh','xray.sh'):
         s=(engine/name).read_text('utf8')
         if name=='pack.sh':
             s=s.replace('2>/dev/null || return 1','|| return 1')
@@ -74,6 +74,7 @@ def storage(tmp, engine, sb, xr, mf, pack, receipt, dat, fetch, base, feed, pins
         s=s.replace('/usr/share/routing-rules',posix+'/state').replace('/usr/bin/sing-box','"$SB"').replace('/usr/bin/xray','"$XR"')
         script(name,s)
     script('bin/lua','#!/bin/sh\nexec "$PY" -B "$SUITE" "$@"\n')
+    script('bin/sync','#!/bin/sh\nexit 0\n')
     if os.name=='nt':
         # Git for Windows lacks flock. This fixture owns a single-use cache.
         # Linux CI still acquires the actual file lock.
@@ -96,7 +97,7 @@ cp "$ROOT/remote/$file" "$2"
              ROOT=posix,SUITE=Path(__file__).resolve().as_posix(),SB=sb.as_posix(),XR=xr.as_posix())
     def run(code,ok=True):
         x=subprocess.run([shell,'-ec','export PATH="$ROOT/bin:$PATH"\n'+code],env=env,cwd=root,
-                         text=True,capture_output=True,timeout=210)
+                         text=True,encoding='utf8',errors='replace',capture_output=True,timeout=210)
         assert (x.returncode==0)==ok,(code,x.returncode,x.stdout,x.stderr[-1600:])
         return x.stdout.strip()
     # Git Bash's emulated symlink is not readable by Windows C libraries.
@@ -116,11 +117,19 @@ cp "$ROOT/remote/$file" "$2"
     assets=[dict(name=name,state='uploaded',browser_download_url=base+'/'+name,
                  digest='sha256:'+sha,size=len(raw) if name=='release.json' else 10)
             for name,sha in {**data['sha256'],'release.json':hashlib.sha256(raw).hexdigest()}.items()]
-    (root/'gh.json').write_text(json.dumps(dict(tag_name=tag,draft=False,prerelease=False,assets=assets)))
+    publication_info=dict(tag_name=tag,draft=False,prerelease=False,assets=assets,
+                          target_commitish=data['refs']['commit'])
+    (root/'gh.json').write_text(json.dumps(publication_info))
     (root/'release.json').write_bytes(raw)
     cmd='lua bundle.lua receipt gh.json '+tag
     assert run(cmd)==hashlib.sha256(raw).hexdigest()+' '+str(len(raw))
     run(cmd+' release.json > pins')
+    for target in ('0'*40,'main','A'*40,None):
+        (root/'gh.json').write_text(json.dumps({**publication_info,'target_commitish':target}))
+        run(cmd+' release.json',False)
+    (root/'gh.json').write_text(json.dumps(publication_info))
+    (root/'changed').write_text(json.dumps({**data,'refs':{**data['refs'],'commit':'0'*40}}))
+    run(cmd+' changed',False)
     sealed=(root/'pins').read_text().strip().split()
     assert sealed==[feed,pins['index.json'],data['refs']['extensions'],
                     data['refs']['extensions_index_sha256'],pins['SHA256SUMS'],
@@ -155,6 +164,16 @@ cp "$ROOT/remote/$file" "$2"
     assert filt('local')=='absent'
     filt('check')
     assert not installed.exists()
+    # The previous four-file format still boots. A newly staged slot keeps
+    # the pins for the later, independent LuCI enable operation.
+    inspect='./pack.sh list state/current/release state/current/slot-a'
+    assert run(inspect)==sealed[-1]
+    stored_pins=state/'current/slot-a/pins'
+    stored_pins.write_text(' '.join([*sealed[:-1],'0'*64])+'\n',newline='\n')
+    run(inspect,False)
+    shutil.copyfile(root/'pins',stored_pins)
+    assert run(inspect)==sealed[-1]
+    (root/'downloads').write_bytes(b'')
     sample=next((root/'remote'/'sing-box').glob('balanced-combined-*.srs'))
     raw=sample.read_bytes()
     sample.write_bytes(b'SRS-invalid')
@@ -182,6 +201,9 @@ cp "$ROOT/remote/$file" "$2"
     assert not anti.exists() and filt('local')==posix+'/state/filters/'+feed
     candidate.write_bytes(original)
     phish('prepare')
+    download_log=(root/'downloads').read_text()
+    assert '/extensions/index.json' not in download_log
+    assert download_log.count('/'+sealed[2]+'/index.json')>=2
     assert phish('local')==posix+'/state/phishing/'+feed
     assert {p.name for p in anti.glob('*.srs')}=={p['id']+'.srs' for p in groups['phishing-active']['shards']}
     chosen=anti/candidate.name
@@ -198,11 +220,37 @@ cp "$ROOT/remote/$file" "$2"
     (installed/'unowned').unlink()
     run(retire)
     assert installed.exists()
+    # Only records created by this transaction are swept on a failed
+    # preflight. Protect current, previous, live ACLs and unowned files.
+    claims=[state/profile/('.pending-'+feed) for profile in ('filters','phishing')]
+    records=[claim.read_bytes() for claim in claims]
+    def retry_cleanup(ok=True):
+        for claim,body in zip(claims,records):
+            claim.write_bytes(body)
+        run('./prune.sh pending',ok)
+    retry_cleanup()
+    assert installed.exists() and anti.exists() and not any(f.exists() for f in claims)
     run('mv state/current/slot-a state/current/retired')
-    run(retire)
-    assert not installed.exists() and anti.exists()
-    run(phish_retire)
-    assert not anti.exists()
+    run('mkdir state/previous; mv state/current/retired state/previous/slot-b')
+    retry_cleanup()
+    assert installed.exists() and anti.exists()
+    run('mv state/previous/slot-b state/current/retired')
+    acl=root/'ram/etc/passwall2/acl/acl_default.json'
+    acl.parent.mkdir(parents=True,exist_ok=True)
+    acl.write_text(json.dumps({'path':str(installed)}))
+    retry_cleanup()
+    assert installed.exists() and anti.exists()
+    acl.unlink()
+    part=state/'filters'/records[0].decode().splitlines()[0].split()[2]
+    part.mkdir()
+    shutil.copyfile(installed/'feed.json',part/'feed.json')
+    (installed/'unowned').write_bytes(b'keep')
+    retry_cleanup(False)
+    assert not part.exists() and (installed/'unowned').read_bytes()==b'keep'
+    assert claims[0].is_file() and not anti.exists() and not claims[1].exists()
+    (installed/'unowned').unlink()
+    run('./prune.sh pending')
+    assert not installed.exists() and not any(f.exists() for f in claims)
     run('mv state/current/retired state/current/slot-a')
     print('PASS isolated balanced and phishing storage, dry run, damaged shards, unknown files, active protection and retirement')
     script('prepare',r'''#!/bin/sh

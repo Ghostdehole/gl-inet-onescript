@@ -1,7 +1,11 @@
 # Sourced by pack.sh; reuse its strict HTTPS, direct-then-local-SOCKS transport.
 # The caller holds the update/apply lock. All downloads and checks run in RAM.
 profile=${mode%%-*}
-if [ -n "${4:-}" ];then read_pins "$4";fi
+if [ -n "${4:-}" ];then
+    read_pins "$4"
+elif [ -e "$pack/pins" ] || [ -L "$pack/pins" ];then
+    read_pins "$pack/pins"
+fi
 case "$profile" in filters|phishing) ;; *) exit 2;;esac
 mode=filters-${mode#*-}
 filter_plan() {
@@ -52,7 +56,11 @@ if [ "$mode" = filters-retire ];then
     rmdir "$retired"
     exit 0
 fi
-index_ok "$pack/index.json" || fail 'wrong filter target'
+if [ -n "${pinned_ext:-}" ];then
+    sealed_index "$pack/index.json" || fail 'filter receipt for another installed version'
+else
+    index_ok "$pack/index.json" || fail 'wrong filter target'
+fi
 target="$filter_store/$feed"
 test ! -L "$target"
 if [ -d "$target" ];then
@@ -74,7 +82,8 @@ if [ -n "${pinned_ext:-}" ];then
     # The release already pins this index. No second moving-branch request.
     download "$raw/$pinned_ext/index.json" "$payload/index.json" 1048576 filter_plan
 else
-    # A later manual opt-in has no update transaction. Verify both copies.
+    # Legacy four-file slots have no receipt. They can only use the moving
+    # branch while it still agrees with their installed feed and fixed tag.
     download "$raw/extensions/index.json" "$payload/index.json" 1048576 filter_plan
     pin=$(sha "$payload/index.json")
     pin_ok(){ valid "$1" "$pin"; }
@@ -94,14 +103,28 @@ print(require('luci.jsonc').stringify({route={rule_set=sets}}))
 LUA
 /usr/bin/sing-box check -c "$stage/parse.json" >/dev/null || fail 'sing-box rejected filter data'
 if [ "$mode" = filters-check ];then exit 0;fi
-mkdir -p "$filter_store"
+[ -d "$filter_store" ] || mkdir "$filter_store"
 test "$(df -k "$filter_store" |awk 'END{print $4}')" -gt 32768 || fail 'keep Flash headroom'
 copy=$(mktemp -d "$filter_store/.part.XXXXXXXX")
+claim="$filter_store/.pending-$feed"
 cleanup_filter(){
     case "$copy" in "$filter_store"/.part.????????) [ ! -d "$copy" ] || rm -rf "$copy";;esac
     case "$stage" in /tmp/routing-rules-cache/.stage.????????) rm -rf "$stage";;esac
 }
 trap cleanup_filter EXIT
+# Only claim a directory that this locked invocation is about to create.
+# A later shard or activation may still fail. Flush the ownership record
+# before copying so the next locked recovery can also reclaim a lost job.
+test ! -e "$claim" && test ! -L "$claim"
+(cd "$payload" && sha256sum feed.json index.json *.srs) >"$stage/hashes"
+{
+    printf 'rr-sidecar-v1 %s %s\n' "$feed" "${copy##*/}"
+    # Normalize checksum tools which explicitly mark binary input with '*'.
+    awk 'NF!=2{exit 1} {sub(/^[*]/,"",$2);print $1,$2}' "$stage/hashes"
+} >"$stage/claim"
+cp "$stage/claim" "$claim"
+cmp -s "$stage/claim" "$claim"
+sync
 cp "$payload/"* "$copy/"
 filter_check "$copy" || fail 'filter copy rejected'
 test ! -e "$target" && test ! -L "$target"

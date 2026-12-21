@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory() as directory:
                      "personal/rule-tools.sh", "personal/rules/luci/platform-menu.json", "personal/rules/luci/platform-catalog.js",
                      "personal/rules/luci/menu.json", "personal/rules/luci/acl.json", "personal/previous.sha256",
                      "personal/rules/engine/schedule.sh", "personal/rules/engine/transaction.sh",
+                     "personal/rules/engine/journal.sh", "personal/rules/engine/undo.lua",
                      "personal/rules/engine/xray.sh", "personal/rules/engine/filters.lua", "personal/rules/engine/filters.sh"):
             assert "mt3600be/"+name in members, name
         assert not any(x.endswith(("/hooks.awk","/options.json","/upstream.lua","/legacy.txt","/files.txt")) for x in members)

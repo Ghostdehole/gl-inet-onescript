@@ -119,6 +119,17 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await page.getByText(/已暂停写入/).waitFor({timeout:3000});
             await page.evaluate(()=>window.mount({pending:true}));
             assert.ok(await quic.isDisabled());
+            assert.ok(await page.getByText(/有未应用的改动/).isVisible());
+            await page.evaluate(()=>window.mount({pending:true,recoveryPending:true,
+                lastCheck:{stamp:1700000000,code:'success'},job:{op:'update',code:'guard'}}));
+            assert.ok(await page.getByText(/上次规则切换仍待确认.*update-release.sh recover/).isVisible());
+            assert.equal(await page.getByText(/有未应用的改动|最近一次计划检查|临时防护未确认解除/).count(),0);
+            assert.ok(await quic.isDisabled() && await byName('更新并应用').isDisabled() && await byName('回退规则').isDisabled());
+            assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'recovery notice overflow');
+            for(const [code,message] of [['guard',/临时防护未确认解除/],['recovery',/未能确认规则及服务已恢复/]]) {
+                await page.evaluate(code=>window.mount({lastCheck:{stamp:1700000000,code}}),code);
+                assert.ok(await page.getByText(message).isVisible());
+            }
             await page.evaluate(()=>window.mount({active:false,installed:null,previous:null,has_bundle:false}));
             assert.ok(await byName('安装规则').isEnabled());assert.ok(await quic.isDisabled());
             await page.evaluate(()=>window.mount({paused:true}));

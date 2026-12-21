@@ -8,7 +8,7 @@ mode=${1:?}; release=${2:?}; pack=${3:?}
 tag=$(head -n1 "$release")
 base=/tmp/routing-rules-cache
 [ ! -L "$base" ]
-mkdir -p "$base"
+[ -d "$base" ] || mkdir "$base" || { [ -d "$base" ] && [ ! -L "$base" ]; }
 chmod 700 "$base"
 stage=$(mktemp -d "$base/.stage.XXXXXXXX")
 trap 'case "$stage" in /tmp/routing-rules-cache/.stage.????????) rm -rf -- "$stage";; esac' EXIT
@@ -41,7 +41,8 @@ meta_ok() {
 file_ok() { valid "$1" "$archive" && [ "$(wc -c < "$1")" -eq "$size" ]; }
 read_pins() {
     local value
-    [ -f "$1" ] && [ ! -L "$1" ] &&
+    [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -l < "$1")" -eq 1 ] &&
+        [ "$(wc -c < "$1")" -le 512 ] &&
         read -r pinned_feed feed_digest pinned_ext ext_digest sums_digest sealed_manifest sealed_archive <"$1" ||
         fail 'missing publication pins'
     case "$pinned_feed:$pinned_ext" in
@@ -161,9 +162,16 @@ verify|cache|list)
     [ -d "$pack" ] && [ -f "$pack/index.json" ] && [ ! -L "$pack/index.json" ]
     index_ok "$pack/index.json" && sums_ok "$pack/SHA256SUMS" && meta_ok "$pack/$meta_name" &&
         file_ok "$pack/$pack_name" || fail 'corrupt local extension'
+    # Four-file slots from earlier installers still boot offline. When pins
+    # exist they must describe this exact index, manifest and native archive.
+    if [ -e "$pack/pins" ] || [ -L "$pack/pins" ]; then
+        read_pins "$pack/pins"
+        sealed_index "$pack/index.json" && [ "$manifest_hash" = "$sealed_manifest" ] &&
+            [ "$archive_hash" = "$sealed_archive" ] || fail 'mismatched slot receipt'
+    fi
     for a in "$pack"/* "$pack"/.[!.]* "$pack"/..?*; do
         [ -e "$a" ] || [ -L "$a" ] || continue
-        case "${a##*/}" in index.json|"$meta_name"|"$pack_name"|SHA256SUMS) ;; *) fail 'unexpected file';; esac
+        case "${a##*/}" in index.json|"$meta_name"|"$pack_name"|SHA256SUMS|pins) ;; *) fail 'unexpected file';; esac
     done
     if [ "$mode" = list ]; then printf '%s\n' "$archive"; exit 0; fi
     ;;
@@ -175,7 +183,8 @@ exec 7>"$base/.prepare.lock"
 flock -w 45 7 || fail 'cache is busy'
 if [ ! -d "$cache" ]; then
     [ "$(df -k /tmp | awk 'END{print $4}')" -gt 98304 ] || fail 'insufficient RAM'
-    mkdir -p "$stage/data/objects"
+    mkdir "$stage/data"
+    mkdir "$stage/data/objects"
     # Every member path is generated from a validated digest. Never extract arbitrary tar paths.
     gzip -dc "$pack/$pack_name" | head -c 25165825 > "$stage/body.tar"
     [ "$(wc -c < "$stage/body.tar")" -le 25165824 ]

@@ -3,7 +3,7 @@
 set -eu
 umask 077
 action=${1:-check}
-case "$action" in check|install|update|rollback|rollback-check|resume|prepare-xray) ;; *) echo 'Use check, install, update, rollback-check, rollback, resume or prepare-xray' >&2; exit 1;; esac
+case "$action" in check|install|update|rollback|rollback-check|resume|prepare-xray|recover|recover-boot|confirm-boot) ;; *) echo 'Use check, install, update, rollback-check, rollback, resume, prepare-xray or recover' >&2; exit 1;; esac
 test "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt3600be
 base=/usr/share/routing-rules
 active=/tmp/etc/passwall2/acl/acl_default.json
@@ -13,6 +13,8 @@ ui_target="$base/current/services.json"
 scriptdir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
 helper=$scriptdir/release-helper.lua
 . "$scriptdir/engine/transaction.sh"
+. "$scriptdir/engine/journal.sh"
+cleanup=0
 test -r "$helper"
 lock=/tmp/routing-rules-update.lock
 exec 8>"$lock"; flock -n 8 || { echo 'A rule transaction is running'; exit 1; }
@@ -29,9 +31,10 @@ unavailable() {
     fi
     err "$@"
 }
-sha() { sha256sum "$1" | cut -d' ' -f1; }
+sha() { local digest;digest=$(sha256sum "$1") || return 1;printf '%s\n' "${digest%% *}"; }
 pending() {
-    [ -z "$(uci changes passwall2)" ] || return 1
+    local changes
+    changes=$(uci changes passwall2) && [ -z "$changes" ] || return 1
     # LuCI's authenticated RPC sessions can have their own staging directories.
     for delta in /var/run/rpcd/uci-*/passwall2 /tmp/run/rpcd/uci-*/passwall2; do
         [ ! -s "$delta" ] || return 1
@@ -55,12 +58,15 @@ copy_atomic() {
 remember_edition() {
     # One small persistent record. Never reuse a successful check after
     # switching the active receipt, or re-activate a known bad edition.
-    [ "$action" = update ] || return 0
+    case "$action" in update|resume) ;; *) return 0;;esac
     if [ "$1" = failed ];then
         stamp=blocked
     elif [ -n "${RR_RELEASE_AFTER:-}" ];then
         stamp="$RR_RELEASE_AFTER"
     else
+        if regular_file "$base/daily-state" && [ "$(cat "$base/daily-state")" = "blocked $new_pointer" ];then
+            rm -f "$base/daily-state" || return 1
+        fi
         return 0
     fi
     printf '%s %s\n' "$stamp" "$new_pointer" >"$work/daily-state" &&
@@ -91,13 +97,16 @@ catalog_ready() {
 }
 recovered_runtime() {
     timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- >"$work/rollback.log" 2>&1 || return 1
+    verified_recovery
+}
+verified_recovery() {
     wait_runtime "$old_pointer" || return 1
     # A process can be alive while DNS or transparent proxying is broken.
     # Check the same data path as activation for managed native releases.
     if [ -n "$old_pointer" ] && [ -e "$base/current/active-slot" ];then
         regular_file "$base/current/active-slot" &&
             "$rrdir/health.sh" >>"$work/rollback.log" 2>&1 || return 1
-        if [ "$missing_ui" = 0 ]; then
+        if [ "$missing_ui" = 0 ] || [ "$recovery_only" = 1 ]; then
             catalog_ready "$(head -n1 "$base/current/release")" "$base/current" || return 1
         fi
     fi
@@ -108,64 +117,33 @@ finish() {
     set +e
     if [ "$code" -ne 0 ] && [ "$phase" -gt 0 ]; then
         remember_edition failed
-        if [ "$phase" -ge 3 ] && [ -f "$work/old/passwall2" ]; then
-            live_semantic=$(semantic /etc/config)
-            if [ "$live_semantic" != "$(cat "$work/new.sha")" ] && [ "$live_semantic" != "$(semantic "$work/old")" ]; then
-                echo "Unexpected concurrent edit; leaving the matching live assets in place. Protected backup $work/old/passwall2" >&2
-                return "$code"
-            fi
-        fi
-        recovered_files=1
-        rr_unswitch || { recovered_files=0; echo 'native slot recovery failed' >&2; }
-        if [ "$phase" -ge 1 ]; then
-            curr=$(readlink "$base/current")
-            if [ "$curr" = "$new_pointer" ]; then
-                if [ -n "$old_pointer" ]; then switch_link "$old_pointer" "$base/current"; else rm -f "$base/current"; fi
-            fi
-        fi
-        if [ -L "$ui" ] && [ "$(readlink "$ui")" = "$ui_target" ] && [ -f "$work/original-ui" ]; then
-            rm -f "$ui";copy_atomic "$work/original-ui" "$ui"
-        elif [ "$missing_ui" = 1 ] && [ -L "$ui" ] && [ "$(readlink "$ui")" = "$ui_target" ]; then
-            rm -f "$ui"
-        fi
-        if [ "$phase" -ge 3 ] && [ -f "$work/old/passwall2" ]; then
-            live_semantic=$(semantic /etc/config)
-            if [ "$live_semantic" = "$(cat "$work/new.sha")" ]; then
-                copy_atomic "$work/old/passwall2" "$pkg"
-            fi
-        fi
-        if [ -n "$old_pointer" ]; then
-            [ "$(readlink "$base/current")" = "$old_pointer" ] &&
-                valid_pointer "$old_pointer" && [ ! -L "$base/current/active-slot" ] || recovered_files=0
-        elif [ -L "$base/current" ] || [ -e "$base/current" ]; then recovered_files=0; fi
-        recovered_config=$(semantic /etc/config) || recovered_files=0
-        before_config=$(semantic "$work/old") || recovered_files=0
-        [ -n "$before_config" ] && [ "$recovered_config" = "$before_config" ] || recovered_files=0
-        if [ "$recovered_files" = 1 ] && recovered_runtime; then
-            echo 'Activation failed; previous configuration restored and running again.' >&2
-            phase=0
+        if rr_reconcile && recovered_runtime && rr_consistent && rr_disarm; then
+            code=79
         else
             echo 'Activation failed. Recovery files, restart or data path failed verification; service recovery is unconfirmed.' >&2
+            code=77
         fi
+    fi
+    # An unconfirmed recovery deliberately keeps the timeout-bound guard.
+    if [ "$rr_guard" = 1 ] && [ "$code" != 77 ];then rr_release_guard || code=78;fi
+    if [ "$code" = 79 ];then
+        echo 'Activation failed; previous configuration restored and running again.' >&2
+    fi
+    if [ "$cleanup" = 1 ] && [ ! -e "$journal" ] && [ ! -L "$journal" ];then
+        "$rrdir/prune.sh" pending || echo 'Pending filter cleanup deferred' >&2
     fi
     if [ -n "$disk_stage" ] && [ -d "$disk_stage" ]; then
         case "$disk_stage" in "$base"/releases/.tmp-????????|"$base"/xray/.tmp-????????) rm -rf "$disk_stage";; esac
     fi
     if [ "$code" -eq 0 ] || [ "$phase" = 0 ]; then rm -rf "$work"; else echo "Diagnostics in $work" >&2; fi
-    if [ "$rr_guard" = 1 ]; then "$rrdir/gate.sh" off || echo "Check the temporary guard" >&2; fi
     flock -u 8
+    exit "$code"
 }
 trap finish EXIT
 trap 'exit 1' HUP INT TERM
 mkdir "$work/delta" "$work/files" "$work/cfg" "$work/old"
-pending || err 'Unapplied PassWall2 configuration'
-[ "$offline" = 1 ] || [ "$action" = prepare-xray ] || test -s "$active" || err 'PassWall2 must be running'
-config_hash=$(sha "$pkg")
 core=$(uci -q get 'passwall2.@global_app[0].sing_box_file' || :)
 core=${core:-sing-box}
-old_assets=$(uci -q get 'passwall2.@global_rules[0].v2ray_location_asset' || echo /usr/share/v2ray/)
-case "$old_assets" in /usr/share/v2ray|/usr/share/v2ray/) old_assets=/usr/share/v2ray;;
-  "$base/current"|"$base/current/") old_assets="$base/current";; *) err 'Unexpected existing Geo data directory';; esac
 pointer_name() {
     [ "${1%/*}" = releases ] && [ "${#1}" -eq 73 ] || return 1
     case "${1#*/}" in *[!0-9a-f]*) return 1;; esac
@@ -175,7 +153,44 @@ valid_pointer() {
     pointer_name "$1" || return 1
     [ -d "$base/$1" ] && [ ! -L "$base/$1" ] && regular_file "$base/$1/release" && [ "$(sha "$base/$1/release")" = "${1#*/}" ]
 }
-[ ! -L "$base/releases" ] || err 'Unexpected release store symlink'
+[ ! -L "$base" ] && [ ! -L "$base/releases" ] || err 'Unexpected release store symlink'
+case "$action" in check|rollback-check|prepare-xray) ;; *) cleanup=1;;esac
+if [ -e "$journal" ] || [ -L "$journal" ];then
+    # Never run a second transaction against an unconfirmed pair. Recovery
+    # works with no active ACL, no network and a paused update schedule.
+    case "$action" in
+        recover-boot)
+            "$rrdir/gate.sh" on && rr_reconcile && exit 0 ;;
+        confirm-boot)
+            if regular_file "$ready" && rr_read && rr_consistent && verified_recovery &&
+                rr_consistent && rr_disarm;then
+                rr_release_guard || exit 78
+                echo restored
+                exit 0
+            fi ;;
+        recover)
+            if "$rrdir/gate.sh" on && rr_reconcile && recovered_runtime &&
+                rr_consistent && rr_disarm;then
+                rr_release_guard || exit 78
+                echo restored
+                exit 0
+            fi ;;
+    esac
+    echo 'Unfinished transaction. Service recovery is unconfirmed. Run update-release.sh recover.' >&2
+    exit 77
+fi
+if [ "$cleanup" = 1 ];then
+    rr_sweep || err 'Unrecognized transaction staging area'
+    if [ -e /tmp/rr2-mt3600be-gate ];then rr_release_guard || exit 78;fi
+fi
+case "$action" in recover|recover-boot|confirm-boot) exit 0;; esac
+pending || err 'Unapplied PassWall2 configuration'
+[ "$offline" = 1 ] || [ "$action" = prepare-xray ] || test -s "$active" || err 'PassWall2 must be running'
+regular_file "$pkg" || err 'Unexpected PassWall2 configuration path'
+config_hash=$(sha "$pkg")
+old_assets=$(uci -q get 'passwall2.@global_rules[0].v2ray_location_asset' || echo /usr/share/v2ray/)
+case "$old_assets" in /usr/share/v2ray|/usr/share/v2ray/) old_assets=/usr/share/v2ray;;
+  "$base/current"|"$base/current/") old_assets="$base/current";; *) err 'Unexpected existing Geo data directory';; esac
 recovery_only=0
 first_install=0
 missing_ui=0
@@ -380,8 +395,16 @@ else
 fi
 rr_stage
 test "$config_hash" = "$(sha "$pkg")" && pending || err 'New user edits before activation; leaving current version active'
-"$rrdir/gate.sh" on
-rr_guard=1;phase=1
+rr_begin
+if [ "$config_hash" != "$(sha "$pkg")" ] || ! pending;then
+    rr_disarm || exit 77
+    err 'New user edits before activation; leaving current version active'
+fi
+rr_guard=1
+if ! "$rrdir/gate.sh" on;then
+    rr_disarm || exit 77
+    err 'Transition guard rejected; leaving current version active'
+fi
 rr_switch
 switch_link "$new_pointer" "$base/current"
 if [ "$first_install" = 1 ] || [ "$missing_ui" = 1 ]; then
@@ -395,6 +418,7 @@ if ! cmp -s "$work/cfg/passwall2" "$pkg"; then
     phase=3
     copy_atomic "$work/cfg/passwall2" "$pkg"
 fi
+rr_marker
 timeout 175 /etc/init.d/passwall2 restart 8>&- 9>&- > "$work/start.log" 2>&1
 wait_runtime "$new_pointer" || err 'New PassWall2 runtime failed verification'
 if [ -f "$base/current/active-slot" ]; then
@@ -404,8 +428,11 @@ lua "$helper" selections "$work/old" /etc/config "$work/delta" "$work/egress-del
 catalog_ready "$tag" "$newdir" || err 'LuCI cannot serve the new platform catalogue'
 if [ "$recovery_only" = 0 ] && [ -n "$old_pointer" ] && [ "$old_pointer" != "$new_pointer" ]; then switch_link "$old_pointer" "$base/previous"; fi
 if [ "$action" = rollback ]; then : > "$base/paused"; elif [ "$action" = resume ]; then rm -f "$base/paused"; fi
-phase=0
-remember_edition success || echo 'Daily checkpoint unavailable. Check again next hour.' >&2
+[ "$(semantic /etc/config)" = "$(cat "$work/new.sha")" ] && pending || err 'Unexpected concurrent edit during activation'
+rr_disarm || { echo recovery_unconfirmed >&2;exit 77; }
+if rr_release_guard;then
+    remember_edition success || echo 'Daily checkpoint unavailable. Check again next hour.' >&2
+fi
 # Keep the original until startup, DNS, routes, UCI selections and HTTP have
 # all passed. Explicit offline recovery may still need its original pointer.
 if [ "$offline" = 0 ] && [ -L "$base/previous" ]; then
@@ -440,4 +467,5 @@ for dir in "$base"/releases/*; do
     fi
 done
 "$rrdir/prune.sh" || echo 'Verified cache cleanup deferred' >&2
+if [ "$rr_guard" = 1 ];then rr_guard=0;exit 78;fi
 echo "Installed $tag; sing-box runtime and platform catalogue verified."

@@ -18,6 +18,11 @@ end
 local function receipt(meta,tag,path)
     local j=loadfile_json(meta)
     assert(core(tag) and j.tag_name==tag and j.draft==false and j.prerelease==false)
+    -- Match the publisher's checked_receipt contract. Local slots do not
+    -- need GitHub metadata to boot or roll back offline.
+    local target=j.target_commitish
+    assert(type(target)=='string' and #target==40 and target:match('^[a-f0-9]+$'),
+        'invalid release target commit')
     local base='https://github.com/Ghostdehole/routing-rules/releases/download/'..tag..'/'
     local digests,bytes={},nil
     for _,a in ipairs(j.assets) do
@@ -34,6 +39,7 @@ local function receipt(meta,tag,path)
     local refs=r.refs
     assert(r.schema==1 and refs.canonical==tag and hex(refs.feed_index_sha256)
         and hex(refs.extensions_index_sha256))
+    assert(target==refs.commit,'release target and receipt commits differ')
     for _,key in ipairs({'feed','extensions'}) do
         local prefix=(key=='feed' and 'feeds-' or 'extensions-')..tag:sub(7)..'-'
         local ref=refs[key]

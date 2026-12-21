@@ -140,6 +140,45 @@ for _,s in ipairs(states.clean.order) do
     for k,v in pairs(states.plain.rows[s]) do assert(states.clean.rows[s][k]==v,s..'/'..k) end
 end
 run('selections','initial','plain','unused',tmp..'/delta')
+do
+    -- The flash journal must undo a real subscription sync without
+    -- including an unchanged node, a password or the whole configuration.
+    local undo=helper:gsub('release%-helper%.lua$','engine/undo.lua')
+    local function replay(...)
+        _G.arg={...}
+        return assert(loadfile(undo))()
+    end
+    local function reverse(before,after)
+        local saved,token=io.write
+        io.write=function(k) token=k;return true end
+        local ok,reason=pcall(replay,'diff',before,after,'unused')
+        io.write=saved
+        assert(ok,reason)
+        write(tmp..'/undo',token)
+        local patch=assert(objects[token])
+        for _,item in ipairs(patch.set) do
+            assert(item[1]~='MyNode' and item[3]~='placeholder')
+        end
+        states.proof=copy(states[after])
+        replay('restore','proof','unused',tmp..'/undo')
+        assert(order('proof')==order(before))
+        for _,id in ipairs(states.proof.order) do
+            local a,b=states[before].rows[id],states.proof.rows[id]
+            for k,v in pairs(a) do assert(v==b[k],id..'/'..k) end
+            for k,v in pairs(b) do assert(v==a[k],id..'/'..k) end
+        end
+    end
+    reverse('initial','plain')
+    reverse('plain','initial')
+    states.before=copy(states.initial)
+    states.before.rows.R['.anonymous']=true
+    states.after=copy(states.before)
+    cursor('after'):set('','R','v2ray_location_asset','/usr/share/v2ray/')
+    reverse('before','after')
+    cursor('after'):set('','MyNode','local_option','changed')
+    assert(not pcall(replay,'diff','before','after','unused'))
+    print('PASS managed UCI recovery, anonymous sections and rejection of unrelated node changes')
+end
 local c=original
 c:set('','Shunt','PfCustomized','MyNode');c:set('','Other','PfOtherShunt','MyNode')
 c:set('','PfFirst','domain_list','domain:owner.invalid')

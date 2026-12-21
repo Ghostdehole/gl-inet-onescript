@@ -48,7 +48,10 @@ const reasons = {
     paused: '当前已暂停自动更新。', failed: '操作未通过校验。请刷新查看当前运行状态。',
     priority: '新规则与本机的分流优先级冲突，已保留当前规则。请在 PassWall2 的规则管理中核对手动排序。',
     download: '未能取得完整、匹配的规则，已保留原版。', restored: '应用失败，已恢复上一份配置并核验服务。',
-    recovery: '恢复后服务未通过验证，请立即检查 PassWall2。', interrupted: '任务被中断，请刷新核对实际配置。'
+    recovery: '未能确认规则及服务已恢复，请立即检查 PassWall2。',
+    recoveryPending: '上次规则切换仍待确认。若切换正在进行，请稍候并刷新。若长时间未完成，请检查 PassWall2 后执行 sh /usr/libexec/routing-rules/update-release.sh recover。',
+    guard: '临时防护未确认解除，请立即检查局域网转发和 DNS。',
+    interrupted: '任务被中断，请刷新核对实际配置。'
 };
 const verbs = {apply:'保存并应用', check:'检查更新', install:'安装规则', update:'更新并应用', rollback:'回退规则', resume:'恢复更新'};
 const css = `
@@ -173,7 +176,7 @@ return view.extend({
                 if (poll && ticket && next.job && next.job.id !== ticket) {
                     ticket = null;
                     draw(next);
-                    report('另一项操作已开始，当前显示最新状态。', true);
+                    if (!next.recoveryPending) report('另一项操作已开始，当前显示最新状态。', true);
                     return;
                 }
                 draw(next);
@@ -200,20 +203,21 @@ return view.extend({
             root.append(box('rr-top', box('rr-flex', box('rr-title','分流增强'),
                 el('span','rr-chip' + (state.active ? '' : ' rr-warn'),state.active ? '运行中' : '未接管')),reload),alert);
             if (state.error || !state.options || !state.defaults || !encode(state.options) || !encode(state.defaults)) {
-                report('增强设置无效或页面与后台版本不同，请刷新后核对。',true);return;
+                report(state.recoveryPending ? reasons.recoveryPending : '增强设置无效或页面与后台版本不同，请刷新后核对。',true);return;
             }
             draft = Object.assign({},state.options);
             mode = state.mode;
             busy = !!state.job && state.job.code === 'running';
             if (busy) { ticket = state.job.id;later(); } else ticket=null;
-            if (!writable) report('当前账号只能查看。',true);
+            if (state.recoveryPending) report(reasons.recoveryPending,true);
+            else if (!writable) report('当前账号只能查看。',true);
             else if (state.pending) report(reasons.pending,true);
             else if (state.intact===false) report('启动器、分流组件或 PassWall2 版本与已验证版本不一致。请检查安装并重新适配，已暂停写入。',true);
             else if (!state.attached) report('PassWall2 的 sing-box 程序路径未接入独立启动器。请重新安装分流增强。',true);
             else if (!state.selected) report(reasons.profile,true);
             else if (!state.installed) report('已安装增强工具。请先确认客户端代理、CN 分流和直连 ADG 配置，再安装规则。');
             else if (!state.active && !busy) report(state.has_bundle ? reasons.inactive : '当前使用旧版核心规则。更新并应用后可切换增强功能。',true);
-            if (state.job) {
+            if (state.job && (!state.recoveryPending || busy)) {
                 const good = ['success','current'].includes(state.job.code);
                 const notice=box('rr-note'+(busy?'':good?' rr-ok':' rr-warn'),
                     stamp(state.job.stamp)+' · '+statusMessage(state.job,state));
@@ -249,7 +253,7 @@ return view.extend({
                     '包含 '+state.assets+' 个原生规则集。路由器接管的普通 DNS 中，已确认的国内直连域名和节点引导查询使用 ADG，海外与未知域名使用代理 DNS。' :
                     '未核验的项目显示为 —。'),
                 box('rr-sub rr-space','请用适配版升级 sing-box。PassWall2「组件更新」可能覆盖独立启动器。')));
-            const allowed = writable && state.attached && state.selected && !state.pending && !busy;
+            const allowed = writable && state.attached && state.selected && !state.recoveryPending && !state.pending && !busy;
             const editable = allowed && state.active;
             const controls = [], actions = [];
             function changed() {
@@ -312,7 +316,7 @@ return view.extend({
                     const res=await submit(op,state.revision,encode(draft),mode);
                     if (!res.id) {
                         busy=false;reload.disabled=false;
-                        report(reasons[res.error]||reasons.failed,true);return;
+                        report(res.error==='recovery' ? reasons.recoveryPending : reasons[res.error]||reasons.failed,true);return;
                     }
                     ticket=res.id;later();
                 } catch (e) {
@@ -334,8 +338,10 @@ return view.extend({
             const rules=box('rr-box',box('rr-row',head('规则版本'),sub(state.paused?'自动更新已暂停':state.daily?'北京时间 14:00 更新，开机补查，未成功时每小时重试':state.scheduled?'按计划自动更新':'手动更新')),
                 box('rr-code',state.installed||'尚未安装'),tools);
             if (state.previous) rules.append(box('rr-sub rr-space','上一版 '+state.previous));
-            if (state.lastCheck) rules.append(sub('最近一次计划检查 '+stamp(state.lastCheck.stamp)+' · '+
-                ({success:'完成',waiting:'正在等待完整发布，稍后重试',deferred:'等待可用配置',blocked:'本版激活失败，等待新版本或手动处理',failed:'未完成，已保留原版',paused:'暂停中'}[state.lastCheck.code]||'请核对状态')));
+            if (state.lastCheck && !state.recoveryPending) rules.append(sub('最近一次计划检查 '+stamp(state.lastCheck.stamp)+' · '+
+                ({success:'完成',waiting:'正在等待完整发布，稍后重试',deferred:'等待可用配置',blocked:'本版激活失败，等待新版本或手动处理',
+                    recovery:reasons.recovery,restored:reasons.restored,guard:reasons.guard,
+                    failed:'未完成，请核对当前规则和服务状态',paused:'暂停中'}[state.lastCheck.code]||'请核对状态')));
             const links=box('rr-space');
             for (const [name,path] of [['平台出站目录','admin/services/pw2_platform_catalog'],['PassWall2','admin/services/passwall2']]) {
                 const link=el('a','',name+' ↗');link.href=L.url(...path.split('/'));links.append(link);

@@ -5,6 +5,10 @@ local dir='/tmp/mt3600be-routing'
 local base='/usr/share/routing-rules'
 local j=require('luci.jsonc')
 local s=dofile(home..'/settings.lua')
+local function recovery_pending()
+    -- A dangling journal link must not look like a fresh installation.
+    return os.execute('test ! -e '..base..'/.pending && test ! -L '..base..'/.pending')~=0
+end
 local function report()
     local p=assert(io.popen(home..'/state.sh info'))
     local rev,quiet,guard,paused,cron,tcp,version,integrity=p:read('*l','*l','*l','*l','*l','*l','*l','*l')
@@ -19,14 +23,17 @@ local function report()
     local n=cfg.node and u:get_all('passwall2',cfg.node) or {}
     local f=section('global_forwarding')
     local o=s.load()
-    local r={version='1.6.10',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
+    local r={version='1.6.11',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
         core=(version or ''):match('^[%d%.]+$') or '-',guard=guard=='guarded',pending=quiet~='clean',
-        paused=paused=='paused',scheduled=cron=='scheduled' or cron=='daily',daily=cron=='daily',active=false,tcp=tcp,
+        recoveryPending=recovery_pending(),paused=paused=='paused',scheduled=cron=='scheduled' or cron=='daily',
+        daily=cron=='daily',active=false,tcp=tcp,
         installed=s.tag(base..'/current/release'),previous=s.tag(base..'/previous/release'),
         has_bundle=s.read(base..'/current/active-slot')~=nil,ipv6=f.ipv6_tproxy=='1',
         selected=cfg.enabled=='1' and n.type=='sing-box' and n.protocol=='_shunt' and n.shunt_group=='CN',
         intact=integrity=='intact',attached=integrity=='intact' and section('global_app').sing_box_file==home..'/launch.sh'}
-    if r.attached and r.selected and not r.ipv6 and cfg.client_proxy=='1' and cfg.localhost_proxy=='0' and r.tcp==r.mode and r.has_bundle and r.guard==o.startup_guard then
+    if not r.recoveryPending and r.attached and r.selected and f.ipv6_tproxy=='0'
+        and cfg.client_proxy=='1' and cfg.localhost_proxy=='0' and f.tcp_proxy_way==r.mode
+        and r.tcp==r.mode and r.has_bundle and r.guard==o.startup_guard then
         local ok,a,b,c,d,filters,expires,native,phish=pcall(function()
             local conf=assert(j.parse(s.read('/tmp/etc/passwall2/acl/acl_default.json')))
             local count,status,until_utc,binary,p=dofile(home..'/runtime.lua').test(conf,nil,true)
@@ -61,6 +68,7 @@ local function submit()
     local bits=s.bits(s.decode(req.bits))
     local mode=s.mode(req.mode)
     local state=report()
+    if state.recoveryPending then return {error='recovery'} end
     if state.revision~=req.revision then return {error='stale'} end
     if state.pending then return {error='pending'} end
     if not state.attached or not state.selected then return {error='profile'} end
@@ -71,7 +79,7 @@ local function submit()
     local p=assert(io.popen(table.concat({home..'/jobs.sh','queue',op,req.revision,bits,mode},' ')))
     local reply=p:read('*l') or ''; p:close()
     if #reply==16 and reply:match('^[a-f0-9]+$') then return {id=reply} end
-    if reply=='stale' or reply=='pending' or reply=='busy' then return {error=reply} end
+    if reply=='stale' or reply=='pending' or reply=='busy' or reply=='recovery' then return {error=reply} end
     return {error='failed'}
 end
 if arg[1]=='list' then

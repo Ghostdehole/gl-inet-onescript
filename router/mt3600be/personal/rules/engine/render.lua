@@ -1,5 +1,7 @@
 -- Adapter for the selected PassWall2 shunt. Keep generated outbounds, never store node IDs.
 local json=require('luci.jsonc')
+local src=debug and debug.getinfo and debug.getinfo(1,'S').source or ''
+local policy=dofile((src:match('^@(.*/)') or '/usr/libexec/routing-rules/engine/')..'runtime.lua').policy
 local function read(p)
     local f=assert(io.open(p,'rb')); local s=f:read('*a');f:close();return s
 end
@@ -17,7 +19,7 @@ local function isnode(h)
         not h:match('^[%d.]+$') and not h:find('..',1,true)
 end
 local function selector(c,u,node,recorded)
-    local rows,head,order={}, {}, {}
+    local rows,head,order,sections={}, {}, {}, {}
     for _,r in ipairs(c.route.rules) do
         if r.action=='hijack-dns' or r.action=='sniff' then add(head,copy(r)) else break end
     end
@@ -29,25 +31,78 @@ local function selector(c,u,node,recorded)
         i=i+1
         local r=assert(c.route.rules[i],'missing shunt')
         if recorded then assert(recorded[id]==r,'unexpected generator order') end
-        assert(not rows[id]);rows[id]=r;add(order,id)
+        assert(not rows[id]);rows[id]=r;sections[id]=e;add(order,id)
         local s=node[id]
         assert((s=='_blackhole' and r.action=='reject') or (s=='_direct' and r.outbound=='direct')
             or (s=='_default' and r.outbound==c.route.final)
             or (s:sub(1,1)~='_' and r.outbound and r.outbound~='direct'),'choice mismatch')
     end)
-    assert(i==#c.route.rules and #order>50,'unexpected shunt layout')
-    return head,rows,order
+    assert(i==#c.route.rules and rows.CN and rows.CN.outbound=='direct','unexpected shunt layout')
+    return head,rows,order,sections
 end
 
-local function render(c,cache,opts,recorded,adapter,filters)
+-- The upstream generator has already parsed the UCI conditions. Keep those
+-- values intact and subtract only stock predicates supplied by the native SRS.
+-- For an edited list which removed a published predicate, use the entire
+-- edited part instead of silently reintroducing the removed term.
+local function local_part(r,section,base,part,fixed)
+    local names=part=='names'
+    local key=names and 'domain_list' or 'ip_list'
+    local stock=base and (names and base.domains or base.ips) or {}
+    local function lines(s)
+        local out={}
+        for term in (s or ''):gmatch('[^\r\n]+') do
+            if term:sub(1,1)~='#' then out[term]=true end
+        end
+        return out
+    end
+    local actual=lines(section[key])
+    local replace=false
+    local skip={}
+    for _,v in ipairs(stock) do
+        if not actual[v] and not fixed and (section.domain_list or section.ip_list) then replace=true end
+        local kind,term=v:match('^([%a-]+):(.+)$')
+        local field=({domain='domain_suffix',full='domain',regexp='domain_regex'})[kind]
+        if kind=='geosite' or kind=='geoip' then
+            field='rule_set';term=kind..'-'..term
+        elseif kind=='rule-set' then
+            field='rule_set';term='rs_'..assert(v:match('/([^/.]+)%.[^/]+$'))
+        elseif not field then field=names and 'domain_keyword' or 'ip_cidr';term=v end
+        skip[field]=skip[field] or {};skip[field][term]=true
+    end
+    local rule={}
+    local function insert(field,value)
+        if replace or not (skip[field] and skip[field][value]) then
+            rule[field]=rule[field] or {};add(rule[field],value)
+        end
+    end
+    for _,field in ipairs(names and {'domain','domain_suffix','domain_keyword','domain_regex'} or {'ip_cidr'}) do
+        for _,value in ipairs(r[field] or {}) do insert(field,value) end
+    end
+    if not names and r.ip_is_private then rule.ip_is_private=true end
+    local ipsets={}
+    for term in pairs(lines(section.ip_list)) do
+        if term:match('^rule%-set:') or term:match('^rs:') then
+            local filename=term:match('/([^/.]+)%.[^/]+$')
+            if filename then ipsets['rs_'..filename]=true end
+        end
+    end
+    for _,t in ipairs(r.rule_set or {}) do
+        local ip=t:match('^geoip%-') or ipsets[t]
+        if (ip and not names) or (not ip and names) then insert('rule_set',t) end
+    end
+    return next(rule) and rule or nil,replace
+end
+
+local function render(c,cache,opts,recorded,adapter,filters,published)
     local u=require('uci').cursor()
     local g;u:foreach('passwall2','global',function(s) g=g or s end)
     local node=assert(u:get_all('passwall2',g.node))
     assert(node.protocol=='_shunt' and node.type=='sing-box' and node.CN=='_direct')
     assert(g.localhost_proxy~='1' and g.remote_dns_detour=='remote')
     local outs=tagged(c.outbounds)
-    assert(outs[c.route.final] and outs[c.route.final].type~='direct','default must proxy')
-    local head,rows,order=selector(c,u,node,recorded)
+    assert(outs[c.route.final] and outs[c.route.final].type~='direct' and outs[c.route.final].type~='block','default must proxy')
+    local head,rows,order,sections=selector(c,u,node,recorded)
     local layout=jsonfile(cache..'/layout.json')
     local function file(k) return cache..'/objects/'..assert(layout.links[k],'missing asset') end
     local prefix=layout.links['policy.json'] and '' or 'v2/'
@@ -125,7 +180,6 @@ local function render(c,cache,opts,recorded,adapter,filters)
         end
     end)
     table.sort(nodes)
-    if #nodes>0 then add(dr,{action='route',domain=nodes,server='direct'}) end
     for _,o in ipairs(c.outbounds) do
         if isnode(o.server) then
             assert(listed[o.server:lower():gsub('%.$','')],'unenrolled node resolver')
@@ -140,12 +194,14 @@ local function render(c,cache,opts,recorded,adapter,filters)
             r.action='predefined';r.rcode='NXDOMAIN'
         else
             r.action='route';r.server=target
-            if target~='direct' and g.remote_dns_query_strategy=='UseIPv4' then
-                local n=copy(m);n.query_type={'AAAA'};n.action='predefined';n.rcode='NOERROR';add(dr,n)
+            local blocked=policy.family(g,target)
+            if blocked then
+                local n=copy(m);n.query_type={blocked};n.action='predefined';n.rcode='NOERROR';add(dr,n)
             end
         end
         add(dr,r)
     end
+    if #nodes>0 then routeDNS({domain=nodes},'direct') end
     local function emit(rule,out,dns,quic)
         if dns then routeDNS(rule,dns) end
         if options.block_foreign_quic and quic and out~='direct' and out~='reject' then
@@ -159,43 +215,61 @@ local function render(c,cache,opts,recorded,adapter,filters)
         end
         add(head,r)
     end
-    local function target(r)
+    local function target(id)
+        if policy.direct[id] then return 'direct' end
+        if policy.deny(id) then return 'reject' end
+        local r=assert(rows[id])
         if r.action=='reject' then return 'reject' end
         assert(r.action=='route');return assert(r.outbound)
     end
     local aliases={['education-direct']='PfEduDirect',['cn-supplement']='PfCnSupplement',['cn-ip']='CN'}
-    local supported,covered={},{}
-    for _,item in ipairs(prog.order) do supported[aliases[item.id] or item.id]=true end
+    local builtins={CN={ips={'geoip:cn'}},
+        PfEduDirect={domains={'rule-set:local:/usr/share/routing-rules/current/education-direct.srs'}},
+        PfCnSupplement={domains={'rule-set:local:/usr/share/routing-rules/current/cn-supplement.srs'}}}
+    local supported,covered,plans,local_rules={},{},{},{}
+    for _,item in ipairs(prog.order) do
+        local id=aliases[item.id] or item.id
+        supported[id]=supported[id] or {}
+        supported[id][item.part]=item
+    end
     local function supported_shape(r)
         for key in pairs(r) do
             assert(({action=true,outbound=true,domain=true,domain_suffix=true,domain_regex=true,
-                domain_keyword=true,ip_cidr=true,rule_set=true,network=true})[key],'unsupported selector fields')
+                domain_keyword=true,ip_cidr=true,ip_is_private=true,rule_set=true,network=true})[key],'unsupported selector fields')
         end
-        if r.network then assert(#r.network==2 and r.network[1]~=r.network[2],'custom network filter') end
+        if r.network then
+            local a,b=r.network[1],r.network[2]
+            assert(#r.network==2 and ((a=='tcp' and b=='udp') or (a=='udp' and b=='tcp')),'custom network filter')
+        end
+    end
+    for _,id in ipairs(order) do
+        local r=rows[id];supported_shape(r)
+        local base=builtins[id] or (published and published[id])
+        local managed=supported[id] or layout.links['sing-box/'..id..'.srs']
+        local plan={base=base,replace={}}
+        for _,part in ipairs({'names','ranges'}) do
+            plan[part],plan.replace[part]=local_part(r,sections[id],managed and base,part,policy.direct[id] or policy.deny(id))
+        end
+        plans[id]=plan
     end
     local function extra(id,part)
-        local r=rows[id];if not r then return end
-        supported_shape(r);covered[id]=true
-        local rule={};local rss={}
-        local names=part=='names'
-        if names then
-            for _,k in ipairs({'domain','domain_suffix','domain_keyword','domain_regex'}) do rule[k]=r[k] end
-        else rule.ip_cidr=r.ip_cidr end
-        for _,t in ipairs(r.rule_set or {}) do
-            local isgeo=t:match('^geoip%-')
-            if isgeo and not names or (not isgeo and names) then retain(t);add(rss,t) end
-        end
-        if #rss>0 then rule.rule_set=rss end
-        if not next(rule) then return end
-        local out=target(r)
+        local plan=plans[id];local rule=plan and plan[part]
+        if not rule then return end
+        for _,t in ipairs(rule.rule_set or {}) do retain(t) end
+        local out=target(id)
+        local item=supported[id] and (supported[id][part] or supported[id].names or supported[id].ranges)
         local dns
-        if names then
+        if part=='names' then
             if out=='reject' then dns='reject'
-            elseif out=='direct' and (id=='DirectFront' or id=='CN') then dns='direct'
+            elseif out=='direct' and (id=='DirectFront' or policy.direct[id] or item and item.dns=='adg') then dns='direct'
             else dns=dns_for(out) end
         end
-        -- Legacy foreign first-match sets must respect the same opt-in UDP/443 rule as the native sets.
-        emit(rule,out,dns,id=='WorldFirst' or id=='ProxyFront' or id=='ProviderIP')
+        local foreign=id=='WorldFirst' or id=='ProxyFront' or id=='ProviderIP' or
+            (item and (item.outbound=='default' or item.outbound=='hy2')) or (not item and id:match('^Pf%w+$'))
+        emit(rule,out,dns,foreign)
+        add(local_rules,{match=rule,index=#head,out=out,dns=dns,
+            quic=foreign and options.block_foreign_quic and out~='direct' and out~='reject'})
+        plan[part]=nil;covered[id]=true
     end
     local legacy={WorldFirst=true,DirectFront=true,ProxyFront=true,ProviderIP=true,CN=true}
     local extras={}
@@ -218,7 +292,7 @@ local function render(c,cache,opts,recorded,adapter,filters)
     for _,id in ipairs(extras) do
         local s=slots[id]
         if s and id:match('^PfOpt%w+$') and s.before=='PfAdsSafe' and
-            #s.choices==1 and s.choices[1]=='reject' and target(rows[id])=='reject' and
+            #s.choices==1 and s.choices[1]=='reject' and target(id)=='reject' and
             s.file=='sing-box/'..id..'.srs' and layout.links[s.file] then
             schedule(id,'deny')
         elseif late[id] then
@@ -243,19 +317,22 @@ local function render(c,cache,opts,recorded,adapter,filters)
             local p='sing-box/'..id..'.srs'
             local split=prefix..'split/'..id..'.'..part..'.srs'
             local use=layout.links[split] and split or layout.links[p] and p
-            if use and id:match('^Pf%w+$') then
-                supported_shape(r);covered[id]=true
+            local plan=plans[id]
+            if use and id:match('^Pf%w+$') and not plan.replace[part] then
                 local isname=part=='names'
-                if use==split or (isname and (r.domain or r.domain_suffix or r.domain_regex or r.domain_keyword or r.rule_set)) or
-                    (not isname and r.ip_cidr and not (r.domain or r.domain_suffix or r.domain_regex or r.domain_keyword)) then
-                    local dst=target(r)
-                    emit({rule_set={tag(use)}},dst,isname and (dst=='reject' and 'reject' or dns_for(dst)) or nil,
-                        slots[id]~=nil and (anchor=='PfOverseasRegion' or anchor=='hong-kong'))
+                local names=plan.base and #plan.base.domains>0 or not plan.base and
+                    (r.domain or r.domain_suffix or r.domain_regex or r.domain_keyword or r.rule_set)
+                if use==split or (isname and names) or (not isname and not names) then
+                    local dst=target(id)
+                    -- Optional foreign services can match before their parent.
+                    -- Their effective proxy exit needs its own scoped UDP guard.
+                    emit({rule_set={tag(use)}},dst,isname and (dst=='reject' and 'reject' or dns_for(dst)) or nil,true)
+                    covered[id]=true
                 end
-            else extra(id,part) end
+            end
+            extra(id,part)
         end
     end
-    local protected={PfWechat=true,['rtc-cn']=true,['local-net']=true}
     local blocks,guarded,guards={},{},{}
     if opts and (opts.balanced_filter or opts.phishing_active) then
         for _,part in ipairs(assert(filters)) do
@@ -280,26 +357,35 @@ local function render(c,cache,opts,recorded,adapter,filters)
         end
         if id=='microsoft-download-cn' then extra('WorldFirst','names') end
         if id=='PfFigma' and part=='names' then extra('DirectFront','names') end
-        if id=='PfDomainsCn' then extra('ProxyFront','names') end
+        if id=='PfDomainsCn' then
+            extra('ProxyFront','names');extra('ProviderIP','names')
+            for _,key in ipairs(order) do
+                if supported[key] and not supported[key].names and key~='CN' then extra(key,'names') end
+            end
+        end
         if id=='cn-supplement' and part=='names' then extra('CN','names') end
         if id=='PfDomesticRegion' and part=='ranges' then
-            add_extras('ranges');extra('DirectFront','ranges');inserted=true
+            add_extras('ranges')
+            for _,key in ipairs(order) do
+                if (supported[key] and (not supported[key].ranges or policy.direct[key] and key~='CN')) or
+                    key=='DirectFront' or key=='WorldFirst' or key=='ProxyFront' then extra(key,'ranges') end
+            end
+            inserted=true
         end
         if id=='non-mainland' and part=='ranges' then extra('ProviderIP','ranges') end
         local k=aliases[id] or id
         local out=item.outbound
         if out=='hy2' or out=='default' then out=c.route.final end
         local row=rows[k]
-        if row then
-            supported_shape(row);covered[k]=true;out=target(row)
-        end
-        if protected[id] then out='direct' end
+        if row then out=target(k) end
+        if policy.direct[id] then out='direct' end
+        if policy.deny(id) then out='reject' end
         if (id=='rtc-world' or id=='stun-protocol' or id=='stun-turn-ports') and options.reject_foreign_stun then out='reject' end
-        local policy=encrypted[id]
-        if policy then out=policy=='proxy' and c.route.final or policy end
+        local endpoint=encrypted[id]
+        if endpoint then out=endpoint=='proxy' and c.route.final or endpoint end
         local skip=(id=='firefox-canary' and not options.firefox_canary)
-            or (id:match('^Pf') and not row and u:get('passwall2',k)=='shunt_rules' and not protected[id]
-                and id~='PfEducationChaoxing' and id~='PfEducationBistu')
+            or (id:match('^Pf') and not row and u:get('passwall2',k)=='shunt_rules' and not policy.direct[id])
+            or (row and plans[k].replace[part])
         if not skip then
             local rule
             if part=='protocol' then assert(item.protocol=='stun');rule={protocol='stun'}
@@ -309,18 +395,29 @@ local function render(c,cache,opts,recorded,adapter,filters)
             local dns
             if part=='names' then
                 if out=='reject' then dns='reject'
-                elseif out=='direct' and (item.dns=='adg' or id=='dns-public-cn') then dns='direct'
+                elseif out=='direct' and (item.dns=='adg' or id=='dns-public-cn' or policy.direct[id]) then dns='direct'
                 else dns=dns_for(out) end
             end
-            local foreign=not policy and (item.outbound=='default' or item.outbound=='hy2')
+            local foreign=not endpoint and (item.outbound=='default' or item.outbound=='hy2')
             emit(rule,out,dns,foreign and (part=='names' or part=='ranges'))
+            if row then covered[k]=true end
         end
+        if row and (not policy.direct[k] or k=='CN') then extra(k,part) end
         -- The insertion point remains valid when the base ad rule is off.
-        if id=='PfAdsSafe' and part=='names' then add_extras('names','after_ads') end
+        if id=='PfAdsSafe' and part=='names' then
+            -- Only the published, locked direct predicates may precede the
+            -- protection block. Apply local additions after those checks.
+            for _,key in ipairs(order) do
+                if policy.direct[key] and key~='CN' and supported[key] then extra(key,'names') end
+            end
+            add_extras('names','after_ads')
+        end
     end
     assert(not next(buckets),'missing optional service insertion point')
     assert(inserted)
-    for _,id in ipairs(order) do assert(covered[id],'unassigned selector') end
+    for _,id in ipairs(order) do
+        assert(covered[id] and not plans[id].names and not plans[id].ranges,'unassigned selector terms')
+    end
     routeDNS({},'remote')
     c.route.rule_set=sets;c.route.rules=head
     c.route.default_domain_resolver={server='remote'}
@@ -329,6 +426,6 @@ local function render(c,cache,opts,recorded,adapter,filters)
     if not opts or opts.triple_dns~=false then
         dofile(adapter or '/usr/libexec/routing-rules/engine/mt3600be_dns.lua')(c.dns)
     end
-    return c,{selected=#order,extras=#extras,bootstrap=#nodes,assets=#paths}
+    return c,{selected=#order,extras=#extras,bootstrap=#nodes,assets=#paths,local_rules=local_rules}
 end
 return render

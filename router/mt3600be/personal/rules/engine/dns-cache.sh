@@ -12,6 +12,8 @@ verify)
     test -z "$(ls -A "$c")"
     grep -qx 'no-resolv' "$d.conf"
     grep -qx "conf-dir=$d.d" "$d.conf"
+    awk '/^[ \t]*port[ \t]*=/{if($0!="port=2005")exit 1; n++} END{if(n!=1)exit 1}' "$d.conf" ||
+        { echo 'MT3600BE: expected default ACL dnsmasq port 2005' >&2; exit 1; }
     awk '/^[ \t]*(server|nftset|ipset)=/{if($0!="server=127.0.0.1#2002")exit 1; n++} END{if(n!=1)exit 1}' "$d.conf"
     ;;
 prepare)

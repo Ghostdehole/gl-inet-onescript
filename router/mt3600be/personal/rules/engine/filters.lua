@@ -8,6 +8,50 @@ end
 local function hex(s,n)
     return type(s)=='string' and #s==n and s:match('^[a-f0-9]+$')
 end
+local function fixed_size(t,n)
+    assert(type(t)=='table')
+    for _ in pairs(t) do n=n-1 end
+    assert(n==0,'unexpected ad guard fields')
+end
+local function bounded_integer(n,max)
+    return type(n)=='number' and n>=1 and n<=max and math.floor(n)==n
+end
+-- Mirror the publisher's require_guards contract. Only the SRS files are
+-- downloaded, but the edition must describe the same two predicates in all
+-- three formats. No other group may supply alternative guard bindings.
+local function ad_plan(groups,rows,scope)
+    local first=groups['balanced-combined']
+    local profiles={'balanced-combined','cn-app-lite','global-pro','global-pro-plus'}
+    fixed_size(first.ad_guard_for,#profiles)
+    for i,name in ipairs(profiles) do
+        local g=assert(groups[name])
+        assert(first.ad_guard_for[i]==name and g.family=='filter' and g.part=='names' and g.policy=='reject')
+        scope[name]=true
+    end
+    for name,g in pairs(groups) do
+        assert(name=='balanced-combined' or (g.ad_guards==nil and g.ad_guard_for==nil))
+    end
+    local total=0
+    fixed_size(first.ad_guards,2)
+    for i,id in ipairs({'ad-guard-cn','ad-guard-world'}) do
+        local g=first.ad_guards[i]
+        fixed_size(g,4)
+        assert(g.id==id and g.part=='names' and bounded_integer(g.count,2048))
+        fixed_size(g.files,3)
+        local paths={['sing-box']='sing-box/'..id..'.json',srs='sing-box/'..id..'.srs',
+                     mrs='mrs/'..id..'.domain.mrs'}
+        for fmt,path in pairs(paths) do
+            local a=g.files[fmt]
+            assert(a.path==path and hex(a.sha256,64) and bounded_integer(a.bytes,3145728))
+            assert(i==1 or a.sha256~=first.ad_guards[1].files[fmt].sha256,'duplicate ad guard')
+        end
+        local a=g.files.srs
+        assert(a.bytes>3)
+        rows[#rows+1]={name=id..'.srs',tag='rrfilter.'..id,bytes=a.bytes,digest=a.sha256,guard=true}
+        total=total+a.bytes
+    end
+    return total
+end
 local function key(feed)
     local id=assert(feed.canonical_tag:match('^rules%-(%d%d%d%d%d%d%d%d%d%d%d%d%-%x+)$'))
     local prefix=(feed.feed_tag:match('^feeds%-v1%-') and 'feeds-v1-' or 'feeds-')..id..'-'
@@ -67,24 +111,7 @@ local function bind(raw,feed,profile)
     -- All host sets and their applicability are supplied by the same sealed
     -- edition. A guard can only negate advertising, never the phishing pack.
     if not previous and not phishing then
-        for _,name in ipairs(assert(first.ad_guard_for)) do
-            local group=assert(x.groups[name])
-            assert(not scope[name] and name~='phishing-active' and group.family=='filter'
-                and group.part=='names' and group.policy=='reject')
-            scope[name]=true
-        end
-        local seen={}
-        assert(#first.ad_guards==2)
-        for _,g in ipairs(first.ad_guards) do
-            local id,a=g.id,g.files.srs
-            assert(id:match('^ad%-guard%-[a-z]+$') and not seen[id] and #id<42 and g.part=='names')
-            assert(a.path=='sing-box/'..id..'.srs' and g.count>=1 and g.count<=2048)
-            assert(hex(a.sha256,64) and a.bytes>3 and a.bytes<=3145728 and math.floor(a.bytes)==a.bytes)
-            seen[id]=true
-            rows[#rows+1]={name=id..'.srs',tag='rrfilter.'..id,bytes=a.bytes,digest=a.sha256,guard=true}
-            total=total+a.bytes
-        end
-        for _,name in ipairs(names) do assert(scope[name],'incomplete guard binding') end
+        total=ad_plan(x.groups,rows,scope)
     end
     for _,name in ipairs(names) do
         local g=x.groups[name]

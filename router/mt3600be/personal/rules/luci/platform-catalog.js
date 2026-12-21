@@ -71,6 +71,8 @@ const security = [
     ['Mobile','应用跟踪与归因'], ['Diag','设备诊断与遥测'], ['Ad','平台广告'], ['Alert','仿冒网站通报']
 ];
 function isControl(id) { return /^PfOpt[A-Z][a-z]+[A-Z][a-z0-9]*$/.test(id); }
+function denyOnly(id) { return id === 'PfAdsSafe' || isControl(id); }
+const promoted = new Set(['PfSteamStore', 'PfSteamCommunity', 'PfAppleIntelligence']);
 for (const [key, label, members] of families)
     for (const name of members.split(' ')) familyById.set('Pf' + name, {key, label});
 for (const [key, label, members] of topics) {
@@ -132,7 +134,18 @@ return view.extend({
                 choices.push([node['.name'], (node.remarks || node['.name']) + (node.protocol ? ' · ' + node.protocol : '')]);
         }
         const knownChoices = new Set(choices.map(pair => pair[0]));
-        const originalValue = new Map(entries.map(item => [item.id, get(item.id)]));
+        const native = owner.type === 'sing-box';
+        const usesPublished = id => native && (promoted.has(id) || id === 'PfAdsSafe') && !uci.get(config, id);
+        // Missing promoted rows use the native feed. An existing row with
+        // no assignment explicitly falls through to later rules.
+        const originalValue = new Map(entries.map(({id}) => {
+            const value = get(id);
+            if (usesPublished(id)) return [id, id === 'PfAdsSafe' ? '_blackhole' : '_default'];
+            return [id, native && value && denyOnly(id) ? '_blackhole' : value];
+        }));
+        const fixedConflict = native && (['PfWechat','PfLocalDirect','PfEducationBistu','PfEducationChaoxing',
+            'PfEduDirect','PfCnSupplement'].some(id => get(id) && get(id) !== '_direct') ||
+            entries.some(({id}) => denyOnly(id) && get(id) && get(id) !== '_blackhole'));
         const familiesInOrder = families.map(([key, label, members]) => ({
             key, label, rows: members.split(' ').map(name => byId.get('Pf' + name)).filter(Boolean)
         })).filter(group => group.rows.length);
@@ -191,9 +204,12 @@ return view.extend({
             const select = E('select', {class: 'cbi-input-select pfc-select',
                 'data-rule-id': item.id, 'aria-label': item.label + ' 出站'});
             const control = isControl(item.id);
-            const allowed = control ? [['', '沿用现有规则'], ['_blackhole', '拦截']] : choices;
-            for (const [value, label] of allowed) select.add(new Option(label, value));
-            if (!knownChoices.has(selected) || (control && !allowed.some(([v]) => v === selected)))
+            const allowed = denyOnly(item.id) ? [['', control ? '沿用现有规则' : choices[0][1]], ['_blackhole', '拦截']] : choices;
+            for (const [value, label] of allowed) {
+                const published = value && usesPublished(item.id) && value === originalValue.get(item.id);
+                select.add(new Option((published ? '沿用发布默认 · ' : '') + label, value));
+            }
+            if (!knownChoices.has(selected) || (denyOnly(item.id) && !allowed.some(([v]) => v === selected)))
                 select.add(new Option('现有出站 · ' + nodeLabel(selected), selected));
             select.value = selected;
             select.disabled = !editable || busy || staged;
@@ -303,12 +319,13 @@ return view.extend({
         }
 
         function prepare(item, value) {
-            if (isControl(item.id) && value !== '' && value !== '_blackhole')
-                throw new Error('软件与安全只允许沿用现有规则或拦截。');
+            if (!knownChoices.has(value)) throw new Error('请重新选择「' + item.label + '」的出站。');
+            if (denyOnly(item.id) && value !== '' && value !== '_blackhole')
+                throw new Error('广告与软件安全规则只允许关闭或拦截。');
             const existing = uci.get(config, item.id);
             if (existing && (existing['.type'] !== 'shunt_rules' || existing.group !== owner.shunt_group ||
                 existing.remarks !== item.label)) throw new Error('规则名称冲突，请检查「' + item.label + '」。');
-            if (!existing && value) {
+            if (!existing && (value || usesPublished(item.id))) {
                 const anchor = anchors[item.position];
                 const rules = uci.sections(config, 'shunt_rules');
                 if (rules.some(n => n.remarks === item.label && n['.name'] !== item.id))
@@ -318,6 +335,32 @@ return view.extend({
                 return {item, value, anchor};
             }
             return {item, value};
+        }
+
+        function validateCandidate(plans) {
+            if (!native) return;
+            const available = id => {
+                if (!id || id === shunt) return false;
+                const target = uci.get(config, id);
+                return target && (target['.type'] === 'socks' ||
+                    (target['.type'] === 'nodes' && !['_shunt','_iface'].includes(target.protocol)));
+            };
+            const cn = uci.get(config, 'CN');
+            if (!cn || cn['.type'] !== 'shunt_rules' || cn.group !== owner.shunt_group || !cn.remarks || get('CN') !== '_direct')
+                throw new Error('请先在 PassWall2 中恢复 CN 规则及其直连出站。');
+            if (!available(defaultId))
+                throw new Error('请先为 CN 分流选择可用的默认代理节点。');
+            const next = new Map(plans.map(p => [p.item.id, p.value]));
+            for (const row of uci.sections(config, 'shunt_rules')) {
+                const id = row['.name'];
+                const choice = next.has(id) ? next.get(id) : get(id);
+                if (row.group !== owner.shunt_group || !choice) continue;
+                if (!['_direct','_blackhole','_default'].includes(choice) && !available(choice))
+                    throw new Error('「' + row.remarks + '」引用的出站不可用。请重新选择出站或关闭此项。');
+                if (row.invert === '1' || row.protocol || row.inbound || row.source || row.port ||
+                    (row.network && !['tcp,udp','udp,tcp'].includes(row.network)))
+                    throw new Error('「' + row.remarks + '」含当前分流增强无法保留的匹配条件。请先在 PassWall2 中核对。');
+            }
         }
 
         function assign({item, value, anchor}) {
@@ -337,7 +380,7 @@ return view.extend({
                 uci.move(config, item.id, next ? next['.name'] : anchor, false);
             }
             if (value) uci.set(config, shunt, item.id, value);
-            else uci.unset(config, shunt, item.id);
+            else if (!anchor) uci.unset(config, shunt, item.id);
         }
 
         function signature(sections) {
@@ -383,6 +426,7 @@ return view.extend({
                 if (await remoteSignature() !== initial)
                     throw new Error('PassWall2 配置已变化。请重新打开目录，核对后再保存。');
                 const plans = Array.from(edits, ([id, value]) => prepare(byId.get(id), value));
+                validateCandidate(plans);
                 const labels = new Set();
                 for (const {item, anchor} of plans) {
                     if (anchor && labels.has(item.label)) throw new Error('新增服务规则重名，请检查「' + item.label + '」。');
@@ -392,11 +436,12 @@ return view.extend({
                 uci.set_first(config, 'global', 'flush_set', '1');
                 // This firmware skips reordering when the same UCI save also deletes an option.
                 // Stage new rules first in that case. Both stages share one checked Apply.
-                const split = plans.some(plan => plan.anchor) && plans.some(plan => !plan.value);
-                for (const plan of plans) if (!split || plan.value) assign(plan);
+                const removals = plans.filter(plan => !plan.value && get(plan.item.id));
+                const split = plans.some(plan => plan.anchor) && removals.length;
+                for (const plan of plans) if (!split || plan.value || plan.anchor) assign(plan);
                 await saveStage();
                 if (split) {
-                    for (const plan of plans) if (!plan.value) assign(plan);
+                    for (const plan of removals) assign({item: plan.item, value: ''});
                     await saveStage();
                 }
                 await ui.changes.init();
@@ -446,6 +491,8 @@ return view.extend({
         ].join('\n');
         return E('div', {class: 'cbi-map'}, [E('h2', {}, '平台出站目录'), E('style', {}, style),
             E('div', {class: 'pfc'}, [
+                ...(fixedConflict ? [E('p', {class:'pfc-hint'},
+                    '检测到旧出站与固定策略冲突。分流增强会保持微信、自定义直连和校园服务直连，已启用的广告和软件安全规则只拦截。本页不会自动改写原有选择。')] : []),
                 E('div', {class: 'pfc-tools'}, [query, scope, collapse, matches]),
                 E('div', {class: 'pfc-actions'}, [changed, reset, save]),
                 feedback, list,

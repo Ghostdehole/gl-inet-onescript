@@ -13,12 +13,22 @@ test -s "$cfg" && test ! -L "$cfg" || exit 1
 dir=/tmp/mt3600be-routing
 test ! -L "$dir"
 mkdir -p "$dir";chmod 700 "$dir"
+pending=/usr/share/routing-rules/.pending
+if [ -e "$pending" ] || [ -L "$pending" ]; then
+    marker="$dir/transaction-ready"
+    if [ ! -d "$pending" ] || [ -L "$pending" ] || [ ! -f "$marker" ] || [ -L "$marker" ] ||
+        ! grep -qx 'ready' "$marker"; then
+        echo 'MT3600BE: rule transaction recovery required before ACL startup' >&2
+        exit 1
+    fi
+fi
 if [ "$1" = run ]; then
     if [ -e "$dir/prepared" ]; then
+        "$home/state.sh" integrity || { echo 'MT3600BE: incompatible PassWall2, core or adapter' >&2; exit 1; }
         sha256sum -c "$dir/prepared" >/dev/null
         "$home/dns-cache.sh" verify
         "$home/dns-cache.sh" release
-    elif [ -s /usr/share/routing-rules/current/active-slot ]; then
+    else
         result=$(lua "$home/bridge.lua" run "$cfg")
         test "$result" = native
     fi

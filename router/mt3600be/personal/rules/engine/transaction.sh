@@ -41,7 +41,8 @@ rr_preflight() {
             unavailable 'Mixed publication. Keeping current release.'
         fresh=$("$rrdir/pack.sh" fetch "$work/release" "$rr_source" "$oldpack" "$work/pins") || unavailable 'No usable publication; current version retained'
         newhash=${fresh##*/}
-        if [ "$oldhash" != "$newhash" ] || ! cmp -s "$oldpack/index.json" "$rr_source/index.json"; then
+        if [ "$oldhash" != "$newhash" ] || ! cmp -s "$oldpack/index.json" "$rr_source/index.json" ||
+            ! cmp -s "$oldpack/pins" "$work/pins"; then
             rr_dirty=1;rr_slot=a
             if [ "$rr_prev" = a ];then rr_slot=b;fi
         fi
@@ -74,17 +75,17 @@ rr_stage() {
         if [ -e "$dest" ];then
             # Only a verified inactive snapshot in this exact release directory may be retired here.
             test "$rr_slot" != "$rr_prev" && "$rrdir/pack.sh" list "$work/release" "$dest" >/dev/null || err 'Unrecognized inactive native slot'
-            rm -f "$dest/index.json" "$dest/manifest-v2.json" "$dest/router-v2.tar.gz" "$dest/SHA256SUMS" "$dest/router-manifest.json" "$dest/router.tar.gz"
+            rm -f "$dest/index.json" "$dest/manifest-v2.json" "$dest/router-v2.tar.gz" "$dest/SHA256SUMS" "$dest/router-manifest.json" "$dest/router.tar.gz" "$dest/pins"
             rmdir "$dest"
         fi
         test "$(df -k "$newdir" | awk 'END{print $4}')" -gt 24576 || err 'Not enough free flash to retain a rollback'
         (
             scratch=$(mktemp -d "$newdir/.slot-XXXXXXXX") || exit 1
             trap 'if [ -d "$scratch" ] && [ ! -L "$scratch" ]; then
-                rm -f "$scratch/index.json" "$scratch/router-manifest.json" "$scratch/router.tar.gz" "$scratch/SHA256SUMS"
+                rm -f "$scratch/index.json" "$scratch/router-manifest.json" "$scratch/router.tar.gz" "$scratch/SHA256SUMS" "$scratch/pins"
                 rmdir "$scratch"
             fi' EXIT
-            cp -p "$rr_source/index.json" "$rr_source/router-manifest.json" "$rr_source/router.tar.gz" "$rr_source/SHA256SUMS" "$scratch/" || exit 1
+            cp -p "$rr_source/index.json" "$rr_source/router-manifest.json" "$rr_source/router.tar.gz" "$rr_source/SHA256SUMS" "$work/pins" "$scratch/" || exit 1
             "$rrdir/pack.sh" list "$work/release" "$scratch" >/dev/null || exit 1
             [ ! -e "$dest" ] && [ ! -L "$dest" ] || exit 1
             mv "$scratch" "$dest"

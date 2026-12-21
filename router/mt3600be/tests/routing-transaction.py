@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as temp:
     def run(cmd, ok=True):
         p = subprocess.run([bash, '-ec', 'export PATH="$FIX/bin:$PATH"; ' + cmd],
                            env=dict(os.environ, FIX=pwd), cwd=root, text=True,
-                           capture_output=True, timeout=60)
+                           encoding='utf8', errors='replace', capture_output=True, timeout=60)
         assert (p.returncode == 0) == ok, (cmd, p.returncode, p.stdout, p.stderr)
         return p.stdout + p.stderr
 
@@ -106,6 +106,7 @@ regular_file(){ test -f "$1" && test ! -L "$1"; }
     run(base + '''
 rr_preflight; rr_stage; rr_switch
 test "$(cat "$newdir/active-slot")" = b
+test "$(cat "$newdir/slot-b/pins")" = pins
 copy_atomic(){ :; }
 if rr_unswitch;then exit 1;fi
 test "$(cat "$newdir/active-slot")" = b
@@ -162,7 +163,13 @@ esac
     write('bin/timeout','#!/bin/sh\nshift\nexec "$@"\n')
     write('fs/usr/bin/sing-box', '#!/bin/sh\ntest ! -e "$FIX/invalid"\n')
     write(home+'protect.sh','#!/bin/sh\nexit 0\n')
-    write(home+'gate.sh','#!/bin/sh\necho "$1" >>"$FIX/gated"\n')
+    write(home+'gate.sh','''#!/bin/sh
+echo "$1" >>"$FIX/gated"
+if [ "$1" = off ] && [ -f "$FIX/off-fails" ];then
+    cat "$FIX/fs/etc/mt3600be-routing/options.json" >>"$FIX/when-off"
+    exit 1
+fi
+''')
     write(home+'health.sh','#!/bin/sh\ntest ! -e "$FIX/unhealthy"\n')
     write('fs/etc/init.d/passwall2','''#!/bin/sh
 echo "$1" >>"$FIX/count"
@@ -202,4 +209,48 @@ fi
     assert 'restored' in run(ctl+'recover "' + pwd+'/'+crash+'"')
     assert not (root/crash).exists()
     assert (root/opts).read_bytes() == b'00101000111\n'
+    # If the writer is gone, the watcher must restore first, even when
+    # every attempt to remove the transition guard fails.
+    write('fs/tmp/rr2-mt3600be-gate','rr2-transition-v1\n')
+    write('off-fails','1')
+    write(crash+'/pending','2147483647')
+    write(crash+'/before.json','00101000111\n')
+    write(crash+'/after.json','10101001200\n')
+    write(opts,'10101001200\n')
+    output=run(ctl+'watch "' + pwd+'/'+crash+'"',False)
+    assert 'transition_guard_unconfirmed' in output and 'restored' not in output,output
+    assert (root/opts).read_bytes()==b'00101000111\n'
+    assert (root/'when-off').read_bytes()==b'00101000111\n'*3
+    write(crash+'/pending','2147483647')
+    write('failstart','broken')
+    write(opts,'10101001200\n')
+    output=run(ctl+'watch "' + pwd+'/'+crash+'"',False)
+    assert 'recovery_unconfirmed' in output and 'restored' not in output
+    assert (root/'when-off').read_bytes()==b'00101000111\n'*3
+    # Exercise the real release check. A failed nft query is not proof of
+    # absence, nor is a successful delete sufficient if the table is listed.
+    write('transition.sh',localize('gate.sh'))
+    write('bin/nft','''#!/bin/sh
+case "$*" in
+    'list tables')
+        test ! -e "$FIX/query-failed" || exit 1
+        if test -e "$FIX/exists";then echo 'table ip rr2_transition';fi;;
+    'list chain ip rr2_transition block_public_during_restart') exit 0;;
+    'delete table ip rr2_transition') test -e "$FIX/stuck" || rm "$FIX/exists";;
+    *) exit 2;;
+esac
+''')
+    write('exists','1')
+    for fault in ('query-failed','stuck'):
+        write(fault,'1')
+        run('sh transition.sh off',False)
+        assert (root/'fs/tmp/rr2-mt3600be-gate').exists() and (root/'exists').exists()
+        (root/fault).unlink()
+    run('sh transition.sh off')
+    assert not (root/'fs/tmp/rr2-mt3600be-gate').exists() and not (root/'exists').exists()
+    write(home+'jobs.sh',localize('jobs.sh'))
+    write('fs/usr/share/routing-rules/.pending/owner','fixture')
+    queue='sh '+home+'jobs.sh queue update 0123456789abcdef01234567 10101001200 tproxy'
+    assert run(queue).strip()=='recovery' and not (root/guard/'job').exists()
+    assert 'recovery_unconfirmed' in run(cmd,False)
     print('PASS offline baseline/native, A/B rollback, stale/pending/integrity, dry-run, startup and health failure, apply and crash recovery')

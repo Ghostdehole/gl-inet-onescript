@@ -25,7 +25,30 @@ active() {
 }
 mode=${1:-status}
 if [ "$mode" = sync ]; then
-    if [ "$(lua "$here/options.lua" get startup_guard)" = 1 ]; then mode=on; else mode=off; fi
+    # A failed read is never permission to tear down an existing guard.
+    # Keep the last explicit choice across a cold boot, without rewriting
+    # flash on every service restart or persisting temporary transaction guards.
+    last=/etc/mt3600be-routing/startup-guard
+    test ! -L "$last" && { test ! -e "$last" || test -f "$last"; } || exit 1
+    previous=$(cat "$last" 2>/dev/null || :)
+    if ! value=$(lua "$here/options.lua" get startup_guard); then value=unknown; fi
+    case "$value" in
+        1) mode=on ;;
+        0) mode=off ;;
+        *)
+            echo 'MT3600BE: cannot read startup guard setting, preserving protection' >&2
+            if [ "$previous" = 1 ]; then
+                "$here/protect.sh" on || { echo 'MT3600BE: startup guard restoration failed' >&2; exit 3; }
+            fi
+            exit 1 ;;
+    esac
+    if [ "$previous" != "$value" ]; then
+        tmp=$(mktemp "$last.XXXXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        printf '%s\n' "$value" >"$tmp"
+        mv -f "$tmp" "$last"
+        trap - EXIT
+    fi
 fi
 case "$mode" in
     status) active ;;
