@@ -37,6 +37,9 @@ for f in "$bin" "$v" "$root" "$cron" "$cfg" "$web/view/mt3600be-routing" "$web/v
     [ ! -L "$f" ] || fail "Unexpected symlink $f"
 done
 exec 7>/tmp/mt3600be-rule-tools.lock;flock -n 7 || fail 'Installer busy'
+for mark in /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do
+    test ! -e "$mark" && test ! -L "$mark" || fail '仍有未完成的核心切换，请先核查恢复状态。'
+done
 case "$action" in
 subscribe)
     cmp -s "$pkg/update-release.sh" "$bin/update-release.sh"
@@ -74,7 +77,7 @@ case "$action" in remove|detach) [ -f "$root/files" ] || exit 0 ;;
     match "$dns" "$helper" || skip 'DNS 助手版本变化，保留原文件，需重新核验。'
     match /usr/share/passwall2/app.sh 39d439a69ef46f84b38cf881584c668adb90fca467cbae0700f5f539a0b27a8d &&
         match /usr/share/passwall2/utils.sh e5b80f77413ec0bba513998b1ba28bba318b4657dfadc732143ecdd5a73912d2 || skip '启动流程版本变化，需重新核验。'
-    case "$(/usr/bin/sing-box version | head -1)" in 'sing-box version 1.14.7'|'sing-box version 1.14.9') ;;
+    case "$(/usr/bin/sing-box version | head -1)" in 'sing-box version 1.14.7'|'sing-box version 1.14.9'|'sing-box version 1.14.11') ;;
         *) skip '当前内核未经验证。' ;;
     esac
     /bin/sh -c 'exec -a /tmp/etc/passwall2/bin/sing-box /usr/bin/sing-box version' >/dev/null || skip 'Shell 不支持保留守护进程名称。'
@@ -87,7 +90,16 @@ exec 8>/tmp/routing-rules-update.lock;flock -n 8 || fail 'Rule update in progres
     fail '临时转发保护尚未解除，请先核对分流服务及恢复状态。'
 sh "$pkg/engine/state.sh" quiet || fail '请先处理 PassWall2 待应用的配置。'
 work=$(mktemp -d /tmp/mt-install.XXXXXXXX)
-gated=0;started=0;restart=0;reload=0;init_changed=0
+gated=0;started=0;restart=0;reload=0;init_changed=0;entry_swap=0;detaching=0
+entry_on(){
+    local rc=0
+    sh "$pkg/engine/entry-guard.sh" on || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        75) echo '当前环境不支持只读挂载，仅启用开机入口校验。' >&2;return 0 ;;
+        *) return 1 ;;
+    esac
+}
 rpc_was_up=0
 if pidof rpcd >/dev/null 2>&1;then rpc_was_up=1;fi
 before=$(sha "$cfg")
@@ -131,6 +143,7 @@ finish(){
     set +e
     saved=0
     if [ "$started" = 1 ] && [ "$rc" != 0 ];then
+        if [ "$entry_swap" = 1 ];then sh "$pkg/engine/entry-guard.sh" off || saved=1;fi
         if [ "$moving" = 1 ];then layout_undo || saved=1;fi
         if [ "$init_changed" = 1 ];then /etc/init.d/mt3600be-routing disable || saved=1;fi
         while read -r dst bak expected mode;do
@@ -141,6 +154,9 @@ finish(){
             if [ "$bak" = - ];then rm -f "$dst" || saved=1
             else put "$bak" "$dst" "$mode" || saved=1;fi
         done <"$work/undo"
+        if [ "$entry_swap" = 1 ] && [ "$app" = "$v/launch.sh" ] && [ -x "$v/entry-guard.sh" ];then
+            entry_on || saved=1
+        fi
         if [ "$init_changed" = 2 ];then /etc/init.d/mt3600be-routing enable || saved=1;fi
         if [ "$reload" = 1 ];then refresh || saved=1;fi
         if [ "$restart" = 1 ];then
@@ -188,7 +204,10 @@ plan(){
     [ ! -L "$dst" ] || fail "Unsafe path $dst"
     if [ -e "$dst" ];then regular "$dst" || fail "Unexpected type $dst";initial=$(sha "$dst");fi
     if [ "$source" != - ];then regular "$source" || fail "Missing input $source";target=$(sha "$source");fi
-    if [ "$target" = "$initial" ];then return;fi
+    if [ "$target" = "$initial" ];then
+        # A correct file without its execute bit is still an unusable entry.
+        if [ "$source" = - ] || [ "$dst" != "$v/launch.sh" ] || [ -x "$dst" ];then return;fi
+    fi
     printf '%s %s %s %s %s\n' "$source" "$dst" "$mode" "$initial" "$target" >>"$work/plan"
 }
 asset(){
@@ -199,8 +218,9 @@ asset(){
         prior=$(sha "$dest")
         if ! grep -Fxq "$prior $dest" "$root/files" 2>/dev/null && ! grep -Fxq "$prior ${file##*/}" "$src/previous.sha256";then
             # The upstream component updater may replace its configured target with a core.
-            # Only a byte-identical copy of the selected real core is recoverable automatically.
-            [ "$dest" = "$v/launch.sh" ] && [ -f "$root/files" ] && cmp -s "$dest" /usr/bin/sing-box ||
+            [ "$dest" = "$v/launch.sh" ] && [ "$app" = "$dest" ] &&
+                regular "$root/files" && grep -q " $v/launch.sh\$" "$root/files" &&
+                sh "$pkg/engine/entry-guard.sh" replaced ||
                 fail "Unknown file at $dest. No changes made."
         fi
     fi
@@ -242,12 +262,13 @@ elif [ "$action" != detach ] && [ ! -e "$data" ];then plan "$pkg/luci/empty-cata
 if [ "$action" = remove ] || [ "$action" = detach ];then
     newapp=$(cat "$root/prior-path")
     case "$newapp" in /usr/bin/sing-box|default) ;;*)fail 'Unexpected saved path';;esac
-    if [ "$action" = remove ];then plan - "$root/files" 600;fi
     if [ -f "$root/cron-added" ] && [ -f "$cron" ];then
         awk -v job="$line" -v once="$once" -v prior="$old_line" '$0!=job && $0!=once && $0!=prior' "$cron" >"$work/cron"
         plan "$work/cron" "$cron" 600
         plan - "$root/cron-added" 600
     fi
+    # Keep the removal receipt until the installed schedule is gone too.
+    if [ "$action" = remove ];then plan - "$root/files" 600;fi
 else
     newapp=$v/launch.sh
     if [ ! -f "$root/prior-path" ];then
@@ -353,6 +374,7 @@ if [ ! -s "$work/plan" ];then
     case "$action" in
         stage|if-supported)
             "$v/state.sh" integrity && rpc_ready || fail '当前适配程序或 LuCI 接口未通过校验。'
+            entry_on || fail '启动入口挂载异常，已保留现场。'
             if [ -s "$store/current/active-slot" ] && [ "$(uci -q get 'passwall2.@global[0].enabled' || :)" = 1 ];then
                 running active || fail '当前服务未通过验收，请先核对运行状态。'
             fi;;
@@ -385,16 +407,38 @@ test "$(sha "$cfg")" = "$before"
 sh "$pkg/engine/state.sh" quiet
 started=1
 if [ "$moving" = 1 ];then layout_start;fi
+if [ "$action" = detach ] || [ "$action" = remove ] || grep -Fq " $v/launch.sh " "$work/plan";then
+    sh "$pkg/engine/entry-guard.sh" off || fail '无法确认启动入口的挂载归属，已停止。'
+    entry_swap=1
+fi
 if [ "$action" = remove ] || [ "$action" = detach ];then
-    "$v/protect.sh" off
-    "$v/dns-cache.sh" release
-    if /etc/init.d/mt3600be-routing enabled;then /etc/init.d/mt3600be-routing disable;init_changed=2;fi
+    # Persist the validated upstream executable and DAT paths before removing
+    # any adapter files, including if power is lost mid-uninstall.
+    awk -v c="$cfg" '$2==c' "$work/plan" >"$work/ordered"
+    awk -v c="$cfg" '$2!=c' "$work/plan" >>"$work/ordered"
+    mv "$work/ordered" "$work/plan"
+    detaching=1
 else
     mkdir -p -m 755 "$bin" "$v" "$web/view/mt3600be-routing" "$web/view/pw2-platform" "$web/pw2-platform" /usr/share/rpcd/acl.d /usr/libexec/rpcd
     mkdir -p -m 700 "$root"
 fi
+detach_ready(){
+    [ "$detaching" = 1 ] || return 0
+    test "$(uci -q get 'passwall2.@global_app[0].sing_box_file' || echo default)" = "$newapp"
+    sync
+    # Use the verified release, even if a previous removal lost power
+    # partway through deleting the installed files.
+    sh "$pkg/engine/protect.sh" off
+    sh "$pkg/engine/dns-cache.sh" release
+    if [ -x /etc/init.d/mt3600be-routing ] && /etc/init.d/mt3600be-routing enabled;then
+        /etc/init.d/mt3600be-routing disable;init_changed=2
+    fi
+    detaching=0
+}
 n=0
 while read -r source dst perm initial target;do
+    if [ "$dst" != "$cfg" ];then detach_ready;fi
+    if [ "$action" = remove ] && [ "$dst" = "$root/files" ];then sync;fi
     n=$((n+1));bak=-;bits=600
     if [ "$initial" != - ];then
         match "$dst" "$initial" || fail "Concurrent edit $dst"
@@ -411,11 +455,13 @@ while read -r source dst perm initial target;do
         match "$dst" "$target"
     fi
 done <"$work/plan"
+detach_ready
 test "$(uci -q get 'passwall2.@global_app[0].sing_box_file' || echo default)" = "$newapp" || fail 'Core path was not persisted'
 if [ "$action" != remove ] && [ "$action" != detach ];then
     match "$gen" "$stock" && match "$dns" "$helper" || fail 'Package integrity check failed'
     "$v/state.sh" integrity || fail "Adapter verification failed"
     "$v/launch.sh" version >/dev/null
+    entry_on || fail '未能保护启动入口。'
     /usr/libexec/rpcd/mt3600be.routing list | grep -q submit
     if [ "$views_only" = 1 ];then
         started=0

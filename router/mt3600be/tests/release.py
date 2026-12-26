@@ -22,7 +22,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert 'mt3600be/personal/rules/migrate-layout.sh' in members
         injectors = [n for n in members if n.endswith(".apk") and "/glinjector-" in n]
         assert injectors == ["mt3600be/assets/glinjector-3.0.7-r11.apk"], injectors
-        for name in ("personal/rules/engine/launch.sh", "personal/rules/engine/rpc.lua", "personal/rules/luci/overview.js",
+        for name in ("personal/core-update.sh", "personal/rules/engine/core-slot.sh",
+                     "personal/rules/engine/launch.sh", "personal/rules/engine/launch-core.sh",
+                     "personal/rules/engine/entry-guard.sh", "personal/rules/engine/rpc.lua", "personal/rules/luci/overview.js",
                      "personal/rules/engine/settings.lua", "personal/rules/engine/options.lua",
                      "view-cache-fix/install.sh", "view-cache-fix/view.ut", "hosts-fix/install.sh", "hosts-fix/hosts.js",
                      "personal/rule-tools.sh", "personal/rules/luci/platform-menu.json", "personal/rules/luci/platform-catalog.js",
@@ -75,6 +77,7 @@ with tempfile.TemporaryDirectory() as directory:
     test(True)
     test(True,"passwall2")
     test(True,"routing-enhance")
+    test(True,"sing-box-update")
     test(True,"all")
     test(True, "luci-fixes")
     test(True, "glinjector-upstream")

@@ -9,9 +9,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CORES = [
-    ('sing-box', 'https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-linux-arm64-musl.tar.gz',
-     '798cc2578d0dc756e7f0326dad9c9ec50dcfe9257cbfcda3c2cb09899e66ed06',
-     'sing-box-1.14.9-linux-arm64-musl/sing-box', '06e34794f5f14a7c5997c61242fef8fe3749b218521901ffaf2cda36f48ff915'),
+    ('sing-box', 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64-musl.tar.gz',
+     'e3baa266d0cdc3e893802c49464455fc043cf0e2712946ea438d01aad2a0624a',
+     'sing-box-1.14.11-linux-arm64-musl/sing-box', '64063d770d2d366090b59e7f66b80f4c30c8f63b7e6a17620ccfe3723972ba74'),
     ('xray', 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-arm64-v8a.zip',
      '64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be',
      'xray', 'c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a'),

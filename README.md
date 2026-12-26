@@ -37,10 +37,10 @@
 
 **完整安装的加密 DNS 默认值**　已知国内公共加密 DNS 直连，已知海外公共加密 DNS 和其余 TCP、UDP 853 连接走代理。重新安装会保留已保存的三项选择。国内直连的加密查询由对应服务商处理，路由器无法按查询内容过滤。
 
-v1.6.11 的菜单 **1「安装全套」** 一次安装 GlInjector 3.0.7-r11、Argon、iStore、QuickStart、PassWall2、代理核心、平台出站目录和独立的「服务 → 分流增强」。只想美化 GL 面板可选 **5「GlInjector」**。两个入口安装同一份 r11，首次安装代理后可在 LuCI 添加自己的节点并启用分流。
+v1.6.12 的菜单 **1「安装全套」** 一次安装 GlInjector 3.0.7-r11、Argon、iStore、QuickStart、PassWall2、代理核心、平台出站目录和独立的「服务 → 分流增强」。只想美化 GL 面板可选 **5「GlInjector」**。两个入口安装同一份 r11，首次安装代理后可在 LuCI 添加自己的节点并启用分流。
 
 ```sh
-curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.6.11/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
+curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.6.12/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
 ```
 
 恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI。检查通过后运行 `sh /tmp/gl-onescript.sh`，选一次 **1** 即可。也可以直接执行 `sh /tmp/gl-onescript.sh all`。首次安装会启用原作者的默认美化首页和「LuCI」按钮。已经装好 r11 时会核验文件，保留现有外观设置。如果路由器访问 GitHub 较慢，可在电脑下载完整发行包，通过局域网传入。iStore、QuickStart 和系统缺少的依赖仍需可用的软件源。
@@ -49,9 +49,11 @@ curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt360
 
 已安装适配版且 PassWall2 原包完整时，用同一启动脚本执行 `sh /tmp/gl-onescript.sh routing-enhance` 可单独升级外围工具。通过 LuCI 更新规则后使用云端原生 SRS，Xray 的 DAT 可独立按需准备。可选 PRO + TIF Mini + 秋风默认关闭。请先保存或撤销 PassWall2 中待应用的编辑。LuCI 的「服务 → 分流增强」可以查看实际生效的策略、切换海外 QUIC 和 STUN、管理 DNS、调整 TCP 转发并核对规则更新。详见[接入条件、验证与撤销](router/mt3600be/README.md#分流增强)。
 
-[安装、旧版迁移与恢复](router/mt3600be/README.md) · [v1.6.11 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.11) · [上游与 fork 清单](UPSTREAMS.md)
+[安装、旧版迁移与恢复](router/mt3600be/README.md) · [v1.6.12 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.12) · [上游与 fork 清单](UPSTREAMS.md)
 
 在 4.11.0 beta2 实机升级后，已登录 LuCI 验证「网络连接和 IP 地址」与「磁盘信息」两张卡片都可见，网络卡片随签名索引验证成功显示「网络连接正常」。安装器提供独立的回退入口：在发行包的 `mt3600be` 目录运行 `sh quickstart-fix/install.sh remove` 可撤销 QuickStart 专用探测。以后升级 QuickStart 软件包，如其服务脚本替换了适配设置，可运行 `sh quickstart-fix/install.sh check` 检查，再运行 `sh install.sh quickstart` 恢复。[查看 ARM64 首装和 HTTP 测试](https://github.com/Ghostdehole/gl-inet-onescript/actions/workflows/mt3600be.yml?query=branch%3Amaster)
+
+**受管设备更新 sing-box**　先把配置备份到电脑。运行 `sh /tmp/gl-onescript.sh routing-enhance`，在「服务 → 分流增强」确认启动入口已锁定和网络正常，再运行 `sh /tmp/gl-onescript.sh sing-box-update`。适用于已验证的官方 1.14.9 升级到 1.14.11。PassWall2 自带的组件更新会尝试替换启动路径，可能短暂重启并报错。详见[保护范围与回退](router/mt3600be/README.md#手动更新核心)。
 
 ### 其他机型及旧固件的原作者入口
 

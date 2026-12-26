@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as instance:
         return out
     def localize(name):
         original=(sources/name).read_text('utf8')
-        return re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|usr/share|usr/libexec)(?=/|\b)',lambda m:path+'/fs'+m[0],original)
+        return re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|usr/share|usr/libexec|usr/bin)(?=/|\b)',lambda m:path+'/fs'+m[0],original)
     write('fs/usr/libexec/routing-rules/update-release.sh',localize('update-release.sh'))
     write('fs/usr/libexec/routing-rules/engine/journal.sh',localize('engine/journal.sh'))
     write('fs/usr/libexec/routing-rules/check-scheduled.sh',localize('check-scheduled.sh'))

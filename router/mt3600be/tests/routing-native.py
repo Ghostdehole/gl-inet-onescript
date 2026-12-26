@@ -19,8 +19,13 @@ repo = Path(__file__).resolve().parents[1]
 engine = repo / 'personal/rules/engine'
 download = 'https://github.com/Ghostdehole/routing-rules/releases/download/'
 targets = {
+    '1.14.11': '95f82cd869cb8589c8f76964bfb9d6ec9eb60cfc16bcaf6ba9c16cba5378036e',
     '1.14.9': 'c2fb424dcdea87e0e17df60dfc87d42bed3e729c8b5ef01d3343c26ac3509f71',
     '1.14.7': 'eeefe94753321ecf679d5f12e5e7c287889304be50a7185b975a55a6e900fc39'
+}
+xray_targets = {
+    '26.11.9': 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82',
+    '26.12.22': '70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e',
 }
 
 
@@ -105,28 +110,42 @@ def xray_check(root,mf):
         else:
             assert d['url']=='https://github.com/Ghostdehole/routing-rules/releases/download/'+mf['canonical_tag']+'/'+name
             fetch(d['url'],where/name,d['sha256'])
-    if os.environ.get('MT_XRAY'):
-        binary=Path(os.environ['MT_XRAY'])
-    else:
-        binary=root/'xray'
-        fetch('https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip',
-              root/'xray.zip','b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82')
-        with zipfile.ZipFile(root/'xray.zip') as f:
-            binary.write_bytes(f.read('xray'))
-        binary.chmod(0o700)
-    assert subprocess.check_output([binary,'version'],text=True).split()[1]=='26.11.9'
     cfg=root/'xray.json'
     cfg.write_text((engine/'xray.sh').read_text().split("<<'JSON'\n")[1].split('\nJSON')[0])
     env=dict(os.environ,XRAY_LOCATION_ASSET=str(where))
-    cmd=[binary,'run','-test','-c',cfg]
-    subprocess.run(cmd,env=env,check=True,capture_output=True,cwd=where)
-    ip=where/'geoip.dat'
-    original=ip.read_bytes()
-    ip.write_bytes(b'broken')
-    assert subprocess.run(cmd,env=env,capture_output=True,cwd=where).returncode!=0
-    print('PASS isolated Xray 26.11.9 and damaged DAT refusal')
-    ip.write_bytes(original)
-    return binary
+    binaries={}
+    local=os.environ.get('MT_XRAY')
+    for version,pin in xray_targets.items():
+        if local:
+            # MT_XRAY suppresses both executable downloads. The second local reader is optional.
+            path=local if version=='26.11.9' else os.environ.get('MT_XRAY_26_12_22')
+            if not path:
+                continue
+            binary=Path(path).resolve()
+        else:
+            binary=root/f'xray-{version}'
+            archive=root/f'xray-{version}.zip'
+            fetch(f'https://github.com/XTLS/Xray-core/releases/download/v{version}/Xray-linux-64.zip',
+                  archive,pin)
+            with zipfile.ZipFile(archive) as f:
+                binary.write_bytes(f.read('xray'))
+            binary.chmod(0o700)
+        assert subprocess.check_output([binary,'version'],text=True).split()[1]==version
+        cmd=[binary,'run','-test','-c',cfg]
+        subprocess.run(cmd,env=env,check=True,capture_output=True,cwd=where)
+        for name in ('geoip.dat','geosite.dat'):
+            asset=where/name
+            original=asset.read_bytes()
+            try:
+                asset.write_bytes(b'broken')
+                result=subprocess.run(cmd,env=env,capture_output=True,cwd=where)
+                assert result.returncode!=0, f'Xray {version} accepted damaged {name}'
+            finally:
+                asset.write_bytes(original)
+        binaries[version]=binary
+        print('PASS isolated Xray',version,'and damaged GeoIP/GeoSite refusal')
+    # Exercise the storage transaction with the release's Mux-compatible Xray.
+    return binaries['26.11.9']
 
 
 def get_core(root, version):
@@ -291,7 +310,7 @@ with tempfile.TemporaryDirectory() as tmp:
         pack_test(tmp,lua,cache,meta,receipt,pack)
         lua.execute("collectgarbage('collect')")
         from native_storage import storage
-        storage(tmp,engine,cores['1.14.9'],xr,mf,pack,receipt,tmp/'xray-only',fetch,base,feed,pins)
+        storage(tmp,engine,cores['1.14.11'],xr,mf,pack,receipt,tmp/'xray-only',fetch,base,feed,pins)
     dns = (repo/'personal/dns/mt3600be_dns.lua').as_posix()
     default='00101000200'
     assert settings.bits(settings.defaults)==default
@@ -383,6 +402,7 @@ with tempfile.TemporaryDirectory() as tmp:
         expect_error(filt.bind,raw,feed)
         feed.feed_tag=x['core']['feed_tag']
         lua.execute('real_date=os.date;os.date=function() return test_utc end')
+        filter_checks=0
         for t,status in [(life['source_utc'],'balanced'),(life['expires_utc'],'no_tif'),('1970-01-01T00:00:00Z','no_tif')]:
             lua.globals().test_utc=t
             parts,actual,_,_=filt.selected(folder.as_posix(),feed)
@@ -400,6 +420,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 cfg.write_text(json.dumps(pythonize(obj)),encoding='utf-8')
                 for core in cores.values():
                     subprocess.run([core,'check','-c',cfg],check=True,stdout=subprocess.DEVNULL)
+                    filter_checks+=1
                 expect_error(verify,obj,cache,settings.defaults)
                 for section in ('route','dns'):
                     altered=pythonize(obj)
@@ -496,7 +517,8 @@ with tempfile.TemporaryDirectory() as tmp:
         print('PASS', profile_checks, 'phishing checks across both freshness windows,',
               joint_checks, 'with active TIF + phishing, including standalone, expiry and clock skew')
         lua.execute('os.date=real_date')
-        print('PASS 12 filter checks on both real cores with active, expired and not-yet-valid TIF')
+        assert filter_checks==6*len(cores)
+        print('PASS',filter_checks,'filter checks on',len(cores),'real cores with active, expired and not-yet-valid TIF')
     # Cover all 32 unrelated switch configurations in both endpoint extremes.
     # Exercise the other ten DNS combinations with the common LAN settings.
     scenarios=[f'{i:05b}000'+mode for i in range(32) for mode in ('000','111')]
@@ -541,6 +563,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect_error(render,broken,cache,options,None,dns)
             obj.dns.final='direct'
             expect_error(verify,obj,cache,options)
-    print('PASS',checks,'real core checks, 12 DNS combinations plus switch matrix on two core versions,',stats.assets,'native sets')
+    assert checks==len(scenarios)*len(cores)
+    print('PASS',checks,'real core checks, 12 DNS combinations plus switch matrix on',
+          ', '.join(cores), 'with',stats.assets,'native sets')
     print('PASS',probes,'isolated router DNS queries, including outage, retry, NXDOMAIN and separate video detour')
     print('PASS',route_probes,'loopback HTTP, TLS, STUN and UDP first-match checks with isolated outbounds')

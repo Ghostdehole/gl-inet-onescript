@@ -38,12 +38,20 @@ install_pinned_payload() {
         local_apk add "$@"
     fi
     for name in xray sing-box; do
-        case "$name" in xray) opt=xray_file;ver=26.11.9;; *) opt=sing_box_file;ver=1.14.9;; esac
+        case "$name" in xray) opt=xray_file;ver=26.11.9;; *) opt=sing_box_file;ver=1.14.11;; esac
         path=$(uci -q get "passwall2.@global_app[0].$opt" || :)
         if [ "$name" = sing-box ] && { [ "$path" = /usr/libexec/routing-rules/engine/launch.sh ] || [ "$path" = /usr/libexec/routing-rules/v2/launch.sh ]; } &&
-            [ -f /etc/mt3600be-routing/files ] && [ ! -L "$path" ] &&
+            [ -f /etc/mt3600be-routing/files ] && [ ! -L /etc/mt3600be-routing/files ] &&
+            [ -f "$path" ] && [ -x "$path" ] && [ ! -L "$path" ] &&
             grep -Fxq "$(sha256sum "$path" |cut -d" " -f1) $path" /etc/mt3600be-routing/files; then
+            # The installed launcher may reject a newer core until its adapter is updated.
             path=/usr/bin/sing-box
+            [ -f "$path" ] && [ -x "$path" ] && [ ! -L "$path" ] ||
+                die "分流增强使用的 $path 缺失或路径异常，请先恢复原有核心。"
+            if ! cmp -s "$path" "$pkg/$name"; then
+                echo "已保留分流增强使用的 $path。如需单独升级核心，请先执行 sh install.sh routing-enhance，再执行 sh install.sh sing-box-update。"
+            fi
+            continue
         fi
         if [ -n "$path" ] && [ "$path" != "/usr/bin/$name" ]; then
             [ -f "$path" ] && [ -x "$path" ] || die "$name 的自定义路径 $path 缺少可执行文件。请恢复核心，或在 PassWall2 中改回 /usr/bin/$name 后重试。"

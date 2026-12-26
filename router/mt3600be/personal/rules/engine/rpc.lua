@@ -23,7 +23,7 @@ local function report()
     local n=cfg.node and u:get_all('passwall2',cfg.node) or {}
     local f=section('global_forwarding')
     local o=s.load()
-    local r={version='1.6.11',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
+    local r={version='1.6.12',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
         core=(version or ''):match('^[%d%.]+$') or '-',guard=guard=='guarded',pending=quiet~='clean',
         recoveryPending=recovery_pending(),paused=paused=='paused',scheduled=cron=='scheduled' or cron=='daily',
         daily=cron=='daily',active=false,tcp=tcp,
@@ -31,6 +31,9 @@ local function report()
         has_bundle=s.read(base..'/current/active-slot')~=nil,ipv6=f.ipv6_tproxy=='1',
         selected=cfg.enabled=='1' and n.type=='sing-box' and n.protocol=='_shunt' and n.shunt_group=='CN',
         intact=integrity=='intact',attached=integrity=='intact' and section('global_app').sing_box_file==home..'/launch.sh'}
+    r.entryProtected=r.attached and os.execute(home..'/entry-guard.sh status >/dev/null 2>&1')==0
+    r.corePending=os.execute('for m in /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do test ! -e "$m" && test ! -L "$m" || exit 1;done')~=0
+    r.recoveryPending=r.recoveryPending or r.corePending
     if not r.recoveryPending and r.attached and r.selected and f.ipv6_tproxy=='0'
         and cfg.client_proxy=='1' and cfg.localhost_proxy=='0' and f.tcp_proxy_way==r.mode
         and r.tcp==r.mode and r.has_bundle and r.guard==o.startup_guard then

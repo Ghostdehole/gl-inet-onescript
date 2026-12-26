@@ -209,7 +209,8 @@ return view.extend({
             mode = state.mode;
             busy = !!state.job && state.job.code === 'running';
             if (busy) { ticket = state.job.id;later(); } else ticket=null;
-            if (state.recoveryPending) report(reasons.recoveryPending,true);
+            if (state.corePending) report('核心升级尚未确认。请等待升级结束，若仍异常，请先核查核心与启动日志。',true);
+            else if (state.recoveryPending) report(reasons.recoveryPending,true);
             else if (!writable) report('当前账号只能查看。',true);
             else if (state.pending) report(reasons.pending,true);
             else if (state.intact===false) report('启动器、分流组件或 PassWall2 版本与已验证版本不一致。请检查安装并重新适配，已暂停写入。',true);
@@ -229,6 +230,8 @@ return view.extend({
             if (state.active) for (const label of ['微信直连保护','严格 DNS 分流','UDP · TProxy']) chips.append(el('span','rr-chip',label));
             if (state.guard) chips.append(el('span','rr-chip rr-warn','启动与故障保护已开启'));
             if (state.active && state.native) chips.append(el('span','rr-chip','云端原生 SRS'));
+            if (state.attached) chips.append(el('span',state.entryProtected ? 'rr-chip' : 'rr-chip rr-warn',
+                state.entryProtected ? '启动入口已锁定' : '启动入口未锁定'));
             if (state.options.balanced_filter) {
                 const text = state.filters === 'balanced' ? '三合一已生效' :
                     state.filters === 'expired_pending' ? 'TIF 不在有效期，请更新并应用以切换备用包' :
@@ -252,7 +255,9 @@ return view.extend({
                 box('rr-sub rr-space',state.active ?
                     '包含 '+state.assets+' 个原生规则集。路由器接管的普通 DNS 中，已确认的国内直连域名和节点引导查询使用 ADG，海外与未知域名使用代理 DNS。' :
                     '未核验的项目显示为 —。'),
-                box('rr-sub rr-space','请用适配版升级 sing-box。PassWall2「组件更新」可能覆盖独立启动器。')));
+                box('rr-sub rr-space',state.entryProtected && state.attached ?
+                    '请用适配版升级 sing-box。PassWall2 的组件更新无法覆盖启动入口，尝试更新仍可能短暂重启服务。' :
+                    '请勿在 PassWall2 中更新 sing-box。请用适配版修复分流增强，确认启动入口已锁定。')));
             const allowed = writable && state.attached && state.selected && !state.recoveryPending && !state.pending && !busy;
             const editable = allowed && state.active;
             const controls = [], actions = [];

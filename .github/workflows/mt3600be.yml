@@ -34,6 +34,9 @@ jobs:
         run: |
           python3 router/mt3600be/tests/smoke.py
           python3 router/mt3600be/tests/install-recovery.py
+          python3 router/mt3600be/tests/core-update.py
+      - name: Verify component update protection in a private mount namespace
+        run: sudo python3 router/mt3600be/tests/entry-guard.py --require-real
       - name: Check rule downloads and retention of the last working release
         run: |
           python3 router/mt3600be/tests/rule-download.py
@@ -42,6 +45,7 @@ jobs:
           fixture=$(mktemp -d)
           mkdir "$fixture/old" "$fixture/new"
           lua5.1 router/mt3600be/tests/rule-policy.lua router/mt3600be/personal/rules/release-helper.lua "$fixture"
+          lua5.1 router/mt3600be/tests/reviewed-routing.lua router/mt3600be/personal
       - &resolve-rule-digests
         name: Resolve public rule digests with read-only API quota
         env:
@@ -53,7 +57,7 @@ jobs:
             if gh api repos/Ghostdehole/routing-rules/releases/latest > "$RUNNER_TEMP/rule-release.json"; then exit 0; fi
           done
           exit 1
-      - name: Test policy transactions, DNS invariants and two real sing-box versions
+      - name: Test policy transactions, DNS, three sing-box versions and both Xray versions
         run: |
           python3 -m pip install --only-binary=:all: --target "$RUNNER_TEMP/mt3600be-lua" lupa==2.6
           export PYTHONPATH="$RUNNER_TEMP/mt3600be-lua"
@@ -182,7 +186,7 @@ jobs:
           [[ "$(cat SHA256SUMS)" == "$(sha256sum "$file")" ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --verify-tag --draft --title "GL-MT3600BE · OpenWrt 25 · ${tag#mt3600be-op25-v}" \
-            --notes '补齐规则切换中断后的开机恢复、跨 14 点补查和发布来源校验。修正自定义分流、海外 QUIC、单栈 DNS 和平台默认值显示，启动保护读取失败时保留防护。完整安装沿用国内加密 DNS 直连、海外及未知 853 代理。已有设备可执行 sh install.sh routing-enhance 单独升级外围组件，再预检并应用规则。请先将配置备份至电脑，保留已选节点、原厂 ADG 和官方 PassWall2。' \
+            --notes '保护分流启动入口，防止 PassWall2 手动更新 sing-box 时将它覆盖。已接入设备请先将配置备份至电脑，用 sh install.sh routing-enhance 升级外围工具。在分流增强确认启动入口已锁定后，原版 1.14.9 可用 sh install.sh sing-box-update 升级到 1.14.11。新核心需通过现用配置检查和重启验收，失败自动回退。补齐地区冲突下的手选平台优先级。保留官方 PassWall2、原厂 ADG、节点和转发设置。' \
             "$file" SHA256SUMS
           gh api "repos/$GH_REPO/releases?per_page=50" > "$RUNNER_TEMP/receipt.json"
           python3 - "$RUNNER_TEMP/receipt.json" "$file" <<'PY'

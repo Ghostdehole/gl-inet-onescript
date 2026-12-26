@@ -39,6 +39,9 @@ if [ "$action" = watch ];then
 fi
 exec 8>/tmp/routing-rules-update.lock
 if [ "$action" = recover ];then flock -w 60 8;else flock -n 8;fi
+for mark in /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do
+    [ ! -e "$mark" ] && [ ! -L "$mark" ] || { echo recovery_unconfirmed >&2;exit 77; }
+done
 if [ -e /usr/share/routing-rules/.pending ] || [ -L /usr/share/routing-rules/.pending ];then
     echo recovery_unconfirmed >&2
     exit 77

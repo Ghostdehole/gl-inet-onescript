@@ -16,6 +16,12 @@ assert install.index('/usr/share/routing-rules/.pending') < install.index('prepa
 assert source.index('[ ! -e "$store/.pending" ]') < source.index('work=$(mktemp')
 assert source.index('[ ! -e /tmp/rr2-mt3600be-gate ]') < source.index('work=$(mktemp')
 assert source.index('release_gate || fail') < source.rindex('started=0')
+for script in (source, install, (here/'personal/rules/update-release.sh').read_text('utf8'),
+               (engine/'control.sh').read_text('utf8')):
+    # Another tool must not drop the transition guard of an interrupted
+    # core change when the process exits before releasing the slot.
+    assert '/usr/bin/.mt3600be-sing-box' in script and '/tmp/mt3600be-core-hold' in script
+assert source.index('plan - "$root/cron-added"') < source.index('plan - "$root/files"')
 no_change = source.split('if [ ! -s "$work/plan" ];then', 1)[1].split('\nfi\n', 1)[0]
 assert 'integrity && rpc_ready' in no_change and 'running active' in no_change
 
@@ -80,6 +86,7 @@ mkdir -p "$work"
 pkg=.
 gated=1
 started=1
+entry_swap=0
 moving=0
 init_changed=0
 reload=1

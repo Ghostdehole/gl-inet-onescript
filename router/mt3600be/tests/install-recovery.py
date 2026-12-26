@@ -25,7 +25,7 @@ def test_core(folder):
     names = [f"{n}-{v}.apk" for n, v in packages.items()]
     for name in names:
         write("personal/packages/" + name, "fixture " + name)
-    bundled = "#!/bin/sh\necho 'sing-box version 1.14.9'\n# release\n"
+    bundled = "#!/bin/sh\necho 'sing-box version 1.14.11'\n# release\n"
     dependency = bundled.replace("# release", "# feed")
     write("dependency", dependency)
     write("personal/packages/sing-box", bundled)
@@ -40,7 +40,7 @@ def test_core(folder):
     funcs = "\n".join(re.search(r"^" + name + r"\(\) \{.*?^\}", source, re.M | re.S)[0]
                       for name in ("check_feed_file", "add_feed_file", "install_passwall"))
     def relocate(text):
-        return text.replace("/usr/bin/", "./fs/usr/bin/").replace("/etc/", "./fs/etc/")
+        return re.sub(r"/(?:usr/bin|usr/libexec|etc)/", lambda m: "./fs" + m[0], text)
     write("personal/pinned-packages.sh", relocate((component / "personal/pinned-packages.sh").read_text("utf-8")))
     write("run", """#!/bin/sh
 set -eu
@@ -51,7 +51,11 @@ apk() {
     case "$1" in
         info) test -f installed || return 1; case "$*" in *'>'*) return 1;; esac ;;
         manifest) printf 'sha256-160:%.40s  usr/bin/sing-box\\n' "$(sha256sum dependency)" ;;
-        version) echo '>' ;;
+        version)
+            case "$3:$4" in
+                1.14.7:1.14.11|1.14.9:1.14.11) echo '<' ;;
+                *) echo '>' ;;
+            esac ;;
         *) return 1 ;;
     esac
 }
@@ -73,6 +77,7 @@ mv() {
     def run_ok():
         result = run()
         assert result.returncode == 0, result.stderr
+        return result.stdout
     failure = folder / "fail-xray"
     pending = folder / "fs/etc/apk/.mt3600be-new-sing-box"
     installed = folder / "fs/usr/bin/sing-box"
@@ -88,6 +93,9 @@ mv() {
     write("fs/usr/bin/sing-box", custom_build)
     run_ok()
     assert installed.read_bytes() == custom_build.encode() and not pending.exists()
+    # An ordinary reinstall must also retain a same-version custom build.
+    run_ok()
+    assert installed.read_bytes() == custom_build.encode() and not pending.exists()
     # A configured executable in RAM can disappear at reboot.
     write("custom", "./missing-ram-core\n")
     result = run()
@@ -96,6 +104,50 @@ mv() {
     write("missing-ram-core", custom_build)
     run_ok()
     assert (folder / "missing-ram-core").read_bytes() == custom_build.encode()
+    assert installed.read_bytes() == custom_build.encode()
+
+    # A direct installation upgrades older cores but retains newer builds.
+    write("custom", "./fs/usr/bin/sing-box\n")
+    write("fs/usr/bin/sing-box", bundled.replace("1.14.11", "1.14.9"))
+    run_ok()
+    assert installed.read_bytes() == bundled.encode()
+    newer = custom_build.replace("1.14.11", "1.14.12")
+    write("fs/usr/bin/sing-box", newer)
+    run_ok()
+    assert installed.read_bytes() == newer.encode()
+
+    # Both managed layouts need their adapter upgraded before a separate core swap.
+    for layout, version in (("engine", "1.14.9"), ("v2", "1.14.7")):
+        launcher = f"./fs/usr/libexec/routing-rules/{layout}/launch.sh"
+        entry = "#!/bin/sh\nexit 42\n"
+        old_core = bundled.replace("1.14.11", version)
+        write(launcher, entry)
+        write("custom", launcher + "\n")
+        write("fs/etc/mt3600be-routing/files", f"{sha(entry.encode())} {launcher}\n")
+        write("fs/usr/bin/sing-box", old_core)
+        output = run_ok()
+        assert output.index(b"routing-enhance") < output.index(b"sing-box-update")
+        assert installed.read_bytes() == old_core.encode()
+        assert (folder / launcher).read_bytes() == entry.encode()
+        assert (folder / "custom").read_text().strip() == launcher
+
+    # A stale first-install marker must not override the active adapter.
+    pending.mkdir()
+    write("fs/usr/bin/sing-box", dependency)
+    assert b"sing-box-update" in run_ok()
+    assert installed.read_bytes() == dependency.encode() and not pending.exists()
+
+    # A recognized launcher cannot be repaired by silently installing an untested core.
+    installed.unlink()
+    result = run()
+    assert result.returncode != 0 and b"usr/bin/sing-box" in result.stderr and not installed.exists()
+    write("fs/usr/bin/sing-box", bundled)
+    assert b"sing-box-update" not in run_ok()
+    # A changed launcher follows custom-path policy, without a managed-upgrade prompt.
+    write(launcher, entry + "# custom\n")
+    write("fs/usr/bin/sing-box", old_core)
+    assert b"sing-box-update" not in run_ok()
+    assert installed.read_bytes() == old_core.encode()
 
 
 def test_offline_build(folder):
@@ -156,4 +208,4 @@ with tempfile.TemporaryDirectory() as tmp:
     test_core(folder)
     test_offline_build(folder)
     test_readme(folder)
-print("PASS interrupted core install, custom core retention, missing RAM core, offline rebuild and launcher errors")
+print("PASS interrupted core install, direct and managed upgrades, custom core retention, missing cores, offline rebuild and launcher errors")

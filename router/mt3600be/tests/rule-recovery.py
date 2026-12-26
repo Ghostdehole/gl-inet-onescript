@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert (p.returncode==0)==ok,(p.returncode,p.stdout,p.stderr)
         return p.stdout+p.stderr
     def localize(file):
-        return re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|proc|usr/share|usr/libexec)(?=/|\b)',lambda m:posix+'/fs'+m[0],file.read_text('utf8'))
+        return re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|proc|usr/share|usr/libexec|usr/bin)(?=/|\b)',lambda m:posix+'/fs'+m[0],file.read_text('utf8'))
     script=localize(source)
     write('fs/tool/update.sh',script);write('fs/tool/release-helper.lua','fixture')
     write('fs/tool/engine/journal.sh',localize(source.parent/'engine/journal.sh'))
@@ -130,6 +130,15 @@ printf %s "$value" > "$FIX/fs/tmp/etc/passwall2/acl/acl_default.json"
         run(f'cd {base} && ln -sfT {b} current && ln -sfT {a} previous')
         run(f'ln -sfT "$FIX/{base}/current/services.json" {ui}')
     def invoke(action,**kwargs): return run('sh fs/tool/update.sh '+action,**kwargs)
+    gate=write('fs/tmp/rr2-mt3600be-gate','rr2-transition-v1\n')
+    for name in ('fs/usr/bin/.mt3600be-sing-box', 'fs/tmp/mt3600be-core-hold'):
+        marker=root/name
+        marker.mkdir(parents=True)
+        for action in ('update','recover'):
+            run(f'sh fs/tool/update.sh {action}; test $? = 77')
+        assert gate.exists() and not (root/'gated').exists()
+        marker.rmdir()
+    gate.unlink()
     link_setup()
     expected_cfg=(root/cfg).read_bytes()
     invoke('rollback-check')

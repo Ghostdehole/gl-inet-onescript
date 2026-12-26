@@ -248,7 +248,9 @@ local function render(c,cache,opts,recorded,adapter,filters,published)
         local managed=supported[id] or layout.links['sing-box/'..id..'.srs']
         local plan={base=base,replace={}}
         for _,part in ipairs({'names','ranges'}) do
-            plan[part],plan.replace[part]=local_part(r,sections[id],managed and base,part,policy.direct[id] or policy.deny(id))
+            -- A split-only selector can also have a locally replaced branch.
+            local native=managed or layout.links[prefix..'split/'..id..'.'..part..'.srs']
+            plan[part],plan.replace[part]=local_part(r,sections[id],native and base,part,policy.direct[id] or policy.deny(id))
         end
         plans[id]=plan
     end
@@ -285,6 +287,10 @@ local function render(c,cache,opts,recorded,adapter,filters,published)
     -- These are selector IDs only. No domain data is maintained here.
     local previous={'PfActivisionBlizzard','PfNvidia','PfSony','PfAlphabet','PfFastly','PfAkamai','PfGoogleRegistryTld'}
     for i,id in ipairs((prog.router or {}).late_services or previous) do late[id]=i end
+    -- Use the first late fallback in the executable policy, not merely an
+    -- installed SRS. Older snapshots start this block at PfDomainsCn.
+    local reviewed=supported['reviewed-world-late']
+    local late_anchor=reviewed and reviewed.names and 'reviewed-world-late' or 'PfDomainsCn'
     local function schedule(id,anchor)
         buckets[anchor]=buckets[anchor] or {}
         add(buckets[anchor],id)
@@ -296,15 +302,15 @@ local function render(c,cache,opts,recorded,adapter,filters,published)
             s.file=='sing-box/'..id..'.srs' and layout.links[s.file] then
             schedule(id,'deny')
         elseif late[id] then
-            schedule(id,'PfDomainsCn')
+            schedule(id,late_anchor)
         elseif s and (s.before=='PfOverseasRegion' or s.before=='hong-kong') then
             schedule(id,s.before)
         else
             schedule(id,'after_ads')
         end
     end
-    if buckets.PfDomainsCn then
-        table.sort(buckets.PfDomainsCn,function(a,b) return late[a]<late[b] end)
+    if buckets[late_anchor] then
+        table.sort(buckets[late_anchor],function(a,b) return late[a]<late[b] end)
     end
     local function add_extras(part,anchor)
         local list=extras
@@ -357,7 +363,7 @@ local function render(c,cache,opts,recorded,adapter,filters,published)
         end
         if id=='microsoft-download-cn' then extra('WorldFirst','names') end
         if id=='PfFigma' and part=='names' then extra('DirectFront','names') end
-        if id=='PfDomainsCn' then
+        if id==late_anchor and part=='names' then
             extra('ProxyFront','names');extra('ProviderIP','names')
             for _,key in ipairs(order) do
                 if supported[key] and not supported[key].names and key~='CN' then extra(key,'names') end

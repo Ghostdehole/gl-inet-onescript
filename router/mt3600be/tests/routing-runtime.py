@@ -382,6 +382,7 @@ def check_rpc():
         package.loaded.uci={cursor=function()return {foreach=function()end}end}
         io.read=function()return '{}' end
         os.execute=function(cmd)
+            if cmd:find('/tmp/mt3600be-core-hold',1,true) then return core_pending and 256 or 0 end
             assert(cmd:find('! -e /usr/share/routing-rules/.pending',1,true))
             assert(cmd:find('! -L /usr/share/routing-rules/.pending',1,true))
             return pending and 256 or 0
@@ -402,6 +403,10 @@ def check_rpc():
         state = test.globals().rpc(path, 'status', pending)
         assert state.pending is False and state.recoveryPending is pending and state.active is False
     assert test.globals().rpc(path, 'submit', True).error == 'recovery'
+    test.globals().core_pending = True
+    state = test.globals().rpc(path, 'status', False)
+    assert state.corePending and state.recoveryPending
+    assert test.globals().rpc(path, 'submit', False).error == 'recovery'
     print('PASS pending recovery separated from UCI edits, submissions refused')
 
 
@@ -489,7 +494,7 @@ ip() {
         (tmp / 'acl.conf').write_bytes((port + '\nserver=127.0.0.1#2002\n').encode())
         run(check, code=code)
 
-    launcher = source('launch.sh').replace('/usr/libexec/routing-rules/engine', '.')
+    launcher = source('launch-core.sh').replace('/usr/libexec/routing-rules/engine', '.')
     launcher = launcher.replace('/tmp/etc/passwall2/acl/acl_default.json', './acl.json')
     launcher = launcher.replace('/tmp/mt3600be-routing', './run').replace('/usr/share/routing-rules', '.')
     launcher = launcher.replace('/usr/bin/sing-box', './unused').replace('"$home/state.sh" integrity', 'false')

@@ -2,9 +2,9 @@
 # Download and verify the pinned release for this device.
 set -eu
 umask 077
-release=mt3600be-op25-v1.6.11
-archive=mt3600be-op25-1.6.11.tar.gz
-archive_sha=587020d4d4df1fad020d5fcbece5fdad7b7ba07d0d12f929db945edfdf967968
+release=mt3600be-op25-v1.6.12
+archive=mt3600be-op25-1.6.12.tar.gz
+archive_sha=346a5e9383d3edc3d3eea5b07c791c120246f369ddab443f15cd6d65a6ec16b8
 upstream=ff7ddd1e4059506e42679722e7d9d8b886ea593a
 upstream_sha=b62f28f137586bb20cf1066a20d83dddf8256047257fd273b5ee3f8b215911be
 repo=https://github.com/Ghostdehole/gl-inet-onescript
@@ -14,7 +14,7 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 case "$mode" in
     menu|check|argon|glinjector|glinjector-upstream|istore|quickstart|quickstart-menu-fix|passwall2|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|all|legacy) ;;
     uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
-    hosts-fix|uninstall-hosts-fix|rule-tools|routing-enhance|rules-subscribe|uninstall-rule-tools|dns-fix|uninstall-dns-fix) ;;
+    hosts-fix|uninstall-hosts-fix|rule-tools|routing-enhance|rules-subscribe|sing-box-update|uninstall-rule-tools|dns-fix|uninstall-dns-fix) ;;
     *) die '未知选项。' ;;
 esac
 

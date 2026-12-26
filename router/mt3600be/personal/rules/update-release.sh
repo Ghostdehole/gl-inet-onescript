@@ -18,6 +18,9 @@ cleanup=0
 test -r "$helper"
 lock=/tmp/routing-rules-update.lock
 exec 8>"$lock"; flock -n 8 || { echo 'A rule transaction is running'; exit 1; }
+for mark in /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do
+    [ ! -e "$mark" ] && [ ! -L "$mark" ] || { echo 'Unconfirmed core switch' >&2;exit 77; }
+done
 work=$(mktemp -d /tmp/routing-rules.XXXXXXXX)
 case "$work" in /tmp/routing-rules.????????) ;; *) exit 1;; esac
 new_pointer=; old_pointer=; disk_stage=; phase=0

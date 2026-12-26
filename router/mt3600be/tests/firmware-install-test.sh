@@ -139,11 +139,11 @@ target /bin/sh -c '
         luci-app-store luci-app-quickstart luci-i18n-quickstart-zh-cn quickstart glinjector=3.0.7-r11 \
         luci-app-passwall2=26.12.1-r1 luci-i18n-passwall2-zh-cn=26.12.1 geoview=0.2.9-r1 sing-box
     /bin/sh /tmp/personal/quickstart-fix/install.sh check
-    sing-box version | grep -F "sing-box version 1.14.9"
+    sing-box version | grep -Fx "sing-box version 1.14.11"
     xray version | grep -F "Xray 26.11.9"
     cd /usr/bin
     echo "53d791bb02b8d97f5b9a6ab73e790e17051387d76298764e854b9f465db62fa6  geoview" | sha256sum -c -
-    echo "06e34794f5f14a7c5997c61242fef8fe3749b218521901ffaf2cda36f48ff915  sing-box" | sha256sum -c -
+    echo "64063d770d2d366090b59e7f66b80f4c30c8f63b7e6a17620ccfe3723972ba74  sing-box" | sha256sum -c -
     echo "c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a  xray" | sha256sum -c -
     test -s /www/luci-static/resources/view/argon-config.js || test -d /www/luci-static/argon
     test -x /bin/is-opkg
@@ -159,7 +159,7 @@ while IFS= read -r arch; do [[ -z "$arch" ]] || target /bin/grep -Fxq "$arch" /e
 target /bin/sh -c '
     set -eu
     mv /usr/bin/sing-box /usr/bin/sing-box.fixture-original
-    printf "%s\n" "#!/bin/sh" "echo sing-box version 1.14.9" > /usr/bin/sing-box
+    printf "%s\n" "#!/bin/sh" "echo sing-box version 1.14.11" > /usr/bin/sing-box
     chmod 755 /usr/bin/sing-box
     sha256sum /usr/bin/sing-box > /tmp/personal-ci/preexisting-core.sha
 '
@@ -188,13 +188,23 @@ target /bin/sh -c '
         echo "ff50c64057d331f20b91fe6ef427f26a1a1f473ded6c66740da81dfe03e444eb  /usr/share/passwall2/helper_dnsmasq.lua" | sha256sum -c -
     }
     v=/usr/libexec/routing-rules/engine
+    # Ensure BusyBox in this firmware can perform the journal checks.
+    mkdir -m 700 /tmp/personal-ci/slot
+    test "$(ls -ldn /tmp/personal-ci/slot | cut -c1-10)" = drwx------
+    test "$(id -u)" = 0
+    echo initial >/tmp/personal-ci/slot/core
+    ln /tmp/personal-ci/slot/core /tmp/personal-ci/slot/previous
+    test /tmp/personal-ci/slot/core -ef /tmp/personal-ci/slot/previous
+    echo next >/tmp/personal-ci/slot/candidate
+    mv -f /tmp/personal-ci/slot/candidate /tmp/personal-ci/slot/core
+    grep -Fxq initial /tmp/personal-ci/slot/previous
     path(){ uci -q get "passwall2.@global_app[0].sing_box_file" || echo default; }
     check_package
     test "$(path)" = "$v/launch.sh"
     test -z "$(uci changes passwall2)"
     grep -Fq "$v/launch.sh" /etc/config/passwall2
     "$v/state.sh" integrity
-    "$v/launch.sh" version | grep -F "1.14.9"
+    "$v/launch.sh" version | grep -Fx "sing-box version 1.14.11"
     /usr/libexec/rpcd/mt3600be.routing list | grep -q submit
     test -s /www/luci-static/resources/view/mt3600be-routing/overview.js
     /bin/sh /tmp/personal/install.sh uninstall-dns-fix
@@ -241,6 +251,26 @@ target /bin/sh -c '
     test "$cfg_before" = "$(sha256sum /etc/config/passwall2 /etc/mt3600be-routing/options.json)"
     "$v/state.sh" integrity
     cp "$v/launch.sh" /tmp/personal-ci/launch.sh
+    chmod 644 "$v/launch.sh"
+    if "$v/state.sh" integrity;then exit 1;fi
+    /bin/sh /tmp/personal/install.sh routing-enhance
+    test -x "$v/launch.sh"
+    cmp /tmp/personal-ci/launch.sh "$v/launch.sh"
+    # Reproduce the component updater moving an authentic ARM64 executable
+    # onto a managed launcher. The chroot has no mountinfo. Model an older
+    # installed core so the recovery cannot pass via a simple cmp.
+    mv /usr/bin/sing-box /usr/bin/sing-box.fixture-original
+    printf "%s\n" "#!/bin/sh" "echo sing-box version 1.14.9" > /usr/bin/sing-box
+    chmod 755 /usr/bin/sing-box
+    cp /tmp/personal/personal/packages/sing-box "$v/launch.sh"
+    if "$v/state.sh" integrity;then exit 1;fi
+    /bin/sh /tmp/personal/install.sh routing-enhance
+    cmp /tmp/personal-ci/launch.sh "$v/launch.sh"
+    "$v/launch.sh" version | grep -Fx "sing-box version 1.14.9"
+    mv /usr/bin/sing-box.fixture-original /usr/bin/sing-box
+    "$v/state.sh" integrity
+    check_package
+    test "$cfg_before" = "$(sha256sum /etc/config/passwall2 /etc/mt3600be-routing/options.json)"
     echo unexpected >"$v/launch.sh"
     if "$v/state.sh" integrity;then exit 1;fi
     if /bin/sh /tmp/personal/install.sh routing-enhance;then exit 1;fi

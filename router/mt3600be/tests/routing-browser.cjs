@@ -46,6 +46,10 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             },{source,state:JSON.parse(JSON.stringify(state))});
             const byName=name=>page.getByRole('button',{name,exact:true});
             const quic=page.getByRole('switch',{name:'阻断海外 QUIC'});
+            assert.ok(await page.getByText('启动入口未锁定',{exact:true}).isVisible());
+            await page.evaluate(()=>window.mount({entryProtected:true}));
+            assert.ok(await page.getByText('启动入口已锁定',{exact:true}).isVisible());
+            assert.ok(await page.getByText(/尝试更新仍可能短暂重启服务/).isVisible());
             assert.equal(await page.getByRole('switch').count(),8);
             const group=name=>page.getByRole('group',{name,exact:true});
             const cn=group('国内公共加密 DNS'),world=group('海外公共加密 DNS'),other=group('未知 DoT / DoQ');
@@ -120,6 +124,9 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await page.evaluate(()=>window.mount({pending:true}));
             assert.ok(await quic.isDisabled());
             assert.ok(await page.getByText(/有未应用的改动/).isVisible());
+            await page.evaluate(()=>window.mount({corePending:true,recoveryPending:true}));
+            assert.ok(await page.getByText(/核心升级尚未确认/).isVisible());
+            assert.ok(await quic.isDisabled() && await byName('更新并应用').isDisabled());
             await page.evaluate(()=>window.mount({pending:true,recoveryPending:true,
                 lastCheck:{stamp:1700000000,code:'success'},job:{op:'update',code:'guard'}}));
             assert.ok(await page.getByText(/上次规则切换仍待确认.*update-release.sh recover/).isVisible());

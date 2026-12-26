@@ -14,15 +14,20 @@ quiet(){
     done
 }
 integrity(){
-    local list=/etc/mt3600be-routing/files file digest
-    [ -s "$list" ] && [ ! -L "$list" ] && [ -x "$home/launch.sh" ] || return 1
+    local list=/etc/mt3600be-routing/files file digest skip=
+    [ -s "$list" ] && [ ! -L "$list" ] || return 1
+    # Only the entry repair preflight may omit the missing stub. Normal
+    # startup, rule updates and RPC still require every file byte-for-byte.
+    if [ "${1:-}" = dependencies ];then skip=$home/launch.sh
+    else [ -x "$home/launch.sh" ] || return 1;fi
     grep -q " $home/launch.sh\$" "$list" || return 1
     while read -r digest file;do
+        [ "$file" != "$skip" ] || continue
         test -f "$file" && test ! -L "$file" || return 1
     done <"$list"
-    awk '{print $1"  "$2}' "$list" | sha256sum -c - >/dev/null 2>&1 || return 1
+    awk -v skip="$skip" '$2!=skip {print $1"  "$2}' "$list" | sha256sum -c - >/dev/null 2>&1 || return 1
     case "$(/usr/bin/sing-box version | head -1)" in
-        'sing-box version 1.14.7'|'sing-box version 1.14.9') ;;
+        'sing-box version 1.14.7'|'sing-box version 1.14.9'|'sing-box version 1.14.11') ;;
         *) return 1 ;;
     esac
     sha256sum -c - >/dev/null 2>&1 <<'PINS'
@@ -65,6 +70,7 @@ revision(){
 case "$1" in
     quiet) quiet ;;
     integrity) integrity ;;
+    dependencies) integrity dependencies ;;
     forwarding) forwarding ;;
     rev) revision ;;
     info)

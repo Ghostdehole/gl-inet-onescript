@@ -33,6 +33,7 @@ GL-MT3600BE · OpenWrt 25
    quickstart-menu-fix 稳定 QuickStart 首页和整理 Argon 侧栏
    hosts-fix         补齐主机名映射页面
    rule-tools        安装或更新分流增强、平台目录与规则订阅工具
+   sing-box-update   检查并升级受管 sing-box，启动验收失败自动恢复
    rules-subscribe   选好并运行 CN 分流节点后，订阅并定时更新公开规则
    dns-fix           兼容入口，安装独立分流增强模块
    uninstall-补丁名    单独卸载相应补丁
@@ -372,7 +373,7 @@ case "$action" in
     1) action=all ;; 2) action=argon ;; 3) action=istore ;; 4) action=quickstart ;;
     5) action=glinjector ;; 6) action=check ;; 7) action=passwall2 ;;
     8) action=interfaces-fix ;; 9) action=channel-fix ;; 10) action=luci-fixes ;;
-    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix|hosts-fix|rule-tools|routing-enhance|rules-subscribe|dns-fix|uninstall-hosts-fix|uninstall-rule-tools|uninstall-dns-fix) ;;
+    all|argon|istore|quickstart|glinjector|passwall2|check|luci-fixes|interfaces-fix|channel-fix|firewall-view-fix|view-cache-fix|quickstart-menu-fix|hosts-fix|rule-tools|routing-enhance|rules-subscribe|sing-box-update|dns-fix|uninstall-hosts-fix|uninstall-rule-tools|uninstall-dns-fix) ;;
     uninstall-interfaces-fix|uninstall-channel-fix|uninstall-firewall-view-fix|uninstall-view-cache-fix|uninstall-quickstart-menu-fix) ;;
     *) die '未知选项，可用 --help 查看菜单。' ;;
 esac
@@ -381,13 +382,14 @@ command -v uci >/dev/null || die '缺少固件工具 uci。'
 if [ "$action" = check ]; then status; exit 0; fi
 case "$action" in
     all|passwall2)
-        for mark in /usr/share/routing-rules/.pending /tmp/rr2-mt3600be-gate;do
+        for mark in /usr/share/routing-rules/.pending /tmp/rr2-mt3600be-gate /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do
             [ ! -e "$mark" ] && [ ! -L "$mark" ] ||
                 die '分流切换或恢复尚未确认，暂不改动软件包。请先核对分流增强状态。'
         done ;;
 esac
 case "$action" in
     rule-tools|routing-enhance) exec sh "$base/personal/rule-tools.sh" stage ;;
+    sing-box-update) exec sh "$base/personal/core-update.sh" ;;
     rules-subscribe) sh "$base/personal/rule-tools.sh" stage; exec sh "$base/personal/rule-tools.sh" subscribe ;;
     uninstall-rule-tools) exec sh "$base/personal/rule-tools.sh" remove ;;
     dns-fix) exec sh "$base/personal/dns-kit.sh" install ;;

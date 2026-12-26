@@ -16,11 +16,13 @@ with tempfile.TemporaryDirectory() as d:
         f.write_bytes(data.encode())
         f.chmod(0o755)
     def localize(file):
-        return re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|usr/share|usr/libexec)(?=/|\b)',lambda m:path+'/fs'+m[0],file.read_text('utf8'))
+        return re.sub(r'(?<![\w./])/(?:tmp|etc|www|var|usr/share|usr/libexec|usr/bin)(?=/|\b)',lambda m:path+'/fs'+m[0],file.read_text('utf8'))
     tool='fs/usr/libexec/routing-rules/'
     write(tool+'check-scheduled.sh',localize(src))
     write(tool+'engine/init.sh',localize(src.parent/'engine/init.sh'))
     write(tool+'engine/protect.sh','#!/bin/sh\necho "$1" >>"$FIX/actions"\n')
+    write(tool+'engine/entry-guard.sh','#!/bin/sh\necho "entry-$1" >>"$FIX/actions"\nexit 75\n')
+    write(tool+'engine/core-slot.sh','#!/bin/sh\necho "core-$1" >>"$FIX/actions"\n')
     write('fs/etc/crontabs/root','0 * * * * '+path+'/'+tool+'check-scheduled.sh daily\n')
     write('bin/uci',r'''#!/bin/sh
 case "$*" in
@@ -90,5 +92,9 @@ exit 0
         assert (root/'fs/tmp/mt3600be-routing/scheduled').read_text().split()[1]==result
     write('actions','')
     assert len(run('short',0,'init'))==1
-    assert (root/'actions').read_text().splitlines()==['sync','recover-boot','confirm-boot']
+    assert (root/'actions').read_text().splitlines()==['entry-on','sync','recover-boot','confirm-boot']
+    (root/'fs/usr/bin/.mt3600be-sing-box').mkdir(parents=True)
+    write('actions','')
+    run('short',0,'init')
+    assert (root/'actions').read_text().splitlines()[:4]==['core-recover','entry-on','sync','recover-boot']
     print('PASS exact clock boundaries, overlapping boot, absolute retries and separate recovery states')
