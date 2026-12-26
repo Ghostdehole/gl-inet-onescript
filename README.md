@@ -55,6 +55,10 @@ curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt360
 
 **受管设备更新 sing-box**　先把配置备份到电脑。运行 `sh /tmp/gl-onescript.sh routing-enhance`，在「服务 → 分流增强」确认启动入口已锁定和网络正常，再运行 `sh /tmp/gl-onescript.sh sing-box-update`。适用于已验证的官方 1.14.9 升级到 1.14.11。PassWall2 自带的组件更新会尝试替换启动路径，可能短暂重启并报错。详见[保护范围与回退](router/mt3600be/README.md#手动更新核心)。
 
+**验收两个核心**　软件包登记版本可能落后于设备上的二进制。请核对分流增强的「当前生效」、`/usr/bin/sing-box version`、`/usr/bin/xray version` 和实际连接。启动入口锁仅保护外围脚本。操作系统换包、Xray 更新和用户修改的节点不受这把锁保护。
+
+**v1.6.12 的 Xray 说明**　随包版本为 26.11.9，安装器保留已有较新版。DAT 预备实际执行 [`/usr/bin/xray run -test`](router/mt3600be/personal/rules/engine/xray.sh)，另选程序路径时还需单独校验。[Xray 26.12.22](https://github.com/XTLS/Xray-core/blob/v26.12.22/infra/conf/xray.go#L368-L370) 忽略原有顶层 `mux`，VLESS 和 VMess 改用 [`settings.multiplex`](https://github.com/XTLS/Xray-core/pull/7364)。[PassWall2 26.12.1-1](https://github.com/Openwrt-Passwall/openwrt-passwall2/blob/26.12.1-1/luci-app-passwall2/luasrc/passwall2/util_xray.lua#L170-L174) 关闭复用时也可能输出旧字段。请核对是否依赖该设置。升级到包含[上游适配](https://github.com/Openwrt-Passwall/openwrt-passwall2/commit/0cfefe0a2a62ed9aba0215b2e087580810db3e20)的版本前，先核对最低核心要求，保留官方应用文件。
+
 ### 其他机型及旧固件的原作者入口
 
 下载并运行主脚本，会自动检测路由器型号：

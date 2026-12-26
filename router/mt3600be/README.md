@@ -156,7 +156,7 @@ v1.6.12 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-b
 1. **预检与切换**。先备份自己的配置，运行 `sh /usr/libexec/routing-rules/update-release.sh check`。已有订阅时用「更新并应用」或同一脚本的 `update`。本机核对同一正式版的七项摘要、固定发布索引和原生清单，在内存中核验和解包。日常只需五项基础文件及对应规则包，能复用的 SRS 不重复下载。更新前检查当前分流实际引用的 Geo 标签。没有匹配项时保留原版本，不临时转换。
 2. **原生 SRS**。已核验的启动器将官方生成的临时 Geo 标签引用绑定到云端编译的本地文件。默认资产目录只放当前 sing-box 所需的文件。GeoView 仍由官方组件管理，生成器可检查版本，常规更新无需 DAT 转换。回滚到历史七项版本时沿用其原有行为。
 3. **可选组合**。在「分流增强」单独开启「PRO + TIF Mini + 秋风」。它校验同批扩展索引、不可变标签与每个分片，先用 sing-box 检查再纳入配置。微信和代理 DNS 引导保护优先。仅在 TIF 的有效期内装载组合包。时钟异常或 TIF 过期时下次加载使用 PRO 与秋风。已运行的进程需重新载入才会切换，页面会标明待切换状态。退回尚无匹配扩展的离线版本时只使用基础规则。ADG 过滤器目录无需新空间。 广告例外由规则仓库一起签收。仅命中指定主机时跳过对应的广告拦截，保留原有出站和 DNS。仿冒网站和 TIF 独立判定。
-4. **Xray 预备**。执行 `sh /usr/libexec/routing-rules/update-release.sh prepare-xray` 可为当前版本单独获取 `geosite.dat`、`geoip.dat`。程序核对摘要后调用设备上的 [`/usr/bin/xray run -test`](personal/rules/engine/xray.sh)，成功后才指向 `/usr/share/routing-rules/xray/current/`。如果在 PassWall2 另选了核心路径，还要用所选文件单独校验。命令保留主核、节点、DNS、IPv6 和现有分流。每次切换前请重新运行，独立 DAT 目录不会在日常更新中自动同步。
+4. **Xray 预备**。执行 `sh /usr/libexec/routing-rules/update-release.sh prepare-xray` 可为当前版本单独获取 `geosite.dat`、`geoip.dat`，校验摘要后用 Xray 26.11.9 执行 `run -test`。成功后才指向 `/usr/share/routing-rules/xray/current/`。命令不切主核，不改节点、DNS、IPv6 或现有分流。每次要切换前请重新运行，独立 DAT 目录不会在日常更新中自动同步。
 5. **如需交回官方流程**。先确认 DAT 预备成功，再用下方的「撤销」命令解除增强入口。工具核对同版 DAT 并将官方 Geo 路径指向该独立目录。使用 PassWall2 自带的 Xray 分流节点时，规则方向、DNS、UDP、跨核节点和增强开关需另行验证。此版本没有为 Xray 提供同一套增强渲染。请勿同时让官方 Geo 下载任务和本更新器管理同一个目录。
 
 ### 手动更新核心
@@ -167,9 +167,7 @@ v1.6.12 随包携带 PassWall2 26.12.1-1、Geoview 0.2.9、Xray 26.11.9、sing-b
 
 [PassWall2 组件更新](https://github.com/Openwrt-Passwall/openwrt-passwall2/blob/26.12.1-1/luci-app-passwall2/luasrc/passwall2/api.lua#L1529-L1589)会把下载的文件移动到配置的启动路径。适配器只对自己的 `launch.sh` 做只读绑定。锁定后在原包里更新 sing-box 可能短暂停服并报移动失败，核心版本保持原样。开机时会核验入口，只有在其内容可安全识别时才修复。修复失败、入口未锁定或出现「已暂停写入」时，先检查版本与文件，勿改写自定义路径。
 
-保护范围不含用户主动停用服务、修改节点和 DNS、覆盖配置、替换其他组件或升级整个 PassWall2。安装器不会自动撤销这些操作。遇到组件更新报错，先确认「分流增强」的核心版本、入口状态和局域网 DNS 能否恢复，再检查实际出口。不要将下载的二进制文件写到 `launch.sh`，也不要连续点击更新。
-
-**Xray 与 PassWall2 需配套检查。** 随包 Xray 为 26.11.9，安装器保留已有的较新版。[Xray 26.12.22](https://github.com/XTLS/Xray-core/blob/v26.12.22/infra/conf/xray.go#L368-L370) 忽略原有顶层 `mux`，VLESS 和 VMess 改用 [`settings.multiplex`](https://github.com/XTLS/Xray-core/pull/7364)。[PassWall2 26.12.1-1](https://github.com/Openwrt-Passwall/openwrt-passwall2/blob/26.12.1-1/luci-app-passwall2/luasrc/passwall2/util_xray.lua#L170-L174) 即使关闭复用也可能输出旧字段。看到警告先核对是否依赖该设置，并检查各个运行配置和实际连通性。若升级到已包含[上游适配](https://github.com/Openwrt-Passwall/openwrt-passwall2/commit/0cfefe0a2a62ed9aba0215b2e087580810db3e20)的版本，先确认满足新版最低核心要求。请勿从开发分支单独替换原包脚本。
+保护范围不含用户主动停用服务、修改节点和 DNS、覆盖配置、替换其他组件或升级整个 PassWall2。安装器不会自动撤销这些操作。Xray 随包仍为 26.11.9，保留现有较新版。使用 26.12.22 时另查 [Xray 发行说明](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)中的多路复用变化。配置检查通过不能证明某一条远端线路可用。
 
 **撤销**。原生 SRS 用户需要先完成上面的 Xray 预备。`sh install.sh uninstall-dns-fix` 解除独立启动器并保留页面，`sh install.sh uninstall-rule-tools` 移除增强工具和目录页，恢复此前的程序路径并移除工具新增的计划。节点、订阅、规则数据、用户偏好和自定义计划保留。保留的外部计划需由其维护者管理。脱离启动器后，PassWall2 使用原生生成流程，增强策略不再执行。
 
