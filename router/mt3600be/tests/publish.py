@@ -181,6 +181,24 @@ class Publication(unittest.TestCase):
                 self.publish()
         self.assertFalse(self.actions)
 
+    def test_latest_must_independently_confirm_both_assets(self):
+        self.row = dict(self.draft, draft=False, published_at="today", assets=list(self.files.values()))
+        self.live = dict(self.row, assets=self.row["assets"][:1])
+        with self.assertRaisesRegex(ValueError, "Incomplete public"):
+            self.publish()
+        self.assertFalse(self.actions)
+
+    def test_annotated_tags_must_resolve_to_the_tested_commit(self):
+        obj = "b" * 40
+        ref = dict(ref="refs/tags/" + TAG, object=dict(type="tag", sha=obj))
+        annotation = dict(sha=obj, tag=TAG, object=dict(type="commit", sha=SHA))
+        self.gh.side_effect = [json.dumps(ref), json.dumps(annotation)]
+        app.check_tag(TAG, SHA)
+        self.gh.assert_called_with("api", app.API + "/git/tags/" + obj)
+        self.gh.side_effect = [json.dumps(ref), json.dumps(dict(annotation, tag="other"))]
+        with self.assertRaisesRegex(ValueError, "annotated tag"):
+            app.check_tag(TAG, SHA)
+
     def test_tag_movement_or_draft_replacement_after_upload_stops_the_patch(self):
         def change_after_upload(*args):
             result = self.github(*args)
