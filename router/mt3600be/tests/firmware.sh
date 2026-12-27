@@ -4,65 +4,76 @@ set -euo pipefail
 [[ $(uname -m) == aarch64 && $(id -u) == 0 && ${GITHUB_ACTIONS:-} == true ]]
 component=$(cd "$(dirname "$0")/.." && pwd)
 stage=$(mktemp -d)
-root=$stage/root
 firmware=mt3600be-4.11.0_beta2-1204-1113-1794568402.bin
 sha=f7fe329a7d0fb786caa320c7714fdf3fb3215ac83501dbfa55283ea91aa02890
 downloaded=false
 for host in fw.gl-inet.com fw.gl-inet.cn; do
     if curl --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 15 --max-time 180 --retry 2 \
-        "https://$host/firmware/mt3600be/testing/$firmware" -o "$stage/image" &&
-        printf '%s  %s\n' "$sha" "$stage/image" | sha256sum -c -; then
+        "https://$host/firmware/mt3600be/testing/$firmware" -o "$stage/image"; then
+        printf '%s  %s\n' "$sha" "$stage/image" | sha256sum -c -
         downloaded=true
         break
     fi
 done
 "$downloaded"
 tar -xOf "$stage/image" sysupgrade-glinet_gl-mt3600be/root > "$stage/root.squashfs"
-unsquashfs -no-progress -d "$root" "$stage/root.squashfs" > /dev/null
-echo 'Verified official MT3600BE 4.11.0 beta2-1204 root filesystem'
-mkdir -p "$root/tmp/sysinfo" "$root/rom/etc/apk" "$root/rom/www"
-cp "$root/etc/apk/arch" "$root/rom/etc/apk/arch"
-cp "$root/www/gl_home.html" "$root/rom/www/gl_home.html"
-mkdir -p "$root/rom/etc/nginx/conf.d"
-cp "$root/etc/nginx/conf.d/gl.conf" "$root/rom/etc/nginx/conf.d/gl.conf"
-printf 'glinet,gl-mt3600be\n' > "$root/tmp/sysinfo/board_name"
-[[ -e "$root/dev/null" ]] || mknod -m 666 "$root/dev/null" c 1 3
-target() { chroot "$root" /bin/busybox env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"; }
-target /bin/cat /etc/glversion
-target /usr/bin/apk --version
-default_arch=$(target /usr/bin/apk --print-arch)
-printf 'APK compiled architecture: %s\n' "$default_arch"
-case "$default_arch" in aarch64|aarch64_cortex-a53) ;; *) exit 1 ;; esac
-test "$(target /bin/sed -n '1p' /etc/apk/arch)" = aarch64_cortex-a53
-test "$(target /bin/cat /etc/version.build)" = 1204
-if [[ ${1:-} == --base ]]; then exit 0; fi
+# Recreate both the chroot and the browser inputs from verified artifacts.
+fixture_output=${LUCI_BROWSER_FIXTURE:-}
+for attempt in 1 2; do
+    root=$stage/root-$attempt
+    unsquashfs -no-progress -d "$root" "$stage/root.squashfs" > /dev/null
+    echo 'Verified official MT3600BE 4.11.0 beta2-1204 root filesystem'
+    mkdir -p "$root/tmp/sysinfo" "$root/rom/etc/apk" "$root/rom/www"
+    cp "$root/etc/apk/arch" "$root/rom/etc/apk/arch"
+    cp "$root/www/gl_home.html" "$root/rom/www/gl_home.html"
+    mkdir -p "$root/rom/etc/nginx/conf.d"
+    cp "$root/etc/nginx/conf.d/gl.conf" "$root/rom/etc/nginx/conf.d/gl.conf"
+    printf 'glinet,gl-mt3600be\n' > "$root/tmp/sysinfo/board_name"
+    [[ -e "$root/dev/null" ]] || mknod -m 666 "$root/dev/null" c 1 3
+    target() { chroot "$root" /bin/busybox env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"; }
+    target /bin/cat /etc/glversion
+    target /usr/bin/apk --version
+    default_arch=$(target /usr/bin/apk --print-arch)
+    printf 'APK compiled architecture: %s\n' "$default_arch"
+    case "$default_arch" in aarch64|aarch64_cortex-a53) ;; *) exit 1 ;; esac
+    test "$(target /bin/sed -n '1p' /etc/apk/arch)" = aarch64_cortex-a53
+    test "$(target /bin/cat /etc/version.build)" = 1204
+    if [[ ${1:-} == --base ]]; then exit 0; fi
 
-# Export the factory panel before any package or appearance test changes it.
-# Only public presentation assets are copied. Do not traverse firmware symlinks.
-if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
-    mkdir -p "$LUCI_BROWSER_FIXTURE/gl-www"
-    cd "$root/www"
-    install -m 0644 gl_home.html "$LUCI_BROWSER_FIXTURE/gl-www/"
-    for dir in js views i18n theme css; do
-        [[ -d $dir && ! -L $dir ]] || continue
-        while IFS= read -r -d '' file; do
-            install -D -m 0644 "$file" "$LUCI_BROWSER_FIXTURE/gl-www/$file"
-        done < <(find "$dir" -type f -print0)
-    done
-    cd "$stage"
-fi
+    # Export the factory panel before any package or appearance test changes it.
+    # Only public presentation assets are copied. Do not traverse firmware symlinks.
+    if [[ -n $fixture_output ]]; then
+        export LUCI_BROWSER_FIXTURE=$stage/ui-$attempt
+        mkdir -p "$LUCI_BROWSER_FIXTURE/gl-www"
+        cd "$root/www"
+        install -m 0644 gl_home.html "$LUCI_BROWSER_FIXTURE/gl-www/"
+        for dir in js views i18n theme css; do
+            [[ -d $dir && ! -L $dir ]] || continue
+            while IFS= read -r -d '' file; do
+                install -D -m 0644 "$file" "$LUCI_BROWSER_FIXTURE/gl-www/$file"
+            done < <(find "$dir" -type f -print0)
+        done
+        cd "$stage"
+    fi
 
-mkdir -p "$root/tmp/personal"
-python3 "$component/build/release.py" "$stage/release"
-(cd "$stage/release" && sha256sum -c SHA256SUMS)
-tar -xzf "$stage"/release/mt3600be-op25-*.tar.gz -C "$root/tmp/personal" --strip-components=1
-target /bin/sh /tmp/personal/install.sh check
-printf 'glinet,gl-mt6000\n' > "$root/tmp/sysinfo/board_name"
-if target /bin/sh /tmp/personal/install.sh check; then echo 'Unexpected acceptance of the wrong router' >&2; exit 1; fi
-printf 'glinet,gl-mt3600be\n' > "$root/tmp/sysinfo/board_name"
-target /bin/sh -c 'cd /tmp/personal/assets && sha256sum -c SHA256SUMS'
-target /usr/bin/apk add --simulate --no-network --allow-untrusted --repositories-file /dev/null /tmp/personal/assets/glinjector-3.0.7-r11.apk
-bash "$component/tests/firmware-install-test.sh" "$root"
+    mkdir -p "$root/tmp/personal"
+    if [[ $attempt == 1 ]]; then python3 "$component/build/release.py" "$stage/release"; fi
+    (cd "$stage/release" && sha256sum -c SHA256SUMS)
+    tar -xzf "$stage"/release/mt3600be-op25-*.tar.gz -C "$root/tmp/personal" --strip-components=1
+    target /bin/sh /tmp/personal/install.sh check
+    printf 'glinet,gl-mt6000\n' > "$root/tmp/sysinfo/board_name"
+    if target /bin/sh /tmp/personal/install.sh check; then echo 'Unexpected acceptance of the wrong router' >&2; exit 1; fi
+    printf 'glinet,gl-mt3600be\n' > "$root/tmp/sysinfo/board_name"
+    target /bin/sh -c 'cd /tmp/personal/assets && sha256sum -c SHA256SUMS'
+    target /usr/bin/apk add --simulate --no-network --allow-untrusted --repositories-file /dev/null /tmp/personal/assets/glinjector-3.0.7-r11.apk
+    if bash "$component/tests/firmware-install-test.sh" "$root"; then break; else rc=$?; fi
+    if [[ $rc != 75 || ! -f $root/tmp/personal-ci/apk-interrupted ]]; then exit "$rc"; fi
+    if [[ $attempt == 2 ]]; then
+        echo '::error::APK download interrupted again on the fresh firmware root.'
+        exit "$rc"
+    fi
+    echo '::warning::APK download interrupted (wget 4, truncated package). Repeating installation once on a fresh firmware root.'
+done
 bash "$component/tests/defaults.sh" "$root"
 
 # Check the actual vendor firewall view while keeping the router firewall offline.
@@ -176,4 +187,6 @@ if [[ -n ${LUCI_BROWSER_FIXTURE:-} ]]; then
     install -m 0644 "$root/www/luci-static/resources/view/network/interfaces.js" "$fixture/patched.js"
     target /bin/sh /tmp/personal/channel-fix/install.sh install
     install -m 0644 "$root/www/luci-static/resources/view/status/channel_analysis.js" "$fixture/channel-patched.js"
+    [[ ! -e $fixture_output && ! -L $fixture_output ]]
+    mv -T -- "$fixture" "$fixture_output"
 fi

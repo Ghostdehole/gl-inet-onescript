@@ -34,6 +34,7 @@ jobs:
         run: |
           python3 router/mt3600be/tests/smoke.py
           python3 router/mt3600be/tests/install-recovery.py
+          python3 router/mt3600be/tests/firmware-retry.py
           python3 router/mt3600be/tests/core-update.py
       - name: Verify component update protection in a private mount namespace
         run: sudo python3 router/mt3600be/tests/entry-guard.py --require-real

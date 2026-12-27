@@ -48,17 +48,39 @@ target /bin/sh -c '
     uci set uhttpd.main.enabled=0
     uci commit uhttpd
 '
+interrupted_apk() {
+    # Require a successful simulation and exactly one matching transfer error
+    # in the real transaction. Reject mixed errors and unfamiliar diagnostics.
+    LC_ALL=C awk '
+        /^OK: [0-9.]+ MiB in [0-9]+ packages$/ && step<2 {step=1; pkg=""; next}
+        (step==1 || step==3) && /^\( *[0-9]+\/[0-9]+\) Installing [a-zA-Z0-9_.+-]+(@passwall)? \([a-zA-Z0-9_.+~-]+\)$/ {
+            pkg=$0; sub(/^.* Installing /,"",pkg); sub(/(@passwall)? \(/,"-",pkg); sub(/\)$/,"",pkg); next
+        }
+        step==1 && pkg!="" && $0=="ERROR: wget: exited with error 4" {step=2; next}
+        step==2 && $0=="ERROR: " pkg ": unexpected end of file" {step=3; next}
+        step==3 && /^1 error; [0-9.]+ MiB in [0-9]+ packages$/ {step=4; next}
+        step==4 && $0=="PassWall2 安装未完成，签名源已保留供重试。" {step=5; next}
+        {if (step>=2 || tolower($0) ~ /error:|warning:|failed|mismatch|校验失败|依赖求解失败/) bad=1; step=0}
+        END {exit (bad || step!=5)}
+    ' "$1"
+}
 run_component() {
     local action=$1 logfile
+    local -a codes
     logfile=$(mktemp)
     echo "::group::Official ARM64 beta2 · $action"
     if target /bin/sh /tmp/personal/install.sh "$action" 2>&1 | tee "$logfile"; then
         echo "::endgroup::"
         rm -f -- "$logfile"
     else
+        codes=("${PIPESTATUS[@]}")
         echo "::endgroup::"
         if grep -Eiq 'untrusted|bad signature|UNTRUSTED signature|identity not trusted' "$logfile"; then
             echo "::error::$action failed APK signature/trust validation."
+        elif [[ $action == 1 && ${codes[0]} == 1 && ${codes[1]} == 0 ]] && interrupted_apk "$logfile"; then
+            rm -f -- "$logfile"
+            : > "$root/tmp/personal-ci/apk-interrupted"
+            return 75
         elif grep -Eiq 'temporary error|network error|connection (timed out|refused|reset)|DNS|unreachable|certificate verify|TLS|HTTP error|403 Forbidden|404 Not Found' "$logfile"; then
             echo "::error::$action could not retrieve a signed repository or package. See the exact feed and error above."
         else
