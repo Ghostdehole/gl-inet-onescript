@@ -23,7 +23,7 @@ local function report()
     local n=cfg.node and u:get_all('passwall2',cfg.node) or {}
     local f=section('global_forwarding')
     local o=s.load()
-    local r={version='1.6.13',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
+    local r={version='1.6.14',revision=rev,options=o,defaults=s.defaults,mode=f.tcp_proxy_way=='tproxy' and 'tproxy' or 'redirect',
         core=(version or ''):match('^[%d%.]+$') or '-',guard=guard=='guarded',pending=quiet~='clean',
         recoveryPending=recovery_pending(),paused=paused=='paused',scheduled=cron=='scheduled' or cron=='daily',
         daily=cron=='daily',active=false,tcp=tcp,

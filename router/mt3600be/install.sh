@@ -261,6 +261,43 @@ passwall_apk() {
     LC_ALL=C apk --timeout 30 --keys-dir "$work/pw-keys" --repositories-file "$work/pw-repos.list" "$@"
 }
 
+# Retry only the index fetch. Keep the same signed repositories and never
+# replay a solve or an add, which may already have changed the package database.
+update_passwall_indexes() {
+    local log="$work/pw-update.log"
+    if passwall_apk update > "$log" 2>&1; then
+        cat "$log"
+        return
+    fi
+    cat "$log" >&2 || return 1
+    LC_ALL=C awk -v base="$1" '
+        function feed(name, url, line) {
+            url=base "/" name "/packages.adb"
+            line=" [" url "]"
+            official[line]=1
+            warning["WARNING: updating and opening " url ": unexpected end of file"]=line
+        }
+        function reject() {bad=1; exit}
+        BEGIN {feed("passwall_packages"); feed("passwall2")}
+        complete {reject()}
+        pending {
+            if (!($0 in warning) || seen[warning[$0]]++) reject()
+            pending=0; failed++; next
+        }
+        !listing && /^ERROR: wget: exited with error [48]$/ {pending=1; next}
+        ($0 in official) || ($0 ~ /^ \[https:\/\/fw[.]gl-inet[.]com\/releases\/v25[.]x\/v25[.]12[.][0-9]+\/[a-zA-Z0-9_.+\/-]+\/packages[.]adb\]$/ && !index($0,"..")) {
+            if (seen[$0]++) reject()
+            listing=1; next
+        }
+        /^[12] unavailable, 0 stale; [1-9][0-9]* distinct packages available$/ && $1==failed {complete=1; next}
+        {reject()}
+        END {exit (bad || !complete)}
+    ' "$log" || return 1
+    echo 'PassWall 签名索引下载中断，5 秒后从原地址重试一次。' >&2
+    sleep 5 || return 1
+    passwall_apk update
+}
+
 check_feed_file() {
     if [ -e "$2" ] || [ -L "$2" ]; then
         [ -f "$2" ] && [ ! -L "$2" ] && cmp -s "$1" "$2" ||
@@ -318,7 +355,7 @@ PEM
     cat "$stock_feeds" > "$work/pw-repos.list"
     printf '\n' >> "$work/pw-repos.list"
     cat "$work/pw-feed.list" >> "$work/pw-repos.list"
-    passwall_apk update || die 'PassWall2 或所需 GL 签名索引更新失败。'
+    update_passwall_indexes "$url" || die 'PassWall2 或所需 GL 签名索引更新失败。'
     set -- coreutils coreutils-base64 coreutils-nohup coreutils-timeout curl ip-full libc libuci-lua lua luci-compat luci-lib-jsonc luci-lua-runtime lyaml resolveip unzip tcping@passwall sing-box@passwall v2ray-geoip@passwall v2ray-geosite@passwall
     passwall_apk add --simulate "$@" > "$work/pw-plan" || die 'PassWall2 依赖求解失败。'
     cat "$work/pw-plan"
