@@ -56,10 +56,17 @@ interrupted_apk() {
         (step==1 || step==3) && /^\( *[0-9]+\/[0-9]+\) Installing [a-zA-Z0-9_.+-]+(@passwall)? \([a-zA-Z0-9_.+~-]+\)$/ {
             pkg=$0; sub(/^.* Installing /,"",pkg); sub(/(@passwall)? \(/,"-",pkg); sub(/\)$/,"",pkg); next
         }
-        step==1 && pkg!="" && $0=="ERROR: wget: exited with error 4" {step=2; next}
-        step==2 && $0=="ERROR: " pkg ": unexpected end of file" {step=3; next}
+        # QuickStart can lose the stream during extraction. Require all three
+        # diagnostics for the same package, then the installer rollback below.
+        step==1 && pkg ~ /^quickstart-/ && $0=="ERROR: " pkg ": failed to extract usr/share/quickstart/manuf: Connection aborted" {
+            aborted=1; step=6; next
+        }
+        (step==1 || step==6) && pkg!="" && $0=="ERROR: wget: exited with error 4" {step=2; next}
+        step==2 && $0=="ERROR: " pkg (aborted ? ": Connection aborted" : ": unexpected end of file") {step=3; next}
         step==3 && /^1 error; [0-9.]+ MiB in [0-9]+ packages$/ {step=4; next}
-        step==4 && $0=="PassWall2 安装未完成，签名源已保留供重试。" {step=5; next}
+        step==4 && !aborted && $0=="PassWall2 安装未完成，签名源已保留供重试。" {step=5; next}
+        step==4 && aborted && $0=="quickstart 安装失败。" {step=7; next}
+        step==7 && $0=="已恢复安装前的 APK 架构清单。" {step=5; next}
         {if (step>=2 || tolower($0) ~ /error:|warning:|failed|mismatch|校验失败|依赖求解失败/) bad=1; step=0}
         END {exit (bad || step!=5)}
     ' "$1"

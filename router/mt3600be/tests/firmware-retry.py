@@ -23,6 +23,17 @@ ERROR: tcping-0.3-r1: unexpected end of file
 1 error; 415.7 MiB in 722 packages
 PassWall2 安装未完成，签名源已保留供重试。
 """
+aborted = """OK: 334.7 MiB in 714 packages
+(15/17) Installing quickstart (0.13.0-r1)
+ERROR: quickstart-0.13.0-r1: failed to extract usr/share/quickstart/manuf: Connection aborted
+ERROR: wget: exited with error 4
+ERROR: quickstart-0.13.0-r1: Connection aborted
+(16/17) Installing luci-app-quickstart (0.12.10-r1)
+(17/17) Installing luci-i18n-quickstart-zh-cn (26.247.42887~c3af221)
+1 error; 322.9 MiB in 713 packages
+quickstart 安装失败。
+已恢复安装前的 APK 架构清单。
+"""
 
 # Run the actual component pipeline and parent retry loop in separate shells.
 child = '''set -euo pipefail
@@ -103,4 +114,16 @@ check(failure.replace('1 error;', '2 errors;'))
 check('sha256sum: checksum mismatch\n' + failure)
 check(failure.replace('ERROR: wget: exited with error 4\n', ''))
 check(failure + 'unrecognized trailing failure\n')
+check(aborted, count=2, code=0)
+check(aborted, failure, count=2, code=75)
+check(failure, aborted, count=2, code=75)
+check(aborted, 'ERROR: bad signature\n', count=2)
+check(aborted.replace('manuf: Connection aborted','manuf: Permission denied'))
+check(aborted.replace('quickstart-0.13.0-r1: Connection','other-0.13.0-r1: Connection'))
+check(aborted.replace('error 4', 'error 8'))
+check(aborted.replace('已恢复安装前的 APK 架构清单。\n',''))
+check(aborted.replace('usr/share/quickstart/manuf','etc/config/quickstart'))
+check(aborted.replace('ERROR: wget: exited with error 4\n',''))
+check('ERROR: checksum mismatch\n' + aborted)
+check(aborted + 'WARNING: errors remain\n')
 print('PASS clean firmware retry only for an isolated wget 4 and matching truncated APK')
