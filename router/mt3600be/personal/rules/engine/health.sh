@@ -19,13 +19,9 @@ mode=$(uci -q get 'passwall2.@global_forwarding[0].tcp_proxy_way')
 test "$(uci -q get 'passwall2.@global[0].client_proxy')" = 1
 test "$(uci -q get 'passwall2.@global[0].localhost_proxy')" = 0
 test "$(uci -q get 'passwall2.@global_forwarding[0].ipv6_tproxy')" = 0
-found=0
-for pid in $(pidof sing-box 2>/dev/null);do
-    if tr '\000' '\n' <"/proc/$pid/cmdline" | grep -Fxq "$cfg";then found=1;fi
-done
-test "$found" = 1
+"$here/engine/state.sh" running
 lua "$here/release-helper.lua" test "$cfg" >/dev/null 2>&1
-sing-box check -c "$cfg" >/dev/null 2>&1
+/usr/bin/sing-box check -c "$cfg" >/dev/null 2>&1
 grep -qx 'no-resolv' "$d/acl_default_dnsmasq.conf"
 grep -qx 'server=127.0.0.1#2002' "$d/acl_default_dnsmasq.conf"
 if [ "$checkmode" != legacy ]; then
@@ -53,4 +49,6 @@ if [ "$checkmode" != legacy ]; then
     fi
 fi
 lookup 2002 example.org || lookup 2002 www.github.com
+# A cached DNS reply does not establish that the process survived the probes.
+"$here/engine/state.sh" running
 echo "health OK: $mode, DNS, ADG, core, TCP/UDP, policy routing"

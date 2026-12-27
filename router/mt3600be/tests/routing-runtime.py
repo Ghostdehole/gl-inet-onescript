@@ -390,7 +390,8 @@ def check_rpc():
         io.popen=function(cmd)
             assert(cmd:match('/state.sh info$'),'unexpected submit')
             return {close=function()end,read=function()
-                return string.rep('a',24),'clean','open','normal','manual','inactive','1.14.9','intact'
+                return string.rep('a',24),'clean','open','normal','manual','inactive','1.14.9','intact',
+                    apply_pending and 'pending' or 'idle'
             end}
         end
         function print(v) response=v end
@@ -403,6 +404,11 @@ def check_rpc():
         state = test.globals().rpc(path, 'status', pending)
         assert state.pending is False and state.recoveryPending is pending and state.active is False
     assert test.globals().rpc(path, 'submit', True).error == 'recovery'
+    test.globals().apply_pending = True
+    state = test.globals().rpc(path, 'status', False)
+    assert state.applyPending and state.recoveryPending and not state.corePending and not state.pending
+    assert test.globals().rpc(path, 'submit', False).error == 'recovery'
+    test.globals().apply_pending = False
     test.globals().core_pending = True
     state = test.globals().rpc(path, 'status', False)
     assert state.corePending and state.recoveryPending

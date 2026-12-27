@@ -9,7 +9,8 @@ const options={block_foreign_quic:false,reject_foreign_stun:false,firefox_canary
     encrypted_dns_cn:'direct',encrypted_dns_world:'proxy',encrypted_dns_853:'proxy'};
 const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'tproxy',tcp:'tproxy',
     installed:'rules-202612112204-00188fcced15',previous:'rules-202612102204-000000000000',
-    selected:true,attached:true,has_bundle:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
+    selected:true,attached:true,intact:true,pending:false,recoveryPending:false,corePending:false,applyPending:false,
+    has_bundle:true,scheduled:true,core:'1.14.9',routes:187,dns:382,total:1327,assets:1268};
 (async()=>{
     const browser=await chromium.launch({headless:true,executablePath:process.env.MT_BROWSER||undefined});
     try{
@@ -25,7 +26,14 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await page.addStyleTag({content:themeCSS||'body{background:#f4f6f9;font-family:system-ui;margin:15px}button{font-family:inherit}'});
             await page.evaluate(({source,state})=>{
                 const rpc={declare:spec=>async(...args)=>{
-                    if(spec.method==='status')return structuredClone(state);
+                    if(spec.method==='status'){
+                        if(window.failRead)throw Error('synthetic status error');
+                        if(window.blockRead)await new Promise(resolve=>{window.releaseRead=resolve;});
+                        return structuredClone(state);
+                    }
+                    if(window.loseAck)throw Error('synthetic submission timeout');
+                    if(window.noRecord)return {id:'c'.repeat(16)};
+                    if(window.rejectSubmit)return {error:window.rejectSubmit};
                     const [op,rev,bits,mode]=args;
                     window.last={op,rev,bits,mode};
                     if(op==='apply'){
@@ -41,11 +49,61 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
                 const ui={showModal:(_,nodes)=>{const d=document.createElement('dialog');d.append(...nodes);document.body.append(d);d.showModal();},
                     hideModal:()=>document.querySelector('dialog').remove()};
                 const view=new Function('view','rpc','ui','L',source)({extend:o=>o},rpc,ui,{url:(...paths)=>'/'+paths.join('/'),hasViewPermission:()=>!window.readOnly});
-                window.mount=(overrides={})=>document.querySelector('#view').replaceChildren(view.render({...structuredClone(state),...overrides}));
+                window.showState=data=>document.querySelector('#view').replaceChildren(view.render(data));
+                window.loadView=async()=>window.showState(await view.load());
+                window.mount=(overrides={})=>window.showState({...structuredClone(state),...overrides});
                 window.mount();
             },{source,state:JSON.parse(JSON.stringify(state))});
             const byName=name=>page.getByRole('button',{name,exact:true});
             const quic=page.getByRole('switch',{name:'阻断海外 QUIC'});
+            const refresh=byName('刷新状态');
+            const badge=page.locator('.rr-top .rr-chip');
+            await page.evaluate(()=>{window.failRead=true;return window.loadView();});
+            assert.equal(await badge.innerText(),'状态未知','a failed RPC does not establish an inactive service');
+            assert.ok(await page.getByText(/暂时无法联系后台/).isVisible());
+            assert.equal(await byName('保存并应用').count(),0);
+            await page.evaluate(()=>{window.failRead=false;});
+            await refresh.click();
+            assert.ok(await quic.isEnabled());
+            for(const invalid of [null,{revision:''},{mode:'unknown'},{options:{}},{pending:undefined},{job:{code:'running'}}]){
+                await page.evaluate(data=>data===null?window.showState(null):window.mount(data),invalid);
+                assert.equal(await badge.innerText(),'状态未知');
+                assert.equal(await byName('保存并应用').count(),0);
+                assert.ok(await refresh.isEnabled());
+            }
+            await page.evaluate(()=>{window.blockRead=true;window.mount();});
+            await refresh.click();await page.waitForFunction(()=>!!window.releaseRead);
+            assert.ok(await quic.isDisabled() && await refresh.isDisabled(),'a slow refresh must not erase newer edits');
+            await page.evaluate(()=>{window.blockRead=false;window.releaseRead();});
+            await page.waitForFunction(()=>!document.querySelector('[data-refresh]').disabled);
+            assert.ok(await quic.isEnabled());
+            await page.evaluate(()=>{window.failRead=true;});
+            await refresh.click();
+            assert.equal(await badge.innerText(),'状态未知');
+            assert.ok(await refresh.isEnabled() && await quic.isDisabled() && await byName('更新并应用').isDisabled());
+            await page.evaluate(()=>{window.failRead=false;});
+            await refresh.click();
+            await page.evaluate(()=>{window.rejectSubmit='busy';});
+            await quic.click();await byName('保存并应用').click();
+            assert.ok(await page.getByText(/另一个操作/).isVisible());
+            assert.equal(await quic.getAttribute('aria-checked'),'true');
+            assert.ok(await byName('撤销').isEnabled() && await byName('保存并应用').isEnabled());
+            assert.ok(await byName('检查更新').isDisabled());
+            await byName('撤销').click();
+            assert.equal(await quic.getAttribute('aria-checked'),'false');
+            await page.evaluate(()=>{window.rejectSubmit=null;});
+            if(w===1400){
+                await page.evaluate(()=>{window.loseAck=true;});
+                await quic.click();await byName('保存并应用').click();
+                await page.getByText(/提交结果未确认.*保留/).waitFor({timeout:6500});
+                assert.equal(await quic.getAttribute('aria-checked'),'true');
+                assert.ok(await byName('保存并应用').isEnabled());
+                await byName('撤销').click();
+                await page.evaluate(()=>{window.loseAck=false;window.noRecord=true;});
+                await byName('检查更新').click();
+                await page.getByText(/未找到本次任务记录/).waitFor({timeout:6500});
+                await page.evaluate(()=>{window.noRecord=false;});
+            }
             assert.ok(await page.getByText('启动入口未锁定',{exact:true}).isVisible());
             await page.evaluate(()=>window.mount({entryProtected:true}));
             assert.ok(await page.getByText('启动入口已锁定',{exact:true}).isVisible());
@@ -127,8 +185,22 @@ const state={active:true,options,defaults:options,revision:'1'.repeat(24),mode:'
             await page.evaluate(()=>window.mount({corePending:true,recoveryPending:true}));
             assert.ok(await page.getByText(/核心升级尚未确认/).isVisible());
             assert.ok(await quic.isDisabled() && await byName('更新并应用').isDisabled());
+            await page.evaluate(options=>window.mount({corePending:true,filters:'balanced',options:{...options,balanced_filter:true}}),options);
+            assert.ok(await quic.isDisabled() && await byName('更新并应用').isDisabled());
+            assert.equal(await page.getByText('三合一已生效').count(),0);
+            assert.equal(await badge.innerText(),'待核验');
+            await page.evaluate(()=>window.mount({applyPending:true,recoveryPending:true,
+                job:{id:'b'.repeat(16),op:'apply',code:'interrupted'},lastCheck:{stamp:1700000000,code:'success'}}));
+            assert.ok(await page.getByText(/分流设置正在应用或恢复中.*control\.sh recover/).isVisible());
+            assert.equal(await page.getByText(/update-release\.sh recover|最近一次计划检查/).count(),0);
+            assert.ok(await quic.isDisabled() && await byName('回退规则').isDisabled());
+            assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'apply recovery notice overflow');
+            await page.evaluate(()=>window.mount({applyPending:true,recoveryPending:true,
+                job:{id:'b'.repeat(16),op:'apply',code:'running',stamp:1700000000}}));
+            assert.ok(await page.getByText(/请等待后台任务完成/).isVisible());
+            assert.equal(await page.getByText(/\.sh recover/).count(),0);
             await page.evaluate(()=>window.mount({pending:true,recoveryPending:true,
-                lastCheck:{stamp:1700000000,code:'success'},job:{op:'update',code:'guard'}}));
+                lastCheck:{stamp:1700000000,code:'success'},job:{id:'b'.repeat(16),op:'update',code:'guard'}}));
             assert.ok(await page.getByText(/上次规则切换仍待确认.*update-release.sh recover/).isVisible());
             assert.equal(await page.getByText(/有未应用的改动|最近一次计划检查|临时防护未确认解除/).count(),0);
             assert.ok(await quic.isDisabled() && await byName('更新并应用').isDisabled() && await byName('回退规则').isDisabled());

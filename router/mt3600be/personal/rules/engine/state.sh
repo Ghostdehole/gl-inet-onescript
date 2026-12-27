@@ -8,7 +8,8 @@ dir=/tmp/mt3600be-routing
 store=/usr/share/routing-rules
 active=/tmp/etc/passwall2/acl/acl_default.json
 quiet(){
-    test -z "$(uci -q changes passwall2)" || return 1
+    local changes delta
+    changes=$(uci -q changes passwall2) && [ -z "$changes" ] || return 1
     for delta in /var/run/rpcd/uci-*/passwall2 /tmp/run/rpcd/uci-*/passwall2;do
         [ ! -s "$delta" ] || return 1
     done
@@ -52,13 +53,27 @@ forwarding(){
     elif nft list chain inet passwall2 PSW2_NAT 2>/dev/null | grep -Eq 'tcp .*redirect to :2001([[:space:]]|$)'; then echo redirect
     else return 1; fi
 }
+running(){
+    # A parallel check uses the same -c argument. An old daemon can also
+    # outlive a manual replacement of the executable at its original path.
+    local pid found=0
+    for pid in $(pidof sing-box 2>/dev/null);do
+        case "$pid" in ''|*[!0-9]*) continue;;esac
+        [ -r "/proc/$pid/cmdline" ] || continue
+        if tr '\000' '\n' <"/proc/$pid/cmdline" | awk -v file="$active" '
+            NR==2 {run=($0=="run")}
+            prev=="-c" && $0==file {config=1}
+            {prev=$0} END {exit !(run && config)}';then
+            [ "/proc/$pid/exe" -ef /usr/bin/sing-box ] || return 1
+            found=1
+        fi
+    done
+    [ "$found" = 1 ]
+}
 ready(){
     test -f "$dir/prepared" && test ! -L "$dir/prepared" || return 1
     sha256sum -c "$dir/prepared" >/dev/null 2>&1 || return 1
-    for pid in $(pidof sing-box 2>/dev/null);do
-        if tr '\000' '\n' <"/proc/$pid/cmdline" |grep -Fxq "$active"; then return 0;fi
-    done
-    return 1
+    running
 }
 revision(){
     {
@@ -72,6 +87,7 @@ case "$1" in
     integrity) integrity ;;
     dependencies) integrity dependencies ;;
     forwarding) forwarding ;;
+    running) running ;;
     rev) revision ;;
     info)
         revision
@@ -87,6 +103,11 @@ case "$1" in
         else echo inactive;fi
         /usr/bin/sing-box version 2>/dev/null|awk 'NR==1{ver=$3}END{print ver?ver:"-"}'
         integrity && echo intact || echo mismatch
+        apply=idle
+        for mark in "$dir"/apply.????????/pending "$dir"/apply.????????/recovery;do
+            [ ! -e "$mark" ] && [ ! -L "$mark" ] || { apply=pending;break; }
+        done
+        echo "$apply"
         ;;
     *) exit 2 ;;
 esac

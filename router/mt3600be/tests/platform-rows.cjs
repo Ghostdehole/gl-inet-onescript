@@ -42,7 +42,7 @@ async function mount(page, mode = 'normal', catalog = null) {
             sample('PfSteam','Steam',40),sample('PfSteamDownloadCn','Steam 大陆下载',4),
             sample('PfAppleIntelligence','Apple Intelligence',36),sample('PfAdsSafe','广告与跟踪',13),
             sample('PfSteamDownloadWorld','Steam 全球下载',5),sample('PfFirst','First',0),sample('PfMid','Middle',1),
-            sample('PfLater','Later',2),sample('PfUnsafe','<img src=x>',10),
+            sample('PfLater','Later',2),sample('PfUnsafe','<img src=x>',10),sample('PfHulu','Hulu',11),
             {...sample('PfOptPuaDown','下载器分发',5),position:'before_world',domains:['full:dl.example']},
             {...sample('PfOptDepotPc','整站',6),position:'before_world',domains:['domain:example.org']},
             ...Array.from({length:65},(_,i)=> sample('PfOther'+i,'Other '+i,10+i))];
@@ -65,8 +65,12 @@ async function mount(page, mode = 'normal', catalog = null) {
         };
         const rpc = {declare: spec => async (conf, id, a, b) => {
             switch (spec.method) {
-            case 'get': return Object.fromEntries(rows.map(row => [row['.name'], clone(row)]));
-            case 'changes': return clone(delta);
+            case 'get':
+                if (mode === 'uci-error') throw Error('synthetic UCI error');
+                return Object.fromEntries(rows.map(row => [row['.name'], clone(row)]));
+            case 'changes':
+                if (mode === 'slow-check') await new Promise(resolve=>{window.finishCheck=resolve;});
+                return clone(delta);
             case 'add': ledger('add',conf,a);
                 rows.push(section(a,id,clone(b))); index(); return a;
             case 'set': ledger('set',conf,id); Object.assign(byId(id),clone(a));
@@ -83,9 +87,9 @@ async function mount(page, mode = 'normal', catalog = null) {
         }};
         const uci = Function('rpc','baseclass',uciSource)(rpc,{extend:x=>x});
         uci.__init__();
-        await uci.load('passwall2');
         const ui = {changes:{init:async()=>{},apply:checked=>{
             if (checked!==true) throw new Error('Unchecked apply');
+            if (mode==='apply-failed') return Promise.reject(new Error('synthetic apply error'));
             applied++; delta={};
         }}};
         // The firmware's DOM helper renders a scalar child as HTML, array strings as text.
@@ -97,9 +101,13 @@ async function mount(page, mode = 'normal', catalog = null) {
             else if (children!=null) el.innerHTML=String(children);
             return el;
         };
+        const request={get:async()=>({
+            ok:mode!=='http-error',
+            json:()=>{if (mode==='bad-json') throw Error('synthetic JSON error');return services;}
+        })};
         const api=Function('view','uci','ui','request','L','E',viewSource)(
-            {extend:x=>x},uci,ui,{}, {hasViewPermission:()=>mode!=='readonly',url:x=>x},E);
-        document.body.append(api.render([null,services]));
+            {extend:x=>x},uci,ui,request, {hasViewPermission:()=>mode!=='readonly',url:(...p)=>p.join('/'),resource:x=>x},E);
+        document.body.append(api.render(await api.load()));
         window.testState=()=>({rows:clone(rows),writes:clone(writes),applied,original});
         window.foreign=key=>{ delta[key]=[['set','unrelated','x','1']]; };
         window.drift=()=>{byId('global0').node='Other';};
@@ -117,6 +125,54 @@ async function main() {
         const save = page.getByRole('button',{name:'保存并应用'});
         const alert = page.getByRole('alert');
         const state = () => page.evaluate(()=>window.testState());
+        const scope = page.getByLabel('显示范围');
+        const matches = page.locator('.pfc-tools [role="status"]');
+        await mount(page);
+        await query.fill('Scholar');await row('PfGoogleScholar').selectOption('ISP');
+        await query.fill('YouTube');await row('PfYoutube').selectOption('ISP');
+        await query.fill('');await scope.selectOption('edited');
+        assert.equal(await row('PfGoogleScholar').inputValue(),'ISP');
+        assert.equal(await row('PfGoogleScholar').locator('option[value="missing"]').count(),1,
+            'a legacy outbound must remain available for undo after a filter change');
+        await row('PfGoogleScholar').selectOption('missing');
+        assert.equal(await row('PfGoogleScholar').count(),0);
+        assert.equal(await matches.innerText(),'找到 1 项服务');
+        await row('PfYoutube').selectOption('HY2');
+        assert.equal(await matches.innerText(),'找到 0 项服务');
+        assert.ok(await save.isDisabled());
+        await scope.selectOption('set');await query.fill('YouTube');
+        await row('PfYoutube').selectOption('');
+        assert.equal(await matches.innerText(),'找到 0 项服务');
+        await scope.selectOption('edited');assert.equal(await row('PfYoutube').inputValue(),'');
+        await scope.selectOption('all');await query.fill('影视与直播');
+        assert.equal(await row('PfHulu').count(),1,'find a brand member by its secondary topic exactly once');
+        assert.equal(await page.locator('[data-family=Disney] select').count(),1);
+        assert.equal((await state()).writes.length,0);
+        await mount(page,'slow-check');await query.fill('YouTube');await row('PfYoutube').selectOption('ISP');
+        await page.evaluate(()=>window.foreign('network'));
+        await save.click();await page.waitForFunction(()=>!!window.finishCheck);
+        assert.ok(await row('PfYoutube').isDisabled(),'lock visible choices while validating');
+        await query.fill('Steam');assert.ok(await row('PfSteam').isDisabled());
+        await page.evaluate(()=>window.finishCheck());await page.waitForFunction(()=>!document.querySelector('.pfc-save').disabled);
+        assert.ok(await row('PfSteam').isEnabled(),'unlock rows created during failed validation');
+        await query.fill('YouTube');assert.equal(await row('PfYoutube').inputValue(),'ISP');
+        assert.equal((await state()).writes.length,0);
+        await mount(page,'apply-failed');await query.fill('YouTube');await row('PfYoutube').selectOption('ISP');
+        await save.click();await page.getByText(/synthetic apply error/).waitFor({timeout:2000});
+        assert.ok(await save.isDisabled() && await row('PfYoutube').isDisabled());
+        assert.equal((await state()).applied,0);
+        const one={id:'PfDemo',label:'Demo',rank:1,position:'before_cn',domains:['full:demo.example'],ips:[]};
+        for (const [mode,catalog] of [['uci-error'],['http-error'],['bad-json'],['normal',{}],['normal',[null]],
+                ['normal',[one,one]],['normal',[{...one,domains:{}}]],['normal',[{...one,private:true}]]]) {
+            await mount(page,mode,catalog);
+            assert.match(await alert.innerText(),/读取|无效/);
+            assert.equal(await save.count(),0);
+            assert.equal((await state()).writes.length,0);
+        }
+        await mount(page,'normal',[]);
+        assert.ok(await page.getByText(/尚无可用服务/).isVisible());
+        assert.equal(await page.getByRole('link',{name:'分流增强'}).getAttribute('href'),'admin/services/mt3600be_routing');
+        assert.equal(await save.count(),0);
         await mount(page);
         assert.equal(await page.locator('details[open]').count(),0);
         await page.locator('[data-family="Google"] summary').click();
@@ -209,7 +265,6 @@ async function main() {
             else assert.ok(result.writes.length>0,mode);
         }
         await mount(page);
-        const scope = page.getByLabel('显示范围');
         await scope.selectOption('security');
         assert.equal(await page.locator('details[open]').count(),0);
         assert.equal(await page.locator('.pfc-group').count(),2);
@@ -245,6 +300,28 @@ async function main() {
                 await page.addStyleTag({content:theme});
             }
             assert.equal(await page.locator('details[open]').count(),0);
+            const visible = await page.evaluate(limit=>{
+                const ids=[];
+                const collect=root=>ids.push(...Array.from(root.querySelectorAll('select[data-rule-id]'),s=>s.dataset.ruleId));
+                for(const group of document.querySelectorAll('details.pfc-group')) {
+                    group.open=true;group.dispatchEvent(new Event('toggle'));
+                    collect(group);
+                    group.open=false;group.dispatchEvent(new Event('toggle'));
+                }
+                while(ids.length<=limit) {
+                    const section=document.querySelector('section.pfc-group');
+                    if(!section)break;
+                    collect(section);
+                    const next=section.querySelector('nav button:last-child');
+                    if(!next || next.disabled)break;
+                    if(!section.querySelector('select[data-rule-id]'))throw Error('empty catalogue page');
+                    next.click();
+                }
+                return ids.sort();
+            },realCatalog.length+2);
+            const expected=new Set(realCatalog.map(r=>r.id));
+            if(expected.has('PfSteam'))for(const id of ['PfSteamStore','PfSteamCommunity'])expected.add(id);
+            assert.deepEqual(visible,[...expected].sort(),'each service belongs to exactly one group or page');
             if (realCatalog.some(r=>r.id.startsWith('PfOpt'))) {
                 await scope.selectOption('security');
                 assert.equal(await page.locator('details[open]').count(),0);

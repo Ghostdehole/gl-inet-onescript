@@ -13,10 +13,22 @@ end
 local function num(x,lo,hi)
     return type(x)=='number' and x==math.floor(x) and x>=lo and x<=hi
 end
--- Bind one release to both immutable data trees. Fetch the receipt only after
--- validating its advertised URL, SHA-256 and size. Never follow a URL from it.
-local function receipt(meta,tag,path)
-    local j=loadfile_json(meta)
+-- Match routing_rules.delivery.publish.asset_name and the three namespaces
+-- in checked_receipt. Some reports intentionally share a public filename.
+local required={
+    core={'SHA256SUMS','NOTICES.txt','manifest.json','catalog.json','policy.json','geosite.dat','geoip.dat',
+        'tag-index.json','platform-coverage.json','universities-coverage.json','universities-coverage.md',
+        'ads.json','ads.srs','cn-supplement.json','cn-supplement.srs','education-direct.json','education-direct.srs'},
+    feed={'SHA256SUMS','NOTICES.txt','coverage.json','router.tar.gz','router-manifest.json'},
+    extensions={'SHA256SUMS','NOTICES.txt','index.json'}
+}
+local function public_name(scope,name)
+    assert(name:match('^[%w][%w_.%-]+$'),'invalid attachment name')
+    if scope=='feed' and (name=='SHA256SUMS' or name=='NOTICES.txt') then return 'feed-'..name end
+    if scope=='extensions' and name~='clients.tar.gz' and name~='source.tar.gz' then return 'extensions-'..name end
+    return name
+end
+local function publication(j,tag)
     assert(core(tag) and j.tag_name==tag and j.draft==false and j.prerelease==false)
     -- Match the publisher's checked_receipt contract. Local slots do not
     -- need GitHub metadata to boot or roll back offline.
@@ -25,27 +37,58 @@ local function receipt(meta,tag,path)
         'invalid release target commit')
     local base='https://github.com/Ghostdehole/routing-rules/releases/download/'..tag..'/'
     local digests,bytes={},nil
+    assert(#j.assets>0 and #j.assets<=64,'unexpected release size')
     for _,a in ipairs(j.assets) do
         local name=a.name
         local digest=type(a.digest)=='string' and a.digest:match('^sha256:([a-f0-9]+)$')
-        assert(name:match('^[%w][%w_.%-]*$') and not digests[name] and a.state=='uploaded'
+        assert(name:match('^[%w][%w_.%-]+$') and not digests[name] and a.state=='uploaded' and num(a.size,1,268435455)
             and a.browser_download_url==base..name and hex(digest),'invalid release asset')
         digests[name]=digest
         if name=='release.json' then bytes=a.size end
     end
     assert(num(bytes,1,1048576))
+    for scope,names in pairs(required) do
+        for _,name in ipairs(names) do assert(digests[public_name(scope,name)],'missing '..name) end
+    end
+    assert(digests['subscriptions.html'] and digests.SHA256SUMS:sub(1,12)==tag:sub(-12),'incorrect release tag or index')
+    return digests,bytes
+end
+-- Called from release-helper.lua with the already parsed response.
+if ...=='publication' then return publication end
+local function check_files(files,digests)
+    local listed={['subscriptions.html']=true}
+    for scope,assets in pairs(files) do
+        assert(required[scope],'unknown release scope')
+        local count=0
+        for name,public in pairs(assets) do
+            assert(public==public_name(scope,name) and digests[public],'incorrect attachment mapping')
+            listed[public]=true
+            count=count+1
+        end
+        if scope=='core' then assert(count==#required.core,'unexpected canonical assets') end
+    end
+    for scope,names in pairs(required) do
+        for _,name in ipairs(names) do assert(files[scope][name],'missing '..scope..' attachment') end
+    end
+    for name in pairs(digests) do assert(listed[name],'unlisted release attachment') end
+end
+-- Bind one release to both immutable data trees. Never follow a URL from the receipt.
+local function receipt(meta,tag,path)
+    local j=loadfile_json(meta)
+    local digests,bytes=publication(j,tag)
     if not path then print(digests['release.json']..' '..string.format('%d',bytes));return end
     local r=loadfile_json(path)
     local refs=r.refs
     assert(r.schema==1 and refs.canonical==tag and hex(refs.feed_index_sha256)
         and hex(refs.extensions_index_sha256))
-    assert(target==refs.commit,'release target and receipt commits differ')
+    assert(j.target_commitish==refs.commit,'release target and receipt commits differ')
     for _,key in ipairs({'feed','extensions'}) do
         local prefix=(key=='feed' and 'feeds-' or 'extensions-')..tag:sub(7)..'-'
         local ref=refs[key]
         assert(#ref==#prefix+16 and ref:sub(1,#prefix)==prefix and ref:sub(-16):match('^[a-f0-9]+$'))
     end
     digests['release.json']=nil
+    check_files(r.files,digests)
     for name,digest in pairs(digests) do assert(r.sha256[name]==digest,'asset not sealed') end
     for name,digest in pairs(r.sha256) do assert(digests[name]==digest,'missing release asset') end
     assert(digests['extensions-index.json']==refs.extensions_index_sha256

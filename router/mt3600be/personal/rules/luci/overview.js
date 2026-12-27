@@ -29,6 +29,15 @@ function encode(options) {
     }
     return bits;
 }
+function validState(state) {
+    return state && !state.error && state.options && state.defaults && encode(state.options) && encode(state.defaults) &&
+        typeof state.revision === 'string' && /^[a-f0-9]{24}$/.test(state.revision) &&
+        ['tproxy','redirect'].includes(state.mode) &&
+        (state.applyPending === undefined || typeof state.applyPending === 'boolean') &&
+        (state.job == null || (typeof state.job.id === 'string' && /^[a-f0-9]{16}$/.test(state.job.id) &&
+            Object.prototype.hasOwnProperty.call(verbs,state.job.op) && typeof state.job.code === 'string')) &&
+        ['active','attached','selected','pending','intact','recoveryPending','corePending'].every(key=>typeof state[key]==='boolean');
+}
 const policies = [
     ['block_foreign_quic', '阻断海外 QUIC', '仅拦截命中海外代理规则的 UDP 443，促使支持回退的应用改用 TCP。国内直连和微信保持原样。'],
     ['reject_foreign_stun', '阻断海外 STUN / TURN', '关闭时走代理。开启后部分海外音视频、游戏语音可能无法连接。'],
@@ -40,6 +49,7 @@ const policies = [
     ['phishing_active', '活跃仿冒网站防护', '按完整主机名拦截近期仿冒网站，保留微信和已核实的例外。独立于广告过滤，过期后下次加载暂停使用。']
 ];
 const reasons = {
+    unavailable: '暂时无法联系后台，请刷新核对结果。',
     invalid: '无法读取增强设置，请检查安装状态。', pending: 'PassWall2 有未应用的改动，请先完成或撤销这些改动。',
     profile: '请先在 PassWall2 选择 sing-box 的 CN 分流配置，并启用客户端代理。',
     stale: '其他页面已更改配置，请刷新后再试。', busy: '另一个操作正在进行，请稍后刷新。',
@@ -49,11 +59,19 @@ const reasons = {
     priority: '新规则与本机的分流优先级冲突，已保留当前规则。请在 PassWall2 的规则管理中核对手动排序。',
     download: '未能取得完整、匹配的规则，已保留原版。', restored: '应用失败，已恢复上一份配置并核验服务。',
     recovery: '未能确认规则及服务已恢复，请立即检查 PassWall2。',
+    corePending: '核心升级尚未确认。请等待升级结束，若仍异常，请先核查核心与启动日志。',
+    applyPending: '分流设置正在应用或恢复中，请稍候并刷新。若长时间未完成，请在局域网内核对 PassWall2 和待恢复的设置，再用实际目录名替换 XXXXXXXX 后运行 sh /usr/libexec/routing-rules/engine/control.sh recover /tmp/mt3600be-routing/apply.XXXXXXXX。',
     recoveryPending: '上次规则切换仍待确认。若切换正在进行，请稍候并刷新。若长时间未完成，请检查 PassWall2 后执行 sh /usr/libexec/routing-rules/update-release.sh recover。',
     guard: '临时防护未确认解除，请立即检查局域网转发和 DNS。',
     interrupted: '任务被中断，请刷新核对实际配置。'
 };
 const verbs = {apply:'保存并应用', check:'检查更新', install:'安装规则', update:'更新并应用', rollback:'回退规则', resume:'恢复更新'};
+function recoveryMessage(state) {
+    if (state.corePending) return reasons.corePending;
+    if (state.applyPending) return state.job && state.job.code === 'running'
+        ? '分流设置正在应用或恢复中，请等待后台任务完成。' : reasons.applyPending;
+    return state.recoveryPending ? reasons.recoveryPending : '';
+}
 const css = `
 #mt-route{--bg:#fff;--ink:#1d2940;--muted:#617088;--line:#e0e5ed;--blue:#3956d5;--fill:#3956d5;--tint:#eff3ff;--good:#097555;--goodbg:#e7f7ef;--bad:#9c4910;--badbg:#fff2dc;color:var(--ink);font-size:14px;line-height:1.55;max-width:1120px;margin:0 auto;padding:0 0 18px;width:100%;text-align:left}
 #mt-route *{box-sizing:border-box}
@@ -89,7 +107,7 @@ const css = `
 #mt-route .rr-chip{border-radius:20px;background:var(--goodbg);color:var(--good);font-size:12px;padding:4px 10px;display:inline-flex;align-items:center;gap:6px;font-weight:600}
 #mt-route .rr-chip:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
 #mt-route .rr-chips{display:flex;flex-wrap:wrap;gap:7px}
-#mt-route .rr-note{padding:11px 15px;border-radius:9px;margin:12px 0;background:var(--tint);color:var(--blue);font-size:14px}
+#mt-route .rr-note{padding:11px 15px;border-radius:9px;margin:12px 0;background:var(--tint);color:var(--blue);font-size:14px;overflow-wrap:anywhere}
 #mt-route .rr-warn{background:var(--badbg);color:var(--bad)}
 #mt-route .rr-ok{background:var(--goodbg);color:var(--good)}
 #mt-route .rr-bar.rr-dirty{position:sticky}#mt-route .rr-bar{bottom:10px;z-index:12;padding:14px 18px;margin-top:15px;box-shadow:0 3px 18px #16284c14;flex-wrap:wrap}
@@ -152,11 +170,11 @@ return view.extend({
     handleSaveApply: null,
     handleSave: null,
     handleReset: null,
-    load() { return getState().catch(() => ({error:'failed'})); },
+    load() { return getState().catch(() => ({error:'unavailable'})); },
     render(initial) {
         const root = box('');
         root.id = 'mt-route';
-        let state, draft, mode, busy = false, ticket, timer, failures = 0;
+        let state, draft, mode, busy = false, refreshing = false, ticket, timer, failures = 0, unconfirmed;
         const writable = typeof L.hasViewPermission !== 'function' || !!L.hasViewPermission();
         function report(message, warn) {
             const note = root.querySelector('[data-alert]');
@@ -168,28 +186,60 @@ return view.extend({
             clearTimeout(timer);
             timer = setTimeout(() => { if (root.isConnected) refresh(true); }, 2600);
         }
+        function lockButtons() {
+            const buttons = root.querySelectorAll('button:enabled');
+            for (const btn of buttons) btn.disabled = true;
+            return buttons;
+        }
         async function refresh(poll) {
+            if (refreshing) return;
+            refreshing = true;
+            clearTimeout(timer);
+            lockButtons();
             try {
                 const next = await getState();
-                if (next.error) throw new Error();
+                if (!validState(next)) throw new Error();
                 failures = 0;
-                if (poll && ticket && next.job && next.job.id !== ticket) {
+                if (unconfirmed) {
+                    // A lost submit reply may leave only the preceding job on the server.
+                    const sameJob = !next.job || (state.job && next.job.id === state.job.id);
+                    const keep = unconfirmed === 'apply' && sameJob && next.revision === state.revision &&
+                        next.active && next.intact && next.attached && next.selected && !next.pending &&
+                        !recoveryMessage(next);
+                    unconfirmed = null;
+                    draw(next, keep);
+                    if (keep) report('提交结果未确认，已保留本页改动。请先核对当前配置，再决定是否重新提交。', true);
+                    else if (sameJob && !recoveryMessage(next))
+                        report('提交结果未确认，请核对实际配置。', true);
+                    return;
+                }
+                if (ticket && (!next.job || next.job.id !== ticket)) {
                     ticket = null;
                     draw(next);
-                    if (!next.recoveryPending) report('另一项操作已开始，当前显示最新状态。', true);
+                    if (!recoveryMessage(next))
+                        report(next.job ? '另一项操作已开始，当前显示最新状态。' : '未找到本次任务记录，请核对实际配置。', true);
                     return;
                 }
                 draw(next);
             } catch (e) {
-                if (poll && ++failures < 20) { later(); return; }
+                if ((poll || busy) && ++failures < 20) { later(); return; }
                 busy = false;
-                report('暂时无法联系后台，请刷新核对结果。', true);
+                const badge = root.querySelector('.rr-top .rr-chip');
+                badge.classList.add('rr-warn');
+                badge.textContent = '状态未知';
+                const previous = root.querySelector('.rr-box .rr-head');
+                if (previous) previous.textContent = '上次读取';
+                report(reasons.unavailable, true);
                 root.querySelector('[data-refresh]').disabled = false;
-            }
+            } finally { refreshing = false; }
         }
-        function draw(next) {
+        function draw(next, keepDraft) {
             clearTimeout(timer);
-            state = next;
+            state = next || {};
+            const valid = validState(state);
+            const pendingCheck = recoveryMessage(state);
+            if (pendingCheck || !state.intact || !state.attached || !state.selected)
+                state = Object.assign({}, state, {active:false});
             root.replaceChildren(el('style', '', css));
             const alert = box('rr-note');
             alert.dataset.alert = '';
@@ -201,16 +251,20 @@ return view.extend({
             });
             reload.dataset.refresh = '';
             root.append(box('rr-top', box('rr-flex', box('rr-title','分流增强'),
-                el('span','rr-chip' + (state.active ? '' : ' rr-warn'),state.active ? '运行中' : '未接管')),reload),alert);
-            if (state.error || !state.options || !state.defaults || !encode(state.options) || !encode(state.defaults)) {
-                report(state.recoveryPending ? reasons.recoveryPending : '增强设置无效或页面与后台版本不同，请刷新后核对。',true);return;
+                el('span','rr-chip' + (valid && state.active ? '' : ' rr-warn'),
+                    !valid ? '状态未知' : pendingCheck ? '待核验' : state.active ? '运行中' : '未接管')),reload),alert);
+            if (!valid) {
+                draft = null;
+                report(state.error === 'unavailable' ? reasons.unavailable :
+                    pendingCheck || '增强设置无效或页面与后台版本不同，请刷新后核对。',true);return;
             }
-            draft = Object.assign({},state.options);
-            mode = state.mode;
+            if (!keepDraft) {
+                draft = Object.assign({},state.options);
+                mode = state.mode;
+            }
             busy = !!state.job && state.job.code === 'running';
             if (busy) { ticket = state.job.id;later(); } else ticket=null;
-            if (state.corePending) report('核心升级尚未确认。请等待升级结束，若仍异常，请先核查核心与启动日志。',true);
-            else if (state.recoveryPending) report(reasons.recoveryPending,true);
+            if (pendingCheck) report(pendingCheck,true);
             else if (!writable) report('当前账号只能查看。',true);
             else if (state.pending) report(reasons.pending,true);
             else if (state.intact===false) report('启动器、分流组件或 PassWall2 版本与已验证版本不一致。请检查安装并重新适配，已暂停写入。',true);
@@ -218,7 +272,7 @@ return view.extend({
             else if (!state.selected) report(reasons.profile,true);
             else if (!state.installed) report('已安装增强工具。请先确认客户端代理、CN 分流和直连 ADG 配置，再安装规则。');
             else if (!state.active && !busy) report(state.has_bundle ? reasons.inactive : '当前使用旧版核心规则。更新并应用后可切换增强功能。',true);
-            if (state.job && (!state.recoveryPending || busy)) {
+            if (state.job && !keepDraft && (!pendingCheck || busy)) {
                 const good = ['success','current'].includes(state.job.code);
                 const notice=box('rr-note'+(busy?'':good?' rr-ok':' rr-warn'),
                     stamp(state.job.stamp)+' · '+statusMessage(state.job,state));
@@ -233,16 +287,16 @@ return view.extend({
             if (state.attached) chips.append(el('span',state.entryProtected ? 'rr-chip' : 'rr-chip rr-warn',
                 state.entryProtected ? '启动入口已锁定' : '启动入口未锁定'));
             if (state.options.balanced_filter) {
-                const text = state.filters === 'balanced' ? '三合一已生效' :
+                const text = !state.active ? '扩展状态待核验' : state.filters === 'balanced' ? '三合一已生效' :
                     state.filters === 'expired_pending' ? 'TIF 不在有效期，请更新并应用以切换备用包' :
                     state.filters === 'fresh_pending' ? '备用包生效中，更新并应用可恢复 TIF' :
                     state.filters === 'no_tif' ? 'PRO + 秋风 · TIF 已暂停' :
                     state.filters === 'absent' ? '此离线版本没有扩展包，使用基础规则' : '扩展状态待核验';
-                chips.append(el('span',state.filters==='balanced'?'rr-chip':'rr-chip rr-warn',text));
+                chips.append(el('span',state.active && state.filters==='balanced'?'rr-chip':'rr-chip rr-warn',text));
             }
             if (state.options.phishing_active) {
                 const active=state.active && state.phishing==='active' && state.phish_count>0;
-                const note=active ? '仿冒防护 · '+Number(state.phish_count).toLocaleString('zh-CN')+' 个主机名' :
+                const note=!state.active ? '仿冒防护待核验' : active ? '仿冒防护 · '+Number(state.phish_count).toLocaleString('zh-CN')+' 个主机名' :
                     state.phishing==='expired_pending' ? '仿冒名单已过期，旧名单仍在内存中，请更新并应用' :
                     state.phishing==='fresh_pending' ? '仿冒名单待加载，请更新并应用' :
                     state.phishing==='expired' ? '仿冒防护已暂停，等待有效名单' :
@@ -258,7 +312,7 @@ return view.extend({
                 box('rr-sub rr-space',state.entryProtected && state.attached ?
                     '请用适配版升级 sing-box。PassWall2 的组件更新无法覆盖启动入口，尝试更新仍可能短暂重启服务。' :
                     '请勿在 PassWall2 中更新 sing-box。请用适配版修复分流增强，确认启动入口已锁定。')));
-            const allowed = writable && state.attached && state.selected && !state.recoveryPending && !state.pending && !busy;
+            const allowed = writable && state.intact && state.attached && state.selected && !pendingCheck && !state.pending && !busy;
             const editable = allowed && state.active;
             const controls = [], actions = [];
             function changed() {
@@ -313,18 +367,20 @@ return view.extend({
                 box('rr-policy',box('rr-wrap',box('rr-label','TCP 转发方式'),
                     sub('仅切换 TCP。UDP 继续使用 TProxy，IPv6 设置保持不变。'),selector)),policy(5)));
             async function send(op) {
-                if (busy || !allowed) return;
+                if (busy || refreshing || !allowed) return;
                 busy=true;
-                for (const btn of root.querySelectorAll('button')) btn.disabled=true;
+                const enabled=lockButtons();
                 report(verbs[op]+'中，请稍候。');
                 try {
                     const res=await submit(op,state.revision,encode(draft),mode);
                     if (!res.id) {
                         busy=false;reload.disabled=false;
-                        report(res.error==='recovery' ? reasons.recoveryPending : reasons[res.error]||reasons.failed,true);return;
+                        if (res.error==='busy') for (const btn of enabled) btn.disabled=false;
+                        report(res.error==='recovery' ? '有待确认的操作，请刷新状态并核对恢复提示。' : reasons[res.error]||reasons.failed,true);return;
                     }
                     ticket=res.id;later();
                 } catch (e) {
+                    unconfirmed=op;
                     report('等待路由器返回执行结果。网络重连后会自动刷新。');
                     later();
                 }
@@ -343,7 +399,7 @@ return view.extend({
             const rules=box('rr-box',box('rr-row',head('规则版本'),sub(state.paused?'自动更新已暂停':state.daily?'北京时间 14:00 更新，开机补查，未成功时每小时重试':state.scheduled?'按计划自动更新':'手动更新')),
                 box('rr-code',state.installed||'尚未安装'),tools);
             if (state.previous) rules.append(box('rr-sub rr-space','上一版 '+state.previous));
-            if (state.lastCheck && !state.recoveryPending) rules.append(sub('最近一次计划检查 '+stamp(state.lastCheck.stamp)+' · '+
+            if (state.lastCheck && !pendingCheck) rules.append(sub('最近一次计划检查 '+stamp(state.lastCheck.stamp)+' · '+
                 ({success:'完成',waiting:'正在等待完整发布，稍后重试',deferred:'等待可用配置',blocked:'本版激活失败，等待新版本或手动处理',
                     recovery:reasons.recovery,restored:reasons.restored,guard:reasons.guard,
                     failed:'未完成，请核对当前规则和服务状态',paused:'暂停中'}[state.lastCheck.code]||'请核对状态')));

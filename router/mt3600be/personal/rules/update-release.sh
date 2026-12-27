@@ -16,16 +16,7 @@ helper=$scriptdir/release-helper.lua
 . "$scriptdir/engine/journal.sh"
 cleanup=0
 test -r "$helper"
-lock=/tmp/routing-rules-update.lock
-exec 8>"$lock"; flock -n 8 || { echo 'A rule transaction is running'; exit 1; }
-for mark in /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do
-    [ ! -e "$mark" ] && [ ! -L "$mark" ] || { echo 'Unconfirmed core switch' >&2;exit 77; }
-done
-work=$(mktemp -d /tmp/routing-rules.XXXXXXXX)
-case "$work" in /tmp/routing-rules.????????) ;; *) exit 1;; esac
-new_pointer=; old_pointer=; disk_stage=; phase=0
-offline=0
-case "$action" in rollback|rollback-check) offline=1;; esac
+phase=0
 err() { echo "$*" >&2; exit 1; }
 unavailable() {
     if [ "$phase" = 0 ] && [ "$action" = update ] && [ -n "${RR_RELEASE_AFTER:-}" ]; then
@@ -34,6 +25,21 @@ unavailable() {
     fi
     err "$@"
 }
+lock=/tmp/routing-rules-update.lock
+exec 8>"$lock"; flock -n 8 || unavailable 'A rule transaction is running'
+for mark in /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do
+    [ ! -e "$mark" ] && [ ! -L "$mark" ] || { echo 'Unconfirmed core switch' >&2;exit 77; }
+done
+# The apply watchdog takes this same lock to restore the settings. Never
+# release its transition guard in the gap after the original process exits.
+for mark in /tmp/mt3600be-routing/apply.????????/pending /tmp/mt3600be-routing/apply.????????/recovery;do
+    [ ! -e "$mark" ] && [ ! -L "$mark" ] || { echo 'Settings recovery is unconfirmed' >&2;exit 77; }
+done
+work=$(mktemp -d /tmp/routing-rules.XXXXXXXX)
+case "$work" in /tmp/routing-rules.????????) ;; *) exit 1;; esac
+new_pointer=; old_pointer=; disk_stage=
+offline=0
+case "$action" in rollback|rollback-check) offline=1;; esac
 sha() { local digest;digest=$(sha256sum "$1") || return 1;printf '%s\n' "${digest%% *}"; }
 pending() {
     local changes
@@ -76,18 +82,11 @@ remember_edition() {
         copy_atomic "$work/daily-state" "$base/daily-state"
 }
 runtime_ready() {
-    local pid
-    [ -s "$active" ] || return 1
-    for pid in $(pidof sing-box 2>/dev/null); do
-        case "$pid" in ''|*[!0-9]*) continue;; esac
-        [ -r "/proc/$pid/cmdline" ] || continue
-        if tr '\000' '\n' < "/proc/$pid/cmdline" | awk -v file="$active" '
-            prev == "-c" && $0 == file {found=1} {prev=$0} END {exit !found}'; then
-            { [ -z "$1" ] || lua "$helper" test "$active" >/dev/null 2>&1; } &&
-                "$core" check -c "$active" > "$work/check.log" 2>&1 && return 0
-        fi
-    done
-    return 1
+    # Share the service identity check with the health probe. A short-lived
+    # "check -c <acl>" or an obsolete executable cannot confirm activation.
+    [ -s "$active" ] && "$rrdir/state.sh" running || return 1
+    { [ -z "$1" ] || lua "$helper" test "$active" >/dev/null 2>&1; } &&
+        "$core" check -c "$active" > "$work/check.log" 2>&1
 }
 wait_runtime() {
     local i
@@ -236,13 +235,13 @@ if [ "$action" = update ] && [ -f "$base/paused" ]; then echo 'Updates are pause
 proxy_ports() {
     local c
     for c in /tmp/etc/passwall2/nodesocks_default_*.json; do
-        [ -f "$c" ] || continue
+        regular_file "$c" && [ -s "$c" ] || continue
         ucode -e 'let j=json(require("fs").readfile(ARGV[0])); for(let i in j.inbounds) if((i.protocol=="socks"||i.type=="socks")&&i.listen=="127.0.0.1"){let p=i.port||i.listen_port; if(type(p)=="int"&&p>=1&&p<=65535)printf("%d\n",p);}' "$c" 2>/dev/null || :
     done | sort -nu
 }
 valid_download() {
     regular_file "$1" || return 1
-    if [ "$2" = manifest ]; then lua "$helper" manifest "$1" > "$work/release.candidate"
+    if [ "$2" = manifest ]; then lua "$helper" manifest "$1" "$rrdir/bundle.lua" > "$work/release.candidate"
     else [ "$(wc -c < "$1")" -eq "$3" ] && [ "$(sha "$1")" = "$2" ]; fi
 }
 download() {
@@ -280,7 +279,7 @@ else
     download https://api.github.com/repos/Ghostdehole/routing-rules/releases/latest "$work/meta" 1048576 manifest
     mv "$work/release.candidate" "$work/full-receipt"
     awk 'NR==1 || ($3!="geosite.dat" && $3!="geoip.dat")' "$work/full-receipt" >"$work/release"
-    [ "$(wc -l <"$work/release")" -eq 6 ] || err 'Incomplete native receipt'
+    [ "$(wc -l <"$work/release")" -eq 6 ] || unavailable 'Incomplete native receipt'
     source_dir=$old_assets
 fi
 tag=$(head -n 1 "$work/release")

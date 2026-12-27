@@ -7,7 +7,7 @@ local function read(path)
     return data
 end
 local command = arg[1]
-local names={'geosite.dat','geoip.dat','cn-supplement.srs','education-direct.srs','catalog.json','policy.json'}
+local names={'geosite.dat','geoip.dat','cn-supplement.srs','education-direct.srs','catalog.json','policy.json','ads.srs'}
 local anchors={before_world='WorldFirst',before_directfront='DirectFront',before_proxyfront='ProxyFront',before_cn='CN'}
 local positions={'before_world','before_directfront','before_proxyfront','before_cn'}
 local destinations={direct='_direct',default='_default',hy2='_default',reject='_blackhole'}
@@ -270,22 +270,26 @@ if command == 'manifest' then
             and j.published_at>=cutoff and j.published_at<until_time,'Release outside the due window')
     end
     local tag = assert(j.tag_name)
-    assert(tag:match('^[%w][%w_%.%-]*$') and #tag <= 100)
+    assert(#tag==31 and tag:match('^rules%-%d%d%d%d%d%d%d%d%d%d%d%d%-[a-f0-9]+$'))
+    -- The online updater supplies its local bundle validator. Check the
+    -- whole publication on each route before accepting the API response.
+    if arg[3] then
+        local admit=assert(loadfile(arg[3]))('publication')
+        admit(j,tag)
+    end
     local base = 'https://github.com/Ghostdehole/routing-rules/releases/download/' .. tag .. '/'
     local assets, wanted = {}, {}
     for _,n in ipairs(names) do wanted[n]=true end
-    wanted['ads.srs']=true
     for _, x in ipairs(j.assets or {}) do
         if wanted[x.name] then
             assert(not assets[x.name] and x.state == 'uploaded' and x.browser_download_url == base .. x.name)
             local sha = (type(x.digest) == 'string' and x.digest:match('^sha256:([0-9a-f]+)$'))
-            assert(sha and #sha == 64 and x.size >= 5 and x.size < 100000000)
+            assert(sha and #sha == 64 and x.size >= 5 and x.size < 100000000 and x.size==math.floor(x.size))
             assets[x.name] = string.format('%s %d %s', sha, x.size, x.name)
         end
     end
     print(tag)
     for _, name in ipairs(names) do print((assert(assets[name], name))) end
-    if assets['ads.srs'] then print(assets['ads.srs']) end
 elseif command == 'catalog' then
     local entries=catalogue(arg[2])
     print('Validated '..#entries..' searchable platform definitions')

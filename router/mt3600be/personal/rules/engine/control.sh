@@ -26,9 +26,13 @@ if [ "$action" = status ];then
     "$home/state.sh" info
     exit
 fi
-if [ "$action" = watch ];then
+if [ "$action" = watch ] || [ "$action" = recover ];then
     case "$2" in "$guard"/apply.????????) :;;*)exit 2;;esac
-    test ! -L "$2"
+    case "${2#"$guard"/apply.}" in *[!A-Za-z0-9]*) exit 2;;esac
+    work=$2
+    test ! -L "$work" && test ! -L "$work/pending" && test ! -L "$work/recovery" || exit 77
+fi
+if [ "$action" = watch ];then
     n=0
     while [ -s "$2/pending" ] && [ "$n" -lt 170 ]; do
         if ! kill -0 "$(cat "$2/pending")" 2>/dev/null;then break;fi
@@ -38,7 +42,11 @@ if [ "$action" = watch ];then
     exit
 fi
 exec 8>/tmp/routing-rules-update.lock
-if [ "$action" = recover ];then flock -w 60 8;else flock -n 8;fi
+if [ "$action" = recover ];then flock -w 300 8;else flock -n 8;fi
+for mark in "$guard"/apply.????????/pending "$guard"/apply.????????/recovery;do
+    if [ "$action" = recover ] && [ "${mark%/*}" = "$work" ];then continue;fi
+    [ ! -e "$mark" ] && [ ! -L "$mark" ] || { echo recovery_unconfirmed >&2;exit 77; }
+done
 for mark in /usr/bin/.mt3600be-sing-box /tmp/mt3600be-core-hold;do
     [ ! -e "$mark" ] && [ ! -L "$mark" ] || { echo recovery_unconfirmed >&2;exit 77; }
 done
@@ -67,21 +75,42 @@ restart(){
     done
     return 1
 }
+rollback_ready(){
+    "$home/state.sh" quiet || return 1
+    # Check both files before reverting either. Do not restart over newer edits.
+    cmp -s "$opts" "$work/after.json" || cmp -s "$opts" "$work/before.json" || return 1
+    if [ -e "$work/mode" ];then
+        cmp -s "$cfg" "$work/mode" || cmp -s "$cfg" "$work/before"
+    elif [ -f "$work/before" ];then cmp -s "$cfg" "$work/before";fi
+}
 rollback(){
     if [ -e "$work/mode" ];then
         if cmp -s "$cfg" "$work/mode";then copy "$work/before" "$cfg" || return 1
         elif ! cmp -s "$cfg" "$work/before";then return 1;fi
-    fi
+    elif [ -f "$work/before" ];then cmp -s "$cfg" "$work/before" || return 1;fi
     if cmp -s "$opts" "$work/after.json";then copy "$work/before.json" "$opts" || return 1
     elif ! cmp -s "$opts" "$work/before.json";then return 1;fi
-    restart
+    restart && cmp -s "$opts" "$work/before.json" &&
+        { [ ! -f "$work/before" ] || cmp -s "$cfg" "$work/before"; }
+}
+restore(){
+    # Keep pending visible until the entire rollback is verified. If a worker
+    # dies mid-restart, the watchdog can repeat the idempotent rollback.
+    if rollback_ready;then
+        # An explicit retry may be later than the original guard's timeout.
+        if [ "$action" = recover ] && ! "$home/gate.sh" on;then
+            echo transition_guard_unconfirmed;return 78
+        fi
+        if rollback && rm -f "$work/pending" "$work/recovery";then return 0;fi
+    fi
+    if [ -f "$work/pending" ];then mv -f "$work/pending" "$work/recovery" || :;fi
+    echo "Recovery needs review: $work" >&2
+    echo recovery_unconfirmed
+    return 77
 }
 if [ "$action" = recover ];then
-    work=$2
-    case "$work" in "$guard"/apply.????????) :;;*)exit 2;;esac
-    [ -f "$work/pending" ] && [ ! -L "$work" ] || exit 0
-    mv "$work/pending" "$work/recovery"
-    rollback || { echo recovery_unconfirmed;exit 77; }
+    [ -f "$work/pending" ] || [ -f "$work/recovery" ] || exit 0
+    restore || exit $?
     release_guard || exit 78
     rm -rf "$work"
     echo restored
@@ -104,12 +133,12 @@ work=$(mktemp -d "$guard/apply.XXXXXXXX")
 armed=0; gated=0
 finish(){
     rc=$?
-    trap - EXIT INT TERM HUP
+    trap - EXIT
+    trap ':' INT TERM HUP
     set +e
     keep=0
     if [ "$armed" = 1 ];then
-        rm -f "$work/pending"
-        rollback || { keep=1;rc=77;echo recovery_unconfirmed; }
+        restore || { rc=$?;keep=1; }
     fi
     if [ "$gated" = 1 ] && [ "$keep" = 0 ];then
         if ! release_guard;then rc=78
@@ -140,10 +169,10 @@ if [ "$balanced" = 1 ] || [ "$phishing" = 1 ];then
     fi
 fi
 old=$(mode)
+cp -p "$cfg" "$work/before"
 if [ "$old" != "$tcp" ];then
     case "$old" in tproxy|redirect) ;; *)exit 1;;esac
     test "$(grep -c '^[[:space:]]*option[[:space:]]*tcp_proxy_way[[:space:]]' "$cfg")" = 1
-    cp -p "$cfg" "$work/before"
     sed "/^[[:space:]]*option[[:space:]]*tcp_proxy_way[[:space:]]/s/'$old'/'$tcp'/" "$cfg" > "$work/mode"
     sed "/^[[:space:]]*option[[:space:]]*tcp_proxy_way[[:space:]]/s/'$tcp'/'$old'/" "$work/mode" >"$work/inverse"
     cmp -s "$work/inverse" "$cfg" && ! cmp -s "$work/mode" "$cfg" || exit 1

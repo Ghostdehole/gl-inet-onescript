@@ -18,6 +18,38 @@ function policy.family(cfg,server)
     if mode=='UseIPv4' then return 'AAAA' end
     if mode=='UseIPv6' then return 'A' end
 end
+local function same(a,b,ignore)
+    if type(a)~='table' then return a==b end
+    if type(b)~='table' then return false end
+    for k,v in pairs(a) do
+        if not (ignore and ignore[k]) and not same(v,b[k]) then return false end
+    end
+    for k in pairs(b) do if not (ignore and ignore[k]) and a[k]==nil then return false end end
+    return true
+end
+-- Two generated tags can name the same unauthenticated loopback bridge.
+-- Compare the complete dial settings, including SOCKS version and detour.
+function policy.shared_bridge(a,b)
+    return a.type=='socks' and a.server=='127.0.0.1' and a.server_port and
+        not a.username and not a.password and same(a,b,{tag=true})
+end
+function policy.node_name(h)
+    if type(h)=='string' and #h<254 and h:find('%.') and h:match('^[%w_.-]+$') and
+        not h:match('^[%d.]+$') and not h:find('..',1,true) then
+        return (h:lower():gsub('%.$',''))
+    end
+end
+function policy.nodes(u)
+    local nodes,listed={},{}
+    u:foreach('passwall2','nodes',function(n)
+        for _,k in ipairs({'address','download_address'}) do
+            local h=policy.node_name(n[k])
+            if h and not listed[h] then nodes[#nodes+1]=h;listed[h]=true end
+        end
+    end)
+    table.sort(nodes)
+    return nodes,listed
+end
 local function read(p)
     local f=io.open(p,'rb');if not f then return end
     local s=f:read('*a');f:close();return s
@@ -148,4 +180,4 @@ local function test(config,preview,observe,local_rules)
     local parts,state,expires,phishing=filters(opts,false,observed,seen_phishing)
     return dofile(home..'/verify.lua')(config,path,opts,parts,local_rules),state,expires,m.native~=nil,phishing
 end
-return {eligible=eligible,enabled=enabled,apply=apply,test=test,slot=slot,ports=ports,policy=policy}
+return {eligible=eligible,enabled=enabled,apply=apply,test=test,slot=slot,ports=ports,policy=policy,same=same}

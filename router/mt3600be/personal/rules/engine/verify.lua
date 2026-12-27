@@ -1,20 +1,12 @@
 -- Check activation and the route/DNS invariants from the committed canonical pair.
 local j=require('luci.jsonc')
 local src=debug and debug.getinfo and debug.getinfo(1,'S').source or ''
-local policy=dofile((src:match('^@(.*/)') or '/usr/libexec/routing-rules/engine/')..'runtime.lua').policy
+local runtime=dofile((src:match('^@(.*/)') or '/usr/libexec/routing-rules/engine/')..'runtime.lua')
+local policy,same=runtime.policy,runtime.same
 local function read(p)local f=assert(io.open(p,'rb'));local s=f:read('*a');f:close();return s end
 local function object(p)return assert(j.parse(read(p)))end
 local function all(t)
     local a={};for _,r in ipairs(t)do assert(r.tag and not a[r.tag]);a[r.tag]=r end;return a
-end
-local function same(a,b,ignore)
-    if type(a)~='table' then return a==b end
-    if type(b)~='table' then return false end
-    for k,v in pairs(a) do
-        if not (ignore and ignore[k]) and not same(v,b[k]) then return false end
-    end
-    for k in pairs(b) do if not (ignore and ignore[k]) and a[k]==nil then return false end end
-    return true
 end
 
 -- Check complete fallback blocks after compaction. Merely finding three resolver
@@ -64,6 +56,7 @@ local function check_chain(rows,servers,triple,cfg)
                 i=i+6
             else assert(r.action=='route','unexpected single DNS action') end
             assert(same(r,{},ignore)==(i==#rows),'misplaced DNS default')
+            if i==#rows then assert(r.server=='remote','wrong default DNS exit') end
         else
             assert((r.action=='predefined' and r.rcode=='NXDOMAIN') or
                 (r.action=='route' and r.server=='direct'),'orphan DNS action')
@@ -138,6 +131,7 @@ local function check(c,cache,options,filters,local_rules)
     end
     assert(count>=1100)
     local out=all(c.outbounds)
+    assert(out.direct and out.direct.type=='direct' and not out.direct.detour,'invalid direct outbound')
     local function proxy(t)return t and out[t] and out[t].type~='direct' and out[t].type~='block' end
     assert(proxy(c.route.final) and c.route.default_domain_resolver.server=='remote')
     local program=object(cache..'/objects/'..assert(layout.links['policy.json'] or layout.links['v2/policy.json']))
@@ -214,6 +208,9 @@ local function check(c,cache,options,filters,local_rules)
                     end
                 end
                 for _,k in ipairs(matches(r,kind,'route'))do
+                    if k:match('^rr2%.') then
+                        assert(same(r,{rule_set={k}},{action=true,outbound=true}),'native route scope changed')
+                    end
                     if opts.block_foreign_quic and foreign[k] and kind=='proxy' then
                         local prev=c.route.rules[i-1]
                         assert(prev.action=='reject' and prev.port==443 and prev.network=='udp','missing UDP 443 guard')
@@ -268,7 +265,8 @@ local function check(c,cache,options,filters,local_rules)
     local resolvers={}
     for tag,d in pairs(servers)do
         if tag=='direct' then
-            assert(d.type=='udp' and d.server=='127.0.0.1' and d.server_port==3053)
+            assert(d.type=='udp' and d.server=='127.0.0.1' and d.server_port==3053
+                and (not d.detour or d.detour=='direct'),'invalid local DNS exit')
         else
             assert((d.type=='https' or d.type=='tls') and proxy(d.detour))
             assert(not d.tls or (d.tls.enabled~=false and not d.tls.insecure))
@@ -283,12 +281,20 @@ local function check(c,cache,options,filters,local_rules)
             assert(servers['mt3600be-quad9-'..tag].detour==d.detour)
         end
     end
-    local nodes={}
-    cur:foreach('passwall2','nodes',function(n)
-        for _,k in ipairs({'address','download_address'}) do if n[k] then nodes[n[k]:lower():gsub('%.$','')]=true end end
-    end)
+    local names,nodes=policy.nodes(cur)
+    for _,o in pairs(out) do
+        local host=policy.node_name(o.server)
+        if host then
+            assert(nodes[host] and same(o.domain_resolver,{server='direct'}),'node resolver changed')
+        end
+    end
     check_chain(c.dns.rules,servers,triple,cfg)
     local bootstrap=policy.family(cfg,'direct') and 2 or 1
+    if #names>0 then
+        assert(same(c.dns.rules[bootstrap],{action='route',server='direct',domain=names}),
+            'missing or changed node bootstrap')
+    end
+    local dns_fields={rule_set=true,action=true,server=true,tag=true,timeout=true,rcode=true}
     for i,r in ipairs(c.dns.rules)do
         if r.server=='direct' then
             assert(r.action=='route' and not r.invert)
@@ -308,16 +314,38 @@ local function check(c,cache,options,filters,local_rules)
         elseif r.server then assert(servers[r.server]) end
         local kind=r.server=='direct' and 'direct' or r.server and 'remote' or r.rcode=='NXDOMAIN' and 'reject'
         if kind then
+            local checked_scope=false
             for _,k in ipairs(matches(r,kind,'dns'))do
                 assert(not k:match('%.ranges$'))
-                if kind=='direct' and k:match('^rr2%.') then
-                    assert(byTag[k] and byTag[k][1]=='direct','DNS not aligned with direct route')
+                if k:match('^rr2%.') then
+                    if not checked_scope then
+                        for field in pairs(r) do assert(dns_fields[field],'native DNS scope changed') end
+                        checked_scope=true
+                    end
+                    local decision=assert(byTag[k],'DNS without native route')
+                    if decision[1]=='reject' then
+                        assert(kind=='reject','DNS not aligned with reject route')
+                    elseif decision[1]=='direct' then
+                        -- Selecting direct for a foreign service does not authorize ADG.
+                        assert((local_dns[k] and kind=='direct') or
+                            (not local_dns[k] and kind=='remote' and servers[r.server].detour==c.route.final),
+                            'DNS not aligned with direct route')
+                    else
+                        local exit=c.route.rules[decision[2]].outbound
+                        local detour=kind=='remote' and servers[r.server].detour
+                        assert(detour and (detour==exit or policy.shared_bridge(out[exit],out[detour])),
+                            'DNS not aligned with proxy route')
+                    end
                 end
                 collect(dnsTag,k,kind,i)
             end
         end
     end
     for _,item in ipairs(program.order) do
+        if item.part=='names' then
+            local key=tag_for(item.file)
+            assert(not byTag[key] or dnsTag[key],'missing native DNS decision')
+        end
         if policy.direct[item.id] then
             local key=tag_for(item.file)
             assert(byTag[key] and byTag[key][1]=='direct','protected direct route changed')
@@ -383,12 +411,46 @@ local function check(c,cache,options,filters,local_rules)
         if k:match('^rrfilter%.') then assert(expected[k],'unexpected filter shard') end
     end
     optional_reject('rr2.group.PfAdsSafe',ads)
-    -- Compare first deciding occurrences, not the order of rule_set declarations.
-    -- Several shards in one logical predicate share the same position.
+    -- Check first decisions in the published order. Only an authenticated
+    -- deny-only slot may precede the filters, after all protected predicates.
+    local software={}
+    for _,s in ipairs(program.optional_slots or {}) do
+        if s.part=='names' and s.before=='PfAdsSafe' and s.id:match('^PfOpt%w+$')
+            and #s.choices==1 and s.choices[1]=='reject' and s.file=='sing-box/'..s.id..'.srs' then
+            software[tag_for(s.file)]=true
+        end
+    end
     for _,map in ipairs({byTag,dnsTag}) do
-        local wxpos=map['rr2.split.PfWechat.names'][2]
-        local campus=map['rr2.split.education-direct.names'][2]
-        assert(wxpos<campus,'WeChat must precede campus')
+        local dns=map==dnsTag
+        local wxpos=dns and map['rr2.split.PfWechat.names'][2] or math.max(wx,wxip)
+        local protected,before,previous,barrier={},true,0,0
+        for _,item in ipairs(program.order) do
+            if item.id=='PfAdsSafe' then before=false end
+            local key=item.file and tag_for(item.file)
+            if key and map[key] then
+                local pos=map[key][2]
+                assert(previous<pos or (dns and previous==pos),'native priority changed')
+                previous=pos
+                if before then protected[key]=true;barrier=pos end
+                if item.id=='PfEducationBistu' or item.id=='PfEducationChaoxing' or item.id=='education-direct' then
+                    assert(wxpos<pos,'WeChat must precede campus')
+                end
+            end
+        end
+        -- Local additions belong after protection. Exact node bootstrap names
+        -- and the fallback/family actions were independently checked above.
+        local rules=dns and c.dns.rules or c.route.rules
+        for i=1,barrier do
+            local r=rules[i]
+            if dns then
+                assert((r.rule_set and protected[r.rule_set[1]]) or r.action=='respond' or
+                    (r.action=='predefined' and r.rcode=='NOERROR') or
+                    (#names>0 and i==bootstrap),'unexpected early DNS decision')
+            else
+                assert((r.rule_set and protected[r.rule_set[1]]) or i==stun or
+                    r.action=='hijack-dns' or r.action=='sniff','unexpected early route decision')
+            end
+        end
         local last,first={},{}
         local function stage(i,tag)
             local pos=assert(map[tag],tag)[2]
@@ -400,10 +462,18 @@ local function check(c,cache,options,filters,local_rules)
         end
         if opts.extra_ads then stage(3,'rr2.group.ads-cn-extra') end
         if ads then stage(4,'rr2.group.PfAdsSafe') end
-        for i=1,4 do
+        for tag in pairs(map) do
+            if software[tag] then stage(0,tag)
+            elseif tag:match('^rr2%.') and not protected[tag] and tag~='rr2.group.ads-cn-extra'
+                and tag~='rr2.group.PfAdsSafe' then stage(5,tag) end
+        end
+        for i=0,5 do
             if first[i] then
-                assert(campus<first[i],'security and advertising priority mismatch')
-                campus=last[i]
+                -- With no intervening filter an adjacent service can share
+                -- the last compacted direct DNS rule.
+                assert(barrier<first[i] or (dns and i==5 and barrier==first[i]),
+                    'security and advertising priority mismatch')
+                barrier=last[i]
             end
         end
     end

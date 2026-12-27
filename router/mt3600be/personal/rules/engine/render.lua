@@ -14,10 +14,6 @@ local function add(a,v) a[#a+1]=v end
 local function tagged(a)
     local t={};for _,o in ipairs(a) do assert(o.tag and not t[o.tag]); t[o.tag]=o end;return t
 end
-local function isnode(h)
-    return type(h)=='string' and #h<254 and h:find('%.') and h:match('^[%w_.-]+$') and
-        not h:match('^[%d.]+$') and not h:find('..',1,true)
-end
 local function selector(c,u,node,recorded)
     local rows,head,order,sections={}, {}, {}, {}
     for _,r in ipairs(c.route.rules) do
@@ -161,28 +157,17 @@ local function render(c,cache,opts,recorded,adapter,filters,published)
         -- Reuse the resolver group on identical local SOCKS bridges only.
         if o.type=='socks' and o.server=='127.0.0.1' then
             for name,t in pairs(via) do
-                local a=outs[name]
-                if a.type==o.type and a.server==o.server and a.server_port==o.server_port and
-                    not a.username and not o.username then via[out]=t;return t end
+                if policy.shared_bridge(o,outs[name]) then via[out]=t;return t end
             end
         end
         local q=copy(remote);q.tag='rr2-remote-'..#ds;q.detour=out
         via[out]=q.tag;add(ds,q);return q.tag
     end
-    local nodes,listed={},{}
-    u:foreach('passwall2','nodes',function(n)
-        for _,k in ipairs({'address','download_address'}) do
-            local h=n[k]
-            if isnode(h) then
-                h=h:lower():gsub('%.$','')
-                if not listed[h] then add(nodes,h);listed[h]=true end
-            end
-        end
-    end)
-    table.sort(nodes)
+    local nodes,listed=policy.nodes(u)
     for _,o in ipairs(c.outbounds) do
-        if isnode(o.server) then
-            assert(listed[o.server:lower():gsub('%.$','')],'unenrolled node resolver')
+        local host=policy.node_name(o.server)
+        if host then
+            assert(listed[host],'unenrolled node resolver')
             o.domain_resolver={server='direct'}
         elseif o.domain_resolver and type(o.domain_resolver)=='table' and o.domain_resolver.server=='local' then
             o.domain_resolver={server='remote'}

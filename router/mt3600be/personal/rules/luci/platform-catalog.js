@@ -64,6 +64,7 @@ const topics = [
     ['Base', '基础分区与过滤', 'DomainsCn DomainsWorld DomesticRegion OverseasRegion AdsSafe Adjust Amplitude Addthis Addtoany Taboola Openx Pubmatic Sharethis Segment Ogury']
 ];
 const familyById = new Map();
+const secondaryTopics = new Map();
 const security = [
     ['Qihoo','360 · 软件与推广'], ['Nav','2345 · 软件与推广'], ['Tool','其他软件与工具'],
     ['Desk','桌面软件与分发'], ['Store','商店应用独立站'], ['Addon','浏览器扩展风险'],
@@ -78,11 +79,29 @@ for (const [key, label, members] of families)
 for (const [key, label, members] of topics) {
     const available = [];
     for (const name of members.split(' ')) {
-        if (familyById.has('Pf' + name)) continue;
-        familyById.set('Pf' + name, {key, label});
+        const id = 'Pf' + name;
+        if (familyById.has(id)) {
+            secondaryTopics.set(id, (secondaryTopics.get(id) || '') + ' ' + key + ' ' + label);
+            continue;
+        }
+        familyById.set(id, {key, label});
         available.push(name);
     }
     families.push([key, label, available.join(' ')]);
+}
+
+function validCatalog(rows) {
+    const seen = new Set();
+    const strings = values => Array.isArray(values) && values.every(v => typeof v === 'string' && !/[\x00-\x1f\x7f]/.test(v));
+    return Array.isArray(rows) && rows.every(row => {
+        if (!row || row.locked || row.private || typeof row.id !== 'string' || !/^Pf[A-Za-z0-9_]+$/.test(row.id) ||
+            seen.has(row.id) || !row.label || !strings([row.label]) || !Number.isFinite(row.rank) ||
+            typeof row.position !== 'string' || !Object.prototype.hasOwnProperty.call(anchors, row.position) ||
+            !strings(row.domains) || !strings(row.ips) || !(row.domains.length + row.ips.length) ||
+            (row.aliases != null && !strings(row.aliases))) return false;
+        seen.add(row.id);
+        return true;
+    });
 }
 
 return view.extend({
@@ -93,10 +112,20 @@ return view.extend({
                 if (!r.ok) throw new Error('读取平台目录失败');
                 return r.json();
             })
-        ]);
+        ]).catch(() => null);
     },
 
     render(data) {
+        if (!data || !validCatalog(data[1]) || !data[1].length) {
+            const message = !data ? '未能读取平台目录或 PassWall2 配置。请检查连接后刷新本页。' :
+                Array.isArray(data[1]) && !data[1].length ? '平台目录尚无可用服务。请先在分流增强中安装或更新规则。' :
+                '平台目录数据无效。请在分流增强中检查规则版本后刷新本页。';
+            const reload = E('button', {type:'button', class:'cbi-button'}, '刷新本页');
+            reload.addEventListener('click', () => window.location.reload());
+            return E('div', {class:'cbi-map'}, [E('h2', {}, '平台出站目录'),
+                E('p', {role:'alert'}, [message]), reload,
+                E('p', {}, E('a', {href:L.url('admin','services','mt3600be_routing')}, '分流增强'))]);
+        }
         const entries = data[1].slice();
         const steam = entries.find(i => i.id === 'PfSteam');
         if (steam) {
@@ -170,7 +199,8 @@ return view.extend({
             Onedrive:'网盘 云盘', Tiktok:'视频', Whatsapp:'聊天 通讯', Aws:'云服务', Azure:'云服务'
         };
         const searchable = new Map(entries.map(item => [item.id, [
-            item.label, item.id.slice(2), discovery[item.id.slice(2)] || '', ...(item.aliases || []), ...(item.domains || []), ...(item.ips || [])
+            item.label, item.id.slice(2), discovery[item.id.slice(2)] || '', secondaryTopics.get(item.id) || '',
+            ...(item.aliases || []), ...(item.domains || []), ...(item.ips || [])
         ].join(' ').toLowerCase()]));
         const query = E('input', {type: 'search', class: 'cbi-input-text pfc-search',
             'aria-label': '搜索服务', placeholder: '搜索平台、用途、服务或域名'});
@@ -199,8 +229,15 @@ return view.extend({
             save.disabled = !editable || !count || busy || staged;
         }
 
+        function setBusy(value) {
+            busy = value;
+            updateActions();
+            for (const select of list.querySelectorAll('select')) select.disabled = !editable || busy || staged;
+        }
+
         function makeRow(item) {
-            const selected = edits.has(item.id) ? edits.get(item.id) : originalValue.get(item.id);
+            const original = originalValue.get(item.id);
+            const selected = edits.has(item.id) ? edits.get(item.id) : original;
             const select = E('select', {class: 'cbi-input-select pfc-select',
                 'data-rule-id': item.id, 'aria-label': item.label + ' 出站'});
             const control = isControl(item.id);
@@ -209,8 +246,9 @@ return view.extend({
                 const published = value && usesPublished(item.id) && value === originalValue.get(item.id);
                 select.add(new Option((published ? '沿用发布默认 · ' : '') + label, value));
             }
-            if (!knownChoices.has(selected) || (denyOnly(item.id) && !allowed.some(([v]) => v === selected)))
-                select.add(new Option('现有出站 · ' + nodeLabel(selected), selected));
+            // A filtered or paginated redraw must still allow undoing just this row.
+            if (!allowed.some(([v]) => v === original))
+                select.add(new Option('现有出站 · ' + nodeLabel(original), original));
             select.value = selected;
             select.disabled = !editable || busy || staged;
             const title = E('label', {for: 'pfc-' + item.id, class: 'pfc-name'}, [item.label]);
@@ -227,11 +265,13 @@ return view.extend({
             row.classList.toggle('pfc-edited', edits.has(item.id));
             select.addEventListener('change', () => {
                 if (busy || staged || !editable) return;
-                if (select.value === originalValue.get(item.id)) edits.delete(item.id);
+                if (select.value === original) edits.delete(item.id);
                 else edits.set(item.id, select.value);
                 row.classList.toggle('pfc-edited', edits.has(item.id));
                 feedback.textContent = '';
-                updateActions();
+                if ((scope.value === 'edited' && !edits.has(item.id)) || (scope.value === 'set' && !select.value))
+                    renderList();
+                else updateActions();
             });
             return row;
         }
@@ -417,8 +457,7 @@ return view.extend({
         }
         async function applyEdits() {
             if (busy || staged || !editable || !edits.size) return;
-            busy = true;
-            updateActions();
+            setBusy(true);
             feedback.textContent = '';
             try {
                 if (pendingPackages(await uci.changes()).length)
@@ -446,14 +485,12 @@ return view.extend({
                 }
                 await ui.changes.init();
                 feedback.textContent = '已暂存，正在应用 ' + plans.length + ' 项更改。';
-                ui.changes.apply(true);
+                await ui.changes.apply(true);
             } catch (error) {
                 feedback.textContent = (error.message || String(error)) +
                     (staged ? ' 请查看 LuCI 未应用的更改，核对后重新打开本页。' : '');
             } finally {
-                busy = false;
-                updateActions();
-                if (staged) for (const select of list.querySelectorAll('select')) select.disabled = true;
+                setBusy(false);
             }
         }
 
