@@ -84,7 +84,8 @@ esac''')
 esac''')
     tool('bin/lua', 'echo 0')
     tool('bin/dig', '''if [ "$MODE" = exits ];then rm -f "$FIX/proc/92/exe";fi
-echo 192.0.2.1''')
+echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1'
+echo 'fixture.example. 60 IN A 93.184.216.34' ''')
     tool(home + 'dns-cache.sh', 'test "$1" = verify')
     tool(home + 'protect.sh', 'test "$1" != status')
     tool(home + 'gate.sh', 'echo "$1" >>"$FIX/events";test "$MODE" != gate-failed')

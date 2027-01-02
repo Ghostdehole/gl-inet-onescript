@@ -67,6 +67,7 @@ jobs:
           python3 router/mt3600be/tests/installer-state.py
           python3 router/mt3600be/tests/update-admission.py
           python3 router/mt3600be/tests/adapter-recovery.py
+          python3 router/mt3600be/tests/health-dns.py
           python3 router/mt3600be/tests/routing-runtime.py
           python3 router/mt3600be/tests/routing-priority.py
           python3 router/mt3600be/tests/routing-transaction.py

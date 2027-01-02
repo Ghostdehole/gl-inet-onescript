@@ -37,10 +37,10 @@
 
 **完整安装的加密 DNS 默认值**　已知国内公共加密 DNS 直连，已知海外公共加密 DNS 和其余 TCP、UDP 853 连接走代理。重新安装会保留已保存的三项选择。国内直连的加密查询由对应服务商处理，路由器无法按查询内容过滤。
 
-v1.6.14 的菜单 **1「安装全套」** 一次安装 GlInjector 3.0.7-r11、Argon、iStore、QuickStart、PassWall2、代理核心、平台出站目录和独立的「服务 → 分流增强」。只想美化 GL 面板可选 **5「GlInjector」**。两个入口安装同一份 r11，首次安装代理后可在 LuCI 添加自己的节点并启用分流。
+v1.6.15 的菜单 **1「安装全套」** 一次安装 GlInjector 3.0.7-r11、Argon、iStore、QuickStart、PassWall2、代理核心、平台出站目录和独立的「服务 → 分流增强」。只想美化 GL 面板可选 **5「GlInjector」**。两个入口安装同一份 r11，首次安装代理后可在 LuCI 添加自己的节点并启用分流。
 
 ```sh
-curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.6.14/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
+curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt3600be-op25-v1.6.15/main.sh -o /tmp/gl-onescript.sh && sh /tmp/gl-onescript.sh check
 ```
 
 恢复出厂后，先在 GL 原厂后台「系统 → 高级设置」启用 LuCI。检查通过后运行 `sh /tmp/gl-onescript.sh`，选一次 **1** 即可。也可以直接执行 `sh /tmp/gl-onescript.sh all`。首次安装会启用原作者的默认美化首页和「LuCI」按钮。已经装好 r11 时会核验文件，保留现有外观设置。如果路由器访问 GitHub 较慢，可在电脑下载完整发行包，通过局域网传入。iStore、QuickStart 和系统缺少的依赖仍需可用的软件源。
@@ -49,7 +49,9 @@ curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt360
 
 已安装适配版且 PassWall2 原包完整时，用同一启动脚本执行 `sh /tmp/gl-onescript.sh routing-enhance` 可单独升级外围工具。通过 LuCI 更新规则后使用云端原生 SRS，Xray 的 DAT 可独立按需准备。可选 PRO + TIF Mini + 秋风默认关闭。请先保存或撤销 PassWall2 中待应用的编辑。LuCI 的「服务 → 分流增强」可以查看实际生效的策略、切换海外 QUIC 和 STUN、管理 DNS、调整 TCP 转发并核对规则更新。详见[接入条件、验证与撤销](router/mt3600be/README.md#分流增强)。
 
-[安装、旧版迁移与恢复](router/mt3600be/README.md) · [v1.6.14 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.14) · [上游与 fork 清单](UPSTREAMS.md)
+**v1.6.15 的 DNS 健康检查**　切换分流配置后，检查程序会并行查询四个测试域名，识别 `0.0.0.0`、私网地址及只有别名的异常应答。检查通过仍需单独验证目标网站的 TLS 握手。升级分流工具时代理可能短暂重启，请预留维护时间。
+
+[安装、旧版迁移与恢复](router/mt3600be/README.md) · [v1.6.15 发行包](https://github.com/Ghostdehole/gl-inet-onescript/releases/tag/mt3600be-op25-v1.6.15) · [上游与 fork 清单](UPSTREAMS.md)
 
 在 4.11.0 beta2 实机升级后，已登录 LuCI 验证「网络连接和 IP 地址」与「磁盘信息」两张卡片都可见，网络卡片随签名索引验证成功显示「网络连接正常」。安装器提供独立的回退入口：在发行包的 `mt3600be` 目录运行 `sh quickstart-fix/install.sh remove` 可撤销 QuickStart 专用探测。以后升级 QuickStart 软件包，如其服务脚本替换了适配设置，可运行 `sh quickstart-fix/install.sh check` 检查，再运行 `sh install.sh quickstart` 恢复。[查看 ARM64 首装和 HTTP 测试](https://github.com/Ghostdehole/gl-inet-onescript/actions/workflows/mt3600be.yml?query=branch%3Amaster)
 
@@ -57,7 +59,7 @@ curl -fLsS https://raw.githubusercontent.com/Ghostdehole/gl-inet-onescript/mt360
 
 **验收两个核心**　软件包登记版本可能落后于设备上的二进制。请核对分流增强的「当前生效」、`/usr/bin/sing-box version`、`/usr/bin/xray version` 和实际连接。启动入口锁仅保护外围脚本。操作系统换包、Xray 更新和用户修改的节点不受这把锁保护。
 
-**v1.6.14 的 Xray 说明**　随包版本为 26.11.9，安装器保留已有较新版。DAT 预备实际执行 [`/usr/bin/xray run -test`](router/mt3600be/personal/rules/engine/xray.sh)，另选程序路径时还需单独校验。[Xray 26.12.22](https://github.com/XTLS/Xray-core/blob/v26.12.22/infra/conf/xray.go#L368-L370) 忽略原有顶层 `mux`，VLESS 和 VMess 改用 [`settings.multiplex`](https://github.com/XTLS/Xray-core/pull/7364)。[PassWall2 26.12.1-1](https://github.com/Openwrt-Passwall/openwrt-passwall2/blob/26.12.1-1/luci-app-passwall2/luasrc/passwall2/util_xray.lua#L170-L174) 关闭复用时也可能输出旧字段。请核对是否依赖该设置。升级到包含[上游适配](https://github.com/Openwrt-Passwall/openwrt-passwall2/commit/0cfefe0a2a62ed9aba0215b2e087580810db3e20)的版本前，先核对最低核心要求，保留官方应用文件。
+**v1.6.15 的 Xray 说明**　随包版本为 26.11.9，安装器保留已有较新版。DAT 预备实际执行 [`/usr/bin/xray run -test`](router/mt3600be/personal/rules/engine/xray.sh)，另选程序路径时还需单独校验。[Xray 26.12.22](https://github.com/XTLS/Xray-core/blob/v26.12.22/infra/conf/xray.go#L368-L370) 忽略原有顶层 `mux`，VLESS 和 VMess 改用 [`settings.multiplex`](https://github.com/XTLS/Xray-core/pull/7364)。[PassWall2 26.12.1-1](https://github.com/Openwrt-Passwall/openwrt-passwall2/blob/26.12.1-1/luci-app-passwall2/luasrc/passwall2/util_xray.lua#L170-L174) 关闭复用时也可能输出旧字段。请核对是否依赖该设置。升级到包含[上游适配](https://github.com/Openwrt-Passwall/openwrt-passwall2/commit/0cfefe0a2a62ed9aba0215b2e087580810db3e20)的版本前，先核对最低核心要求，保留官方应用文件。
 
 ### 其他机型及旧固件的原作者入口
 
