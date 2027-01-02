@@ -54,6 +54,7 @@ interrupted_apk() {
     LC_ALL=C awk '
         /^OK: [0-9.]+ MiB in [0-9]+ packages$/ && step<2 {step=1; pkg=""; next}
         (step==1 || step==3) && /^\( *[0-9]+\/[0-9]+\) Installing [a-zA-Z0-9_.+-]+(@passwall)? \([a-zA-Z0-9_.+~-]+\)$/ {
+            geo=($0 ~ / Installing v2ray-geo(ip|site)@passwall \([0-9][0-9.]*\)$/)
             pkg=$0; sub(/^.* Installing /,"",pkg); sub(/(@passwall)? \(/,"-",pkg); sub(/\)$/,"",pkg); next
         }
         # QuickStart can lose the stream during extraction. Require all three
@@ -62,6 +63,9 @@ interrupted_apk() {
             aborted=1; step=6; next
         }
         (step==1 || step==6) && pkg!="" && $0=="ERROR: wget: exited with error 4" {step=2; next}
+        # A signed PassWall Geo APK can disappear mid-download on a mirror.
+        # Only this pair with a matching EOF can request a new firmware root.
+        step==1 && geo && pkg!="" && $0=="ERROR: wget: exited with error 8" {step=2; next}
         step==2 && $0=="ERROR: " pkg (aborted ? ": Connection aborted" : ": unexpected end of file") {step=3; next}
         step==3 && /^1 error; [0-9.]+ MiB in [0-9]+ packages$/ {step=4; next}
         step==4 && !aborted && $0=="PassWall2 安装未完成，签名源已保留供重试。" {step=5; next}

@@ -98,6 +98,27 @@ def check(log='', second='', *, mode='', action='1', count=1, code=1):
             assert (root / 'published/attempt').read_text().strip() == attempts[-1], detail
 
 
+geo = """OK: 415.8 MiB in 723 packages
+(7/9) Installing tcping@passwall (0.3-r1)
+(8/9) Installing v2ray-geoip@passwall (202612240016.1)
+ERROR: wget: exited with error 8
+ERROR: v2ray-geoip-202612240016.1: unexpected end of file
+(9/9) Installing v2ray-geosite@passwall (202612252203.1)
+1 error; 400.6 MiB in 722 packages
+PassWall2 安装未完成，签名源已保留供重试。
+"""
+check(geo, count=2, code=0)
+check(geo.replace('geoip', 'geosite'), count=2, code=0)
+check(geo, geo, count=2, code=75)
+check(geo, 'ERROR: bad signature\n', count=2)
+check(geo.replace('geoip@passwall', 'geoip'))
+check(geo.replace('geoip-202612240016.1:', 'geoip-202612240016.2:'))
+check(geo.replace('unexpected end of file', 'checksum mismatch'))
+check(geo.replace('error 8', 'error 5'))
+check(geo.replace('1 error;', '2 errors;'))
+check(geo.split('\n', 1)[1])
+check('WARNING: bad signature\n' + geo)
+check(geo, action='passwall2')
 check(code=0)
 check(failure, count=2, code=0)
 check(failure, failure, count=2, code=75)
@@ -126,4 +147,4 @@ check(aborted.replace('usr/share/quickstart/manuf','etc/config/quickstart'))
 check(aborted.replace('ERROR: wget: exited with error 4\n',''))
 check('ERROR: checksum mismatch\n' + aborted)
 check(aborted + 'WARNING: errors remain\n')
-print('PASS clean firmware retry only for an isolated wget 4 and matching truncated APK')
+print('PASS single clean firmware retry for matching wget 4 or signed-feed Geo wget 8 truncation')

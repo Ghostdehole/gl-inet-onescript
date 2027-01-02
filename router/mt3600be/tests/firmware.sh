@@ -72,7 +72,7 @@ for attempt in 1 2; do
         echo '::error::APK download interrupted again on the fresh firmware root.'
         exit "$rc"
     fi
-    echo '::warning::APK download interrupted (wget 4, truncated package). Repeating installation once on a fresh firmware root.'
+    echo '::warning::APK transfer interrupted (wget 4 or PassWall Geo wget 8, matching package). Repeating installation once on a fresh firmware root.'
 done
 bash "$component/tests/defaults.sh" "$root"
 
